@@ -1,0 +1,518 @@
+// Package nodeenv models the Node.js 24.19.0 built-in .env parser (node --env-file,
+// util.parseEnv) as a byte state machine. It mirrors Dotenv::ParseContent in
+// https://github.com/nodejs/node/blob/v24.19.0/src/node_dotenv.cc#L127-L304 and, for
+// files that are not clean UTF-8, Dotenv::SetEnvironment (#L67-L85) plus
+// RealEnvStore::Set in https://github.com/nodejs/node/blob/v24.19.0/src/node_env_var.cc#L144-L157,
+// because the harness (oracle/js/harness.js) reads those files with the real
+// `node --env-file` instead of util.parseEnv.
+//
+// Fragment boundary. Modelled exactly:
+//   - the whole parser: CR deletion everywhere, trim of " \t\n" (never other spaces,
+//     never a BOM), '#' and blank lines, lines without '=', the first '=' splits,
+//     keys of any bytes, "export " (one space) prefix, empty values (KEY= keeps
+//     "export " in the key, a bare "=" sets the empty key), empty keys re-parsed as a
+//     new statement, value trim that also eats newlines, unquoted values cut at the
+//     first '#', double quotes with \n expansion and lines after the closing quote
+//     discarded, single quotes and backticks, a quote never closed in the rest of the
+//     file (value = the quote and the rest of the line), duplicate keys (last wins);
+//   - files with a NUL or invalid UTF-8 (node --env-file path): a value is the
+//     U+FFFD-repaired value cut at its first NUL (WHATWG maximal-subpart repair, as
+//     V8 String::NewFromUtf8 does); an empty name and an array-index name such as
+//     "6" are never seen (setenv rejects "", and process.env has only named
+//     interceptors, so Object.entries skips index names);
+//   - the key __proto__ is never seen: util.parseEnv's ToObject (#L87-L104), and the
+//     harness on the other path, assign into a plain object, where assigning
+//     __proto__ a string does nothing.
+//
+// Committed as Unknown (abstention), only in files with a NUL or invalid UTF-8:
+//   - a key whose environment name an earlier key already produced, where one of
+//     the two holds a NUL, invalid UTF-8 or U+FFFD: SetEnvironment then decides in
+//     sorted key order, not in file order;
+//   - NODE_OPTIONS: node itself applies it from the file, which can change or stop
+//     the process (the model cannot say whether the harness then reports ok=false).
+//
+// Held keys: the empty key, array-index keys and NODE_OPTIONS read differently on
+// the two paths, and which path applies is known only at end of input, so they are
+// committed in End. Prover only: Canon caps the undecided buffers; a capped
+// unclosed quote refuses the reading (OpReject), because the lines after it are lost.
+package nodeenv
+
+import (
+	"strings"
+
+	"github.com/Nikhils-G/rashomon/reader"
+)
+
+// Name is the canonical reader name.
+const Name = "node-env-file"
+
+func init() { reader.Register(Machine{}) }
+
+// Machine is the node-env-file model. Its states are State values.
+type Machine struct{}
+
+type mode uint8
+
+const (
+	mTrim     mode = iota // statement start after trim_spaces: ' ', '\t', '\n' are skipped
+	mLine                 // statement start without a re-trim (after a comment or a closed quote)
+	mSkipLine             // rest of a comment line or of a line after a closing quote, then mLine
+	mSkipTrim             // rest of a line after an unquoted value's '#', then mTrim
+	mKey                  // key bytes until '=' or '\n'
+	mAfterEq              // the byte right after '='
+	mValueWS              // spaces, tabs and newlines before the value
+	mUnquoted             // an unquoted value
+	mQuote                // a quoted value whose closing quote has not been seen
+)
+
+// State is the machine state between two bytes. It is comparable.
+type State struct {
+	mode   mode
+	key    string // mKey: raw key bytes; later the key of the open assignment
+	ws     string // mUnquoted: trailing spaces and tabs, emitted only if more value follows
+	quote  byte   // mQuote: the opening quote
+	buf    string // mQuote: bytes after the opening quote (CRs removed), all undecided
+	capped bool   // Canon cut buf: the lines after an unclosed quote are unknown
+
+	vpend seq    // incomplete UTF-8 sequence at the end of the value so far
+	vnul  bool   // the value hit a NUL: the environment keeps only what came before
+	hold  bool   // the open assignment is to a held key (see held)
+	held  string // its value so far
+
+	rawPend seq  // incomplete UTF-8 sequence at the end of the raw file so far
+	dirty   bool // the file so far holds a NUL or invalid UTF-8
+	// deferred holds the last value of each held key as name NUL value NUL. A held
+	// key (the empty key, an array index, NODE_OPTIONS) reads differently once the
+	// file turns out unclean, and a committed key cannot be taken back, so held keys
+	// are committed at End. Clean so far means no NUL, so NUL separates safely.
+	deferred string
+	names    string // every committed environment name, each as tag + name + NUL (see commit)
+}
+
+func (Machine) Name() string        { return Name }
+func (Machine) Start() reader.State { return State{} }
+
+// Step validates the raw byte (the harness picks its path on the raw file), then
+// parses it unless it is a CR, which ParseContent deletes before parsing (L130-L131).
+func (Machine) Step(s reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
+	st := s.(State)
+	var tmp [8]byte
+	_, rawPend, bad := decode(st.rawPend, b, tmp[:0])
+	st.rawPend = rawPend
+	if bad || b == 0 {
+		st.dirty = true
+	}
+	if b != '\r' {
+		st, out = st.parse(b, out)
+	}
+	if st == s.(State) {
+		return s, out // reuse the boxed state: most bytes change nothing, and boxing allocates
+	}
+	return st, out
+}
+
+func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
+	st := s.(State)
+	if st.rawPend.n > 0 {
+		st.dirty = true
+	}
+	st, out = st.end(out)
+	if st.deferred == "" {
+		return out
+	}
+	f := strings.Split(st.deferred, "\x00")
+	for i := 0; i+1 < len(f); i += 2 {
+		switch {
+		case !st.dirty:
+			out = append(out, reader.Event{Op: reader.OpBegin, Key: f[i], Rule: ruleDefer})
+			out = appendBytes(out, f[i+1], ruleDefer)
+			out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: ruleDefer})
+		case f[i] == "NODE_OPTIONS":
+			out = commitUnknown(out, f[i], ruleNodeOptions)
+		}
+	}
+	return out
+}
+
+// Canon caps the undecided buffers for the prover. A double-quoted buffer keeps
+// 2*(room+1) bytes because \n expansion emits one byte for two.
+func (Machine) Canon(s reader.State, room int) reader.State {
+	st := s.(State)
+	if len(st.ws) > room+1 {
+		st.ws = st.ws[:room+1]
+	}
+	limit := room + 1
+	if st.quote == '"' {
+		limit = 2 * (room + 1)
+	}
+	if st.mode == mQuote && len(st.buf) > limit {
+		st.buf, st.capped = st.buf[:limit], true
+	}
+	return st
+}
+
+func isSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' }
+
+func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
+	switch st.mode {
+	case mTrim, mLine:
+		switch {
+		case st.mode == mTrim && isSpace(b), st.mode == mLine && b == '\n':
+		case b == '#':
+			st.mode = mSkipLine
+		default:
+			st.mode, st.key = mKey, ""
+			return st.parse(b, out)
+		}
+	case mSkipLine:
+		if b == '\n' {
+			st.mode = mLine
+		}
+	case mSkipTrim:
+		if b == '\n' {
+			st.mode = mTrim
+		}
+	case mKey:
+		switch b {
+		case '=':
+			st.mode, st.key = mAfterEq, trim(st.key)
+		case '\n':
+			st.mode, st.key = mTrim, ""
+		default:
+			st.key += string([]byte{b})
+		}
+	case mAfterEq:
+		switch b {
+		case '\n':
+			// The '\n' stays in content and is then skipped as a blank line: no re-trim.
+			out = st.begin(out, st.key, ruleEmptyValue)
+			st, out = st.commit(out, ruleEmptyValue)
+			st.mode = mLine
+		case ' ', '\t':
+			st.mode = mValueWS
+		default:
+			return st.startValue(b, out)
+		}
+	case mValueWS:
+		if !isSpace(b) {
+			return st.startValue(b, out)
+		}
+	case mUnquoted:
+		switch b {
+		case '\n':
+			st, out = st.commit(out, ruleTrimValue)
+			st.mode = mTrim
+		case '#':
+			st, out = st.commit(out, ruleHash)
+			st.mode = mSkipTrim
+		case ' ', '\t':
+			st.ws += string([]byte{b})
+		default:
+			for i := 0; i < len(st.ws); i++ {
+				st, out = st.value(st.ws[i], ruleUnquoted, out)
+			}
+			st.ws = ""
+			st, out = st.value(b, ruleUnquoted, out)
+		}
+	case mQuote:
+		if b != st.quote {
+			st.buf += string([]byte{b})
+			break
+		}
+		rule := ruleQuote
+		if b == '"' {
+			rule = ruleDQuote
+		}
+		for i := 0; i < len(st.buf); i++ {
+			if b == '"' && st.buf[i] == '\\' && i+1 < len(st.buf) && st.buf[i+1] == 'n' {
+				st, out = st.value('\n', ruleExpandNewline, out)
+				i++
+				continue
+			}
+			st, out = st.value(st.buf[i], rule, out)
+		}
+		st, out = st.commit(out, rule)
+		st.mode, st.buf, st.quote = mSkipLine, "", 0
+	}
+	return st, out
+}
+
+// startValue handles the first byte of the value after trim_spaces (L183-L198).
+func (st State) startValue(b byte, out []reader.Event) (State, []reader.Event) {
+	if st.key == "" {
+		// The value text is not consumed: it is parsed again as a statement (L189).
+		st.mode = mTrim
+		return st.parse(b, out)
+	}
+	rule := ruleKey
+	if strings.HasPrefix(st.key, "export ") {
+		st.key, rule = trim(st.key[len("export "):]), ruleExport
+	}
+	out = st.begin(out, st.key, rule)
+	if b == '"' || b == '\'' || b == '`' {
+		st.mode, st.quote, st.buf, st.capped = mQuote, b, "", false
+		return st, out
+	}
+	st.mode = mUnquoted
+	return st.parse(b, out)
+}
+
+// end runs at end of input, after the file-wide trim (L134) removed trailing " \t\n".
+func (st State) end(out []reader.Event) (State, []reader.Event) {
+	switch st.mode {
+	case mAfterEq, mValueWS:
+		// Nothing but whitespace after '=': the trimmed content is empty (L178).
+		out = st.begin(out, st.key, ruleEmptyValue)
+		st, out = st.commit(out, ruleEmptyValue)
+	case mUnquoted:
+		st, out = st.commit(out, ruleTrimValue)
+	case mQuote:
+		// No closing quote anywhere: the value is the quote and the rest of its line,
+		// and the lines after it are parsed as statements (L242-L258).
+		if st.capped {
+			out = append(out, reader.Event{Op: reader.OpWarn, Rule: ruleCapped},
+				reader.Event{Op: reader.OpReject, Rule: ruleCapped})
+			return st, out
+		}
+		line, rest, found := strings.Cut(strings.TrimRight(st.buf, " \t\n"), "\n")
+		st, out = st.value(st.quote, ruleUnclosed, out)
+		for i := 0; i < len(line); i++ {
+			st, out = st.value(line[i], ruleUnclosed, out)
+		}
+		st, out = st.commit(out, ruleUnclosed)
+		st.mode, st.buf, st.quote = mTrim, "", 0
+		if found {
+			for i := 0; i < len(rest); i++ {
+				st, out = st.parse(rest[i], out)
+			}
+			return st.end(out)
+		}
+	}
+	return st, out
+}
+
+// begin opens an assignment. A key with a NUL or invalid UTF-8 is named as the
+// environment would name it, so its Unknown lands on the right record key.
+func (st *State) begin(out []reader.Event, key string, rule reader.RuleID) []reader.Event {
+	st.key, st.vpend, st.vnul, st.ws = key, seq{}, false, ""
+	name, _ := envName(key)
+	st.hold, st.held = isHeld(name), ""
+	return append(out, reader.Event{Op: reader.OpBegin, Key: name, Rule: rule})
+}
+
+func (st State) commit(out []reader.Event, rule reader.RuleID) (State, []reader.Event) {
+	if st.vpend.n > 0 && !st.vnul {
+		out = appendBytes(out, fffd, ruleUTF8)
+	}
+	st.vpend, st.ws = seq{}, ""
+	name, exact := envName(st.key)
+	// A plain key is its own environment name and no repaired key can name it by
+	// accident; two keys of which one is not plain may meet on one name.
+	plain := exact && !strings.Contains(name, fffd)
+	switch {
+	case name == "__proto__":
+		out = append(out, reader.Event{Op: reader.OpDrop, Rule: ruleProto})
+	case st.dirty && name == "NODE_OPTIONS":
+		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleNodeOptions})
+	case st.dirty && st.hold:
+		out = append(out, reader.Event{Op: reader.OpDrop, Rule: ruleUnset})
+	case st.hold:
+		out = append(out, reader.Event{Op: reader.OpDrop, Rule: ruleDefer})
+		st.deferred = setDeferred(st.deferred, name, st.held)
+	case st.dirty && st.collides(name, plain):
+		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleCollide})
+	default:
+		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: rule})
+	}
+	st.names = addName(st.names, name, plain)
+	st.hold, st.held = false, ""
+	return st, out
+}
+
+// value emits one parsed value byte as the environment will hold it: invalid UTF-8
+// becomes U+FFFD and a NUL ends the value. Both are identities on clean UTF-8.
+func (st State) value(b byte, rule reader.RuleID, out []reader.Event) (State, []reader.Event) {
+	if st.vnul {
+		return st, out
+	}
+	var tmp [8]byte
+	bs, pend, bad := decode(st.vpend, b, tmp[:0])
+	st.vpend = pend
+	if bad {
+		rule = ruleUTF8
+	}
+	for _, c := range bs {
+		if c == 0 {
+			st.vnul = true
+			break
+		}
+		out = append(out, reader.Event{Op: reader.OpByte, B: c, Rule: rule})
+		if st.hold {
+			st.held += string([]byte{c})
+		}
+	}
+	return st, out
+}
+
+// isHeld: names that util.parseEnv returns but node --env-file never shows (the
+// empty name, array indexes), and NODE_OPTIONS, which node --env-file applies.
+func isHeld(name string) bool { return name == "" || isArrayIndex(name) || name == "NODE_OPTIONS" }
+
+// setDeferred records value as the last value of name in a deferred list.
+func setDeferred(list, name, value string) string {
+	f := strings.Split(list, "\x00")
+	var b strings.Builder
+	for i := 0; i+1 < len(f); i += 2 {
+		if f[i] != name {
+			b.WriteString(f[i] + "\x00" + f[i+1] + "\x00")
+		}
+	}
+	b.WriteString(name + "\x00" + value + "\x00")
+	return b.String()
+}
+
+func appendBytes(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
+	for i := 0; i < len(s); i++ {
+		out = append(out, reader.Event{Op: reader.OpByte, B: s[i], Rule: rule})
+	}
+	return out
+}
+
+func commitUnknown(out []reader.Event, key string, rule reader.RuleID) []reader.Event {
+	return append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: rule},
+		reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: rule})
+}
+
+// collides reports whether an earlier key gave the same environment name while
+// this key or that one was not plain. SetEnvironment then decides in sorted key
+// order (an invalid key always overwrites, a valid one never does), not in file
+// order. A later colliding key commits Unknown itself, so the driver's last-wins
+// keeps this check sound.
+func (st State) collides(name string, plain bool) bool {
+	return hasName(st.names, "d"+name) || (!plain && hasName(st.names, "p"+name))
+}
+
+func hasName(names, entry string) bool {
+	return strings.HasPrefix(names, entry+"\x00") || strings.Contains(names, "\x00"+entry+"\x00")
+}
+
+func addName(names, name string, plain bool) string {
+	entry := "d" + name
+	if plain {
+		entry = "p" + name
+	}
+	if hasName(names, entry) {
+		return names
+	}
+	return names + entry + "\x00"
+}
+
+// isArrayIndex reports whether V8 treats name as an array index: a canonical
+// decimal number up to 2^32-2.
+func isArrayIndex(name string) bool {
+	if name == "" || len(name) > 10 || (name[0] == '0' && len(name) > 1) {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(name); i++ {
+		if name[i] < '0' || name[i] > '9' {
+			return false
+		}
+		n = n*10 + int(name[i]-'0')
+	}
+	return n <= 1<<32-2
+}
+
+// trim is trim_spaces (L111-L125): only ' ', '\t' and '\n'.
+func trim(s string) string { return strings.Trim(s, " \t\n") }
+
+const fffd = "\uFFFD"
+
+// envName is the name a key gets in the environment: repaired UTF-8 cut at the
+// first NUL. exact is false when that differs from the key bytes.
+func envName(key string) (string, bool) {
+	plain := true
+	for i := 0; i < len(key) && plain; i++ {
+		plain = key[i] != 0 && key[i] < 0x80
+	}
+	if plain {
+		return key, true
+	}
+	var out []byte
+	pend, exact := seq{}, true
+	for i := 0; i < len(key); i++ {
+		var bad bool
+		out, pend, bad = decode(pend, key[i], out)
+		exact = exact && !bad
+	}
+	if pend.n > 0 {
+		out, exact = append(out, fffd...), false
+	}
+	for i, c := range out {
+		if c == 0 {
+			return string(out[:i]), false
+		}
+	}
+	return string(out), exact
+}
+
+// seq is an incomplete UTF-8 sequence: its first n bytes. It has no pointers, so
+// it keeps State small and comparable.
+type seq struct {
+	b [3]byte
+	n uint8
+}
+
+// decode feeds one byte to a WHATWG UTF-8 decoder (the repair V8 applies) whose
+// incomplete sequence is p. It appends what it can output now, U+FFFD for each
+// maximal invalid subpart, and reports whether it replaced anything.
+func decode(p seq, b byte, out []byte) ([]byte, seq, bool) {
+	if p.n == 0 {
+		switch seqLen(b) {
+		case 1:
+			return append(out, b), seq{}, false
+		case 0:
+			return append(out, fffd...), seq{}, true
+		}
+		return out, seq{b: [3]byte{b}, n: 1}, false
+	}
+	lo, hi := byte(0x80), byte(0xBF)
+	if p.n == 1 {
+		switch p.b[0] {
+		case 0xE0:
+			lo = 0xA0
+		case 0xED:
+			hi = 0x9F
+		case 0xF0:
+			lo = 0x90
+		case 0xF4:
+			hi = 0x8F
+		}
+	}
+	if b < lo || b > hi {
+		// The broken sequence is replaced and b is decoded again on its own.
+		out, p, _ = decode(seq{}, b, append(out, fffd...))
+		return out, p, true
+	}
+	if int(p.n)+1 == seqLen(p.b[0]) {
+		return append(append(out, p.b[:p.n]...), b), seq{}, false
+	}
+	p.b[p.n] = b
+	p.n++
+	return out, p, false
+}
+
+// seqLen is the length of the UTF-8 sequence led by b, or 0 if b cannot lead one.
+func seqLen(b byte) int {
+	switch {
+	case b < 0x80:
+		return 1
+	case b >= 0xC2 && b <= 0xDF:
+		return 2
+	case b >= 0xE0 && b <= 0xEF:
+		return 3
+	case b >= 0xF0 && b <= 0xF4:
+		return 4
+	}
+	return 0
+}
