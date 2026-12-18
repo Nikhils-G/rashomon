@@ -3,6 +3,7 @@ package corpus
 import (
 	"math/rand/v2"
 	"strings"
+	"sync"
 )
 
 // AlphaA is the 20 symbols of family A: the letters a, n and r (identifier and
@@ -29,10 +30,18 @@ type Family struct {
 	File  func(i int) []byte // the whole case file for case i
 }
 
-// Families returns the generated families. Family D (named hostile fixtures)
-// lives in testdata/hostile instead.
+var (
+	familiesOnce sync.Once
+	families     []Family
+)
+
+// Families returns the generated families, built once and shared (A2 holds
+// 469,000 values). Family D (named hostile fixtures) lives in testdata/hostile.
 func Families() []Family {
-	return []Family{FamilyA(), FamilyA2(), FamilyB(), FamilyC(), FamilyE()}
+	familiesOnce.Do(func() {
+		families = []Family{FamilyA(), FamilyA2(), FamilyB(), FamilyC(), FamilyE()}
+	})
+	return families
 }
 
 // FamilyByName returns a generated family.
