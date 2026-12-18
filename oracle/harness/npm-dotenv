@@ -17,6 +17,6 @@ if [[ $# -ne 2 || ! -d "$1" || ( "$2" != env0 && "$2" != env1 ) ]]; then
   exit 2
 fi
 shard=$(cd -- "$1" && pwd)
-exec docker run --rm --network none --read-only --tmpfs /tmp:rw,size=16m --cap-drop ALL \
+exec docker run --rm --network none --cpus "${RASHOMON_CPUS:-1}" --read-only --tmpfs /tmp:rw,size=16m --cap-drop ALL \
   --security-opt no-new-privileges --user 65534:65534 --pids-limit 256 --memory 1g \
   -v "$shard":/shard:ro rashomon/js:1 node /app/harness.js "$reader" /shard "$2"

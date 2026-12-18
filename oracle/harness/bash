@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Harness for the reader "bash" (bash 5.2.21, `set -a; . ./case.env`).
 #   oracle/harness/bash <shard-dir> env0|env1   -> one JSON line per case on stdout
-# Case bytes are only ever sourced inside ONE sandbox container per call, with the
+# Case bytes are only ever sourced inside ONE sandbox container per call (CPU cap:
+# RASHOMON_CPUS, default 1; use 0.5 for bulk runs), with the
 # flags of docs/PROTOCOL.md "Sandbox (bash only)". oracle/sh/worker loops over the
 # cases in there (a fresh bash per case); oracle/sh/effect, on the host, only parses
 # the worker's frames into JSON. Exit status non-zero = infrastructure failure.
@@ -29,12 +30,12 @@ mkdir "$tmp/d"
 (
 	cd "$root"
 	# Static, so they run in the musl image.
-	CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$tmp/d/" ./oracle/sh/dumpenv ./oracle/sh/worker
+	CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$tmp/d/" ./oracle/sh/dumpenv ./oracle/sh/mark ./oracle/sh/worker
 	go build -o "$tmp/effect" ./oracle/sh/effect
 )
 chmod -R a+rX "$tmp/d" # the sandbox user is 65534
 
-docker run --rm --network none --read-only --tmpfs /w:rw,size=16m --cap-drop ALL \
+docker run --rm --network none --cpus "${RASHOMON_CPUS:-1}" --read-only --tmpfs /w:rw,size=16m --cap-drop ALL \
 	--security-opt no-new-privileges --user 65534:65534 --pids-limit 256 --memory 1g \
 	-v "$shard":/shard:ro -v "$tmp/d":/d:ro "$image" \
 	/d/worker "$mode" |

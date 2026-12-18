@@ -1,1 +1,22 @@
-npm-dotenv
+#!/usr/bin/env bash
+# Harness for npm-dotenv and node-env-file (node-env-file is a symlink to this file; the
+# reader is taken from the name we were called by). One container per call, no network,
+# read-only root, shard mounted read-only. The parsing itself is oracle/js/harness.js.
+# Usage: oracle/harness/<npm-dotenv|node-env-file> <shard-dir> env0|env1
+set -euo pipefail
+reader=$(basename -- "$0")
+# --version: one line for the ledger, read from the image itself.
+if [[ "${1-}" == --version ]]; then
+  id=$(docker image inspect -f '{{.Id}}' rashomon/js:1)
+  v=$(docker run --rm --network none --user 65534:65534 rashomon/js:1 node -p '"dotenv " + require("/app/node_modules/dotenv/package.json").version + " node " + process.version')
+  echo "$reader: $v image $id"
+  exit 0
+fi
+if [[ $# -ne 2 || ! -d "$1" || ( "$2" != env0 && "$2" != env1 ) ]]; then
+  echo "usage: $reader <shard-dir> env0|env1" >&2
+  exit 2
+fi
+shard=$(cd -- "$1" && pwd)
+exec docker run --rm --network none --cpus "${RASHOMON_CPUS:-1}" --read-only --tmpfs /tmp:rw,size=16m --cap-drop ALL \
+  --security-opt no-new-privileges --user 65534:65534 --pids-limit 256 --memory 1g \
+  -v "$shard":/shard:ro rashomon/js:1 node /app/harness.js "$reader" /shard "$2"

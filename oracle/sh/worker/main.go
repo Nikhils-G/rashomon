@@ -4,9 +4,11 @@
 // For each case of /shard/manifest.tsv it starts a fresh
 // `bash --norc --noprofile -c <script> rashomon [v1_1..v1_9]` with exactly the
 // case's environment (what `env -i` gives), in its own process group, killed
-// after 10 s. The script defines command_not_found_handle (logs to fd 3), cds
-// into an empty working dir, runs `set -a; . <case>` and execs /d/dumpenv
-// (docs/PROTOCOL.md "Sandbox (bash only)"). One sh.Frame per case goes to stdout.
+// after 10 s. The script defines command_not_found_handle (execs /d/mark, which
+// logs to fd 3), cds into an empty working dir, runs `set -a`, disables every
+// builtin except . and exec with `enable -n`, sources the case and execs
+// /d/dumpenv (docs/PROTOCOL.md "Sandbox (bash only)"). PATH=/mnt is empty, so
+// any command the case tries reaches the handler. One sh.Frame per case goes to stdout.
 //
 // Cases run in `slots` parallel slots, each with its own dirs /w/c<k> (cwd) and
 // /w/o<k> (outputs). Each slot first runs an empty file as its baseline, since
@@ -19,6 +21,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,16 +41,36 @@ const (
 )
 
 // script wraps `. <case file>` for slot k. The handler is defined before
-// `set -a`, so it is not exported. `wait` lets background jobs (`A=x&`) finish,
-// so their handler lines land in this case's log.
-func script(k int, file string) string {
-	return fmt.Sprintf(`command_not_found_handle() { printf "%%s\n" "$1" >&3; return 127; }
+// `set -a`, so it is not exported; `set -a` and `cd` run before `enable -n`
+// disables them. bash runs the handler in a subshell, so its exec is safe.
+// dumpenv writes the source's $? (no printf left) and waits for background
+// jobs (no wait left), so their handler lines land in this case's log.
+func script(k int, file, disable string) string {
+	return fmt.Sprintf(`command_not_found_handle() { exec /d/mark "$@"; }
 cd /w/c%[1]d || exit 97
 set -a
+enable -n %[3]s
 . %[2]s
-printf "%%d" "$?" >/w/o%[1]d/st
-wait
-exec /d/dumpenv >/w/o%[1]d/env`, k, file)
+exec /d/dumpenv /w/o%[1]d/st "$?" >/w/o%[1]d/env`, k, file, disable)
+}
+
+// disableList asks this image's bash for its builtins (compgen -b) and returns
+// all but . and exec as single-quoted words, with enable itself last.
+func disableList() (string, error) {
+	out, err := exec.Command("/usr/local/bin/bash", "--norc", "--noprofile", "-c", "compgen -b").Output()
+	if err != nil {
+		return "", fmt.Errorf("compgen -b: %v", err)
+	}
+	var words []string
+	for _, b := range strings.Fields(string(out)) {
+		if b != "." && b != "exec" && b != "enable" {
+			words = append(words, "'"+b+"'")
+		}
+	}
+	if len(words) < 50 { // bash 5.2 has 61; fewer means the query broke
+		return "", fmt.Errorf("compgen -b listed only %d builtins", len(words))
+	}
+	return strings.Join(append(words, "'enable'"), " "), nil
 }
 
 func main() {
@@ -64,6 +87,10 @@ func run() error {
 		return fmt.Errorf("usage: worker env0|env1")
 	}
 	mode := os.Args[1]
+	disable, err := disableList()
+	if err != nil {
+		return err
+	}
 	ns, err := sh.Manifest("/shard")
 	if err != nil {
 		return err
@@ -90,7 +117,7 @@ func run() error {
 		wg.Add(1)
 		go func(k int) {
 			defer wg.Done()
-			if err := slot(k, mode, bl, args, jobs, frames); err != nil {
+			if err := slot(k, mode, disable, bl, args, jobs, frames); err != nil {
 				failed.Store(err)
 				for range jobs { // drain so the feeder does not block
 				}
@@ -115,14 +142,14 @@ func run() error {
 }
 
 // slot runs its baseline, then cases from jobs, sending one frame per run.
-func slot(k int, mode string, bl, args []string, jobs <-chan job, frames chan<- []byte) error {
+func slot(k int, mode, disable string, bl, args []string, jobs <-chan job, frames chan<- []byte) error {
 	cwd, outd := fmt.Sprintf("/w/c%d", k), fmt.Sprintf("/w/o%d", k)
 	for _, d := range []string{cwd, outd} {
 		if err := os.Mkdir(d, 0o755); err != nil {
 			return err
 		}
 	}
-	b, err := one(k, "base", "/w/empty.env", bl, args)
+	b, err := one(k, "base", "/w/empty.env", disable, bl, args)
 	if err != nil {
 		return err
 	}
@@ -132,7 +159,7 @@ func slot(k int, mode string, bl, args []string, jobs <-chan job, frames chan<- 
 		if err != nil {
 			return err
 		}
-		b, err := one(k, j.id, j.file, env, args)
+		b, err := one(k, j.id, j.file, disable, env, args)
 		if err != nil {
 			return err
 		}
@@ -142,7 +169,7 @@ func slot(k int, mode string, bl, args []string, jobs <-chan job, frames chan<- 
 }
 
 // one runs one file in slot k and returns its frame. Errors are infrastructure failures.
-func one(k int, id, file string, env, args []string) ([]byte, error) {
+func one(k int, id, file, disable string, env, args []string) ([]byte, error) {
 	cwd, outd := fmt.Sprintf("/w/c%d", k), fmt.Sprintf("/w/o%d", k)
 	for _, f := range []string{"/env", "/st"} {
 		if err := os.WriteFile(outd+f, nil, 0o644); err != nil {
@@ -165,7 +192,7 @@ func one(k int, id, file string, env, args []string) ([]byte, error) {
 	}
 	defer devnull.Close()
 
-	argv := append([]string{"bash", "--norc", "--noprofile", "-c", script(k, file), "rashomon"}, args...)
+	argv := append([]string{"bash", "--norc", "--noprofile", "-c", script(k, file, disable), "rashomon"}, args...)
 	start := time.Now()
 	pid, err := syscall.ForkExec("/usr/local/bin/bash", argv, &syscall.ProcAttr{
 		Dir:   "/w",

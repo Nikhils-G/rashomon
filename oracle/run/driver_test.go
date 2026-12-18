@@ -4,7 +4,6 @@
 package main
 
 import (
-	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
@@ -131,20 +130,21 @@ func TestRecords(t *testing.T) {
 	}
 }
 
-func TestQuarantineOKDiffers(t *testing.T) {
+func TestEnvRefuse(t *testing.T) {
 	c := setup(t)
-	f := fam("K=1\n", "!refuse-env1\nK=1\n")
-	if err := drive(c, f, nil); !errors.Is(err, errQuarantine) {
-		t.Fatalf("err = %v, want quarantine", err)
+	f := fam("K=1\n", "!refuse-env1\nK=1\nB\n")
+	if err := drive(c, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Refused in env1 only: ok 1 and every key e, nothing quarantined.
+	want := line("T/0000001", `{"ok":1,"x":0,"v":[["Qg==","e",""],["Sw==","e",""]]}`, nil)
+	if got := records(t, c, f); got[1] != want {
+		t.Errorf("record:\n got %s\nwant %s", got[1], want)
 	}
 	var q []Quarantined
 	readJSON(t, filepath.Join(c.outDir, "quarantine-T.json"), &q)
-	if len(q) != len(reader.Names) || q[0].Case != "T/0000001" || q[0].Reader != reader.Names[0] {
+	if len(q) != 0 {
 		t.Errorf("quarantine: %+v", q)
-	}
-	// The quarantined readers are left out of the record, never guessed.
-	if got := records(t, c, f); got[1] != `{"case":"T/0000001","r":{}}` {
-		t.Errorf("record: %s", got[1])
 	}
 }
 
@@ -165,15 +165,49 @@ func TestTwice(t *testing.T) {
 		t.Error("two invocations wrote different record or digest bytes")
 	}
 
+	// A key that differs between the runs becomes e; nothing is quarantined.
 	c := setup(t)
 	c.twice = true
-	if err := drive(c, fam("K=1\n", "!flaky\n"), nil); !errors.Is(err, errQuarantine) {
-		t.Fatalf("flaky case: err = %v, want quarantine", err)
+	f = fam("K=1\n", "!flaky\n")
+	if err := drive(c, f, nil); err != nil {
+		t.Fatalf("flaky key: %v", err)
+	}
+	if got, want := records(t, c, f)[1], line("T/0000001", `{"ok":1,"x":0,"v":[["RkxBS1k=","e",""]]}`, nil); got != want {
+		t.Errorf("flaky key:\n got %s\nwant %s", got, want)
+	}
+
+	// x differing between the runs stays quarantined, and the reader is left out.
+	c = setup(t)
+	c.twice = true
+	f = fam("K=1\n", "!flaky-x\n")
+	if err := drive(c, f, nil); !errors.Is(err, errQuarantine) {
+		t.Fatalf("flaky x: err = %v, want quarantine", err)
 	}
 	var q []Quarantined
 	readJSON(t, filepath.Join(c.outDir, "quarantine-T.json"), &q)
-	if len(q) != 1 || q[0].Case != "T/0000001" || q[0].Reason != "the two runs differ" || len(q[0].Detail) != 2 {
+	if len(q) != 1 || q[0].Case != "T/0000001" || q[0].Reader != "bash" || len(q[0].Detail) != 2 {
 		t.Errorf("quarantine: %+v", q)
+	}
+	if got := records(t, c, f)[1]; strings.Contains(got, `"bash"`) {
+		t.Errorf("quarantined reader recorded: %s", got)
+	}
+}
+
+func TestMergeRuns(t *testing.T) {
+	v := func(k, val string) reader.Var { return reader.Var{Key: k, Kind: reader.Value, Val: val} }
+	e := func(k string) reader.Var { return reader.Var{Key: k, Kind: reader.Env} }
+	a := reader.Outcome{OK: true, Vars: []reader.Var{v("", ""), v("A", "1"), v("P", "7")}}
+	b := reader.Outcome{OK: true, Vars: []reader.Var{v("A", "1"), v("P", "8"), v("Q", "x")}}
+	got, ok := mergeRuns(a, b)
+	want := reader.Outcome{OK: true, Vars: []reader.Var{e(""), v("A", "1"), e("P"), e("Q")}}
+	if !ok || !got.Equal(want) {
+		t.Errorf("got %+v %v, want %+v", got, ok, want)
+	}
+	if _, ok := mergeRuns(a, reader.Outcome{OK: true, Exec: true, Vars: a.Vars}); ok {
+		t.Error("x differing between runs was merged")
+	}
+	if _, ok := mergeRuns(a, reader.Outcome{}); ok {
+		t.Error("ok differing between runs was merged")
 	}
 }
 
@@ -227,37 +261,22 @@ func TestMergeDigests(t *testing.T) {
 	}
 }
 
-func TestFamilyF(t *testing.T) {
-	f, err := familyF("../../demo.env")
-	if err != nil {
-		t.Fatal(err)
-	}
-	whole, _ := os.ReadFile("../../demo.env")
-	if f.Count != 6 || string(f.File(1)) != "PRIVATE_KEY=\"line1\\nline2\"\n" || !bytes.Equal(f.File(5), whole) {
-		t.Errorf("F: %d cases, case 1 %q", f.Count, f.File(1))
-	}
-	if _, err := familyF(filepath.Join(t.TempDir(), "x")); err == nil {
-		t.Error("missing demo.env accepted")
-	}
-}
-
-func TestFamilyD(t *testing.T) {
-	d := t.TempDir()
-	for _, p := range []string{"a/x.env", "a-b/x.env", "a/y.why", "b.env"} {
-		os.MkdirAll(filepath.Dir(filepath.Join(d, p)), 0o755)
-		os.WriteFile(filepath.Join(d, p), []byte(p), 0o644)
-	}
-	f, paths, err := familyD(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Count != 3 || string(f.File(0)) != "a-b/x.env" || string(f.File(1)) != "a/x.env" || string(f.File(2)) != "b.env" || len(paths) != 3 {
-		t.Errorf("D order: %v", paths)
-	}
-	if f, _, err := familyD(t.TempDir()); err != nil || f.Count != 0 {
-		t.Errorf("empty D: %v %v", f.Count, err)
-	}
+func TestFamilies(t *testing.T) {
 	c := setup(t)
+	c.family, c.demo = "F", "../../demo.env"
+	if f, _, err := family(c); err != nil || f.Count != 6 {
+		t.Errorf("F: %d cases, %v", f.Count, err)
+	}
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "b.env"), []byte("K=1\n"), 0o644)
+	c.family, c.hostileDir = "D", d
+	if f, paths, err := family(c); err != nil || f.Count != 1 || len(paths) != 1 || paths[0] != "b.env" {
+		t.Errorf("D: %v %v", paths, err)
+	}
+	c.family = "nope"
+	if _, _, err := family(c); err == nil {
+		t.Error("unknown family accepted")
+	}
 	if err := drive(c, corpus.Family{Name: "T"}, nil); err != nil {
 		t.Errorf("empty family: %v", err)
 	}

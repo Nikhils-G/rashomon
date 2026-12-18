@@ -5,24 +5,26 @@
 #   make slice    family A up to length 3 (8,421 cases), D and F, each run twice
 #   make certify  every family, each run twice (hours: bash dominates)
 #
-# A driver exit status of 2 means the records were written but the
+# Machine budget: GOMAXPROCS=2, 4 harness processes at once under nice, and
+# each bulk container capped at half a CPU (RASHOMON_CPUS, read by the
+# harnesses). A driver exit status of 2 means the records were written but the
 # quarantine list (testdata/real/quarantine-<family>.json) is not empty.
 
 GO ?= go
-RUN = $(GO) run "./oracle/run"
+export GOMAXPROCS = 2
+RUN = nice -n 15 $(GO) run "./oracle/run" -workers 4
 
 .PHONY: kat slice certify
 
 kat:
-	$(GO) test -tags real -count=1 -v "./oracle/katrun"
+	$(GO) test -p 2 -tags real -count=1 -v "./oracle/katrun"
 
-# D last: its ${C:?} fixtures refuse in env0 only, so D exits 2 (quarantine) until
-# the record has a kind for an env-dependent refusal.
 slice:
-	$(RUN) -family A -from 0 -to 8421 -twice
+	RASHOMON_CPUS=0.5 $(RUN) -family A -from 0 -to 8421 -twice
 	$(RUN) -family F -twice
 	$(RUN) -family D -twice
 
+certify: export RASHOMON_CPUS = 0.5
 certify:
 	$(RUN) -family A -twice
 	$(RUN) -family A2 -twice

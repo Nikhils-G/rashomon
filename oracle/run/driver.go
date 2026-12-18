@@ -1,5 +1,7 @@
-// The driver proper: shards, the worker pool, the env0+env1 merge
-// (PROTOCOL "Environments": same effect in both = v or n, any difference = e)
+// The driver proper: shards, the worker pool, the env0+env1 merge and the
+// run-twice merge (PROTOCOL "The driver merges": same effect in both = v or n,
+// any difference = e; refused in one env only = ok, every key e; a key that
+// differs between the two runs = e; ok or x differing between runs = quarantine)
 // and the output files.
 package main
 
@@ -8,6 +10,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -37,6 +40,9 @@ type ReaderStats struct {
 	Refused int            `json:"refused"` // ok:false in both envs
 	Exec    int            `json:"exec"`
 	Kinds   map[string]int `json:"kinds"` // var counts by kind letter
+	// Seconds is the wall time of this reader's harness calls, summed over
+	// shards, envs and runs (they overlap with other readers' calls).
+	Seconds float64 `json:"harness_seconds"`
 }
 
 // Ledger is one ledger fragment: the last run of one family.
@@ -49,7 +55,8 @@ type Ledger struct {
 	Quarantined int                     `json:"quarantined"`
 	Records     string                  `json:"records"`
 	Readers     map[string]*ReaderStats `json:"readers"`
-	ImagesLock  []string                `json:"images_lock"` // lines of oracle/images.lock, or nil if absent
+	ImagesLock  []string                `json:"images_lock"`        // lines of oracle/images.lock, or nil if absent
+	LockSHA256  string                  `json:"images_lock_sha256"` // SHA-256 of oracle/images.lock, "" if absent
 	Files       []string                `json:"files,omitempty"`
 	Started     string                  `json:"started"`
 	Seconds     float64                 `json:"seconds"`
@@ -98,6 +105,7 @@ func drive(c config, fam corpus.Family, paths []string) error {
 	}
 	if b, err := os.ReadFile(c.imagesLock); err == nil {
 		led.ImagesLock = strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+		led.LockSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
 
 	if err := os.MkdirAll(c.outDir, 0o755); err != nil {
@@ -139,6 +147,7 @@ func drive(c config, fam corpus.Family, paths []string) error {
 		for r, s := range sr.stats {
 			led.Readers[r].Refused += s.Refused
 			led.Readers[r].Exec += s.Exec
+			led.Readers[r].Seconds += s.Seconds
 			for k, n := range s.Kinds {
 				led.Readers[r].Kinds[k] += n
 			}
@@ -263,16 +272,20 @@ func doShard(ctx context.Context, c config, fam corpus.Family, from, to int, job
 	envs := []string{"env0", "env1"}
 	// out[pass][reader][env]
 	out := make([][][2][]wire.Result, passes)
+	secs := make([][][2]float64, passes)
 	errs := make(chan error, passes*len(c.readers)*2)
 	for p := range out {
 		out[p] = make([][2][]wire.Result, len(c.readers))
+		secs[p] = make([][2]float64, len(c.readers))
 		for ri, r := range c.readers {
 			for ei, env := range envs {
 				go func(p, ri, ei int, r, env string) {
 					jobs <- struct{}{}
 					defer func() { <-jobs }()
+					t0 := time.Now()
 					rs, err := wire.Run(ctx, filepath.Join(c.harnessDir, r), dir, env, len(cases), r == "bash")
 					out[p][ri][ei] = rs
+					secs[p][ri][ei] = time.Since(t0).Seconds()
 					errs <- err
 				}(p, ri, ei, r, env)
 			}
@@ -289,48 +302,38 @@ func doShard(ctx context.Context, c config, fam corpus.Family, from, to int, job
 	}
 
 	sr := shardResult{stats: map[string]*ReaderStats{}}
-	for _, r := range c.readers {
+	for ri, r := range c.readers {
 		sr.stats[r] = &ReaderStats{Kinds: map[string]int{}}
+		for p := range secs {
+			sr.stats[r].Seconds += secs[p][ri][0] + secs[p][ri][1]
+		}
 	}
 	for i, cs := range cases {
-		var lines [2][]byte
-		for p := 0; p < passes; p++ {
-			rec := corpus.Record{Case: cs.ID, Out: map[string]reader.Outcome{}}
-			for ri, r := range c.readers {
-				e0, e1 := out[p][ri][0][i], out[p][ri][1][i]
-				o, ok := merge(e0, e1)
-				if !ok {
-					if p == 0 {
-						sr.quar = append(sr.quar, Quarantined{Case: cs.ID, Reader: r, Reason: "ok differs between env0 and env1",
-							Detail: []string{fmt.Sprintf("env0 ok=%v err=%q", e0.OK, e0.Err), fmt.Sprintf("env1 ok=%v err=%q", e1.OK, e1.Err)}})
-					}
+		rec := corpus.Record{Case: cs.ID, Out: map[string]reader.Outcome{}}
+		for ri, r := range c.readers {
+			o := merge(out[0][ri][0][i], out[0][ri][1][i])
+			if passes == 2 {
+				o2 := merge(out[1][ri][0][i], out[1][ri][1][i])
+				var ok bool
+				if o, ok = mergeRuns(o, o2); !ok {
+					sr.quar = append(sr.quar, Quarantined{Case: cs.ID, Reader: r, Reason: "the two runs differ in ok or x",
+						Detail: []string{fmt.Sprintf("run 1 ok=%v x=%v", o.OK, o.Exec), fmt.Sprintf("run 2 ok=%v x=%v", o2.OK, o2.Exec)}})
 					continue // no record for this reader: it has no single answer
 				}
-				rec.Out[r] = o
-				if p == 0 {
-					count(sr.stats[r], o)
-				}
 			}
-			lines[p] = rec.Canonical()
+			rec.Out[r] = o
+			count(sr.stats[r], o)
 		}
-		if passes == 2 && !bytes.Equal(lines[0], lines[1]) {
-			sr.quar = append(sr.quar, Quarantined{Case: cs.ID, Reason: "the two runs differ",
-				Detail: []string{string(lines[0]), string(lines[1])}})
-		}
-		sr.lines = append(sr.lines, lines[0])
+		sr.lines = append(sr.lines, rec.Canonical())
 	}
 	return sr
 }
 
-// merge folds the env0 and env1 readings of one reader into one Outcome. It
-// returns false when the reader accepted the file in one env and refused it
-// in the other: the record format has no kind for that.
-func merge(e0, e1 wire.Result) (reader.Outcome, bool) {
-	if e0.OK != e1.OK {
-		return reader.Outcome{}, false
-	}
-	// Exec in either env counts: the file can make the reader run a command.
-	o := reader.Outcome{OK: e0.OK, Exec: e0.X || e1.X}
+// merge folds the env0 and env1 readings of one reader into one Outcome
+// (PROTOCOL "The driver merges"). Refused in one env only: ok, and every key
+// of the accepting env is Env. Exec in either env counts.
+func merge(e0, e1 wire.Result) reader.Outcome {
+	o := reader.Outcome{OK: e0.OK || e1.OK, Exec: e0.X || e1.X}
 	keys := map[string]bool{}
 	for k := range e0.Vars {
 		keys[k] = true
@@ -343,11 +346,46 @@ func merge(e0, e1 wire.Result) (reader.Outcome, bool) {
 		v1, in1 := e1.Vars[k]
 		v := reader.Var{Key: k, Kind: reader.Env}
 		switch {
+		case e0.OK != e1.OK: // stays Env
 		case in0 && in1 && v0 == nil && v1 == nil:
 			v.Kind = reader.NoValue
 		case in0 && in1 && v0 != nil && v1 != nil && *v0 == *v1:
 			v.Kind, v.Val = reader.Value, *v0
 		}
+		o.Vars = append(o.Vars, v)
+	}
+	reader.SortVars(o.Vars)
+	return o
+}
+
+// mergeRuns folds the merged outcomes of run 1 and run 2 (-twice): a key whose
+// reading (kind, value or presence) differs is nondeterministic and becomes
+// Env, like bash $$. It returns false when ok or x differ: that stays quarantined.
+func mergeRuns(a, b reader.Outcome) (reader.Outcome, bool) {
+	if a.OK != b.OK || a.Exec != b.Exec {
+		return a, false
+	}
+	inA, inB := map[string]reader.Var{}, map[string]reader.Var{}
+	for _, v := range a.Vars {
+		inA[v.Key] = v
+	}
+	for _, v := range b.Vars {
+		inB[v.Key] = v
+	}
+	vars := map[string]reader.Var{}
+	for _, m := range []map[string]reader.Var{inA, inB} {
+		for k := range m {
+			va, okA := inA[k]
+			vb, okB := inB[k]
+			if okA && okB && va == vb {
+				vars[k] = va
+			} else {
+				vars[k] = reader.Var{Key: k, Kind: reader.Env}
+			}
+		}
+	}
+	o := reader.Outcome{OK: a.OK, Exec: a.Exec}
+	for _, v := range vars {
 		o.Vars = append(o.Vars, v)
 	}
 	reader.SortVars(o.Vars)
