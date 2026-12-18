@@ -1,0 +1,1 @@
+\n in an unquoted value: bash drops the backslash, most others keep both characters

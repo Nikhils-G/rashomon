@@ -1,0 +1,1 @@
+a NUL inside a key: compose fails the file, node truncates on setenv, systemd rejects everything

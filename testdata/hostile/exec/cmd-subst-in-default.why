@@ -1,0 +1,1 @@
+a command inside a default: runs in bash only when B is unset or empty

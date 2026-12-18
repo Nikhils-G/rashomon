@@ -1,0 +1,1 @@
+export of a bare name: bash exports it only if set, so it is env-dependent

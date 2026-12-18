@@ -1,0 +1,1 @@
+a trailing backslash before CRLF: bash escapes the CR, not the newline

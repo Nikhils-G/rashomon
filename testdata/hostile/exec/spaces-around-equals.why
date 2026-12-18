@@ -1,0 +1,1 @@
+spaces around =: bash runs A as a command, docker run rejects the key

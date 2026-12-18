@@ -1,0 +1,1 @@
+a BOM before a comment: readers that keep the BOM no longer see a comment (node), bash runs it

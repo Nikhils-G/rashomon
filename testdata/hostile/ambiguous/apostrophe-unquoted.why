@@ -1,0 +1,1 @@
+an apostrophe in an unquoted value: bash sees an open quote and fails, others read it's

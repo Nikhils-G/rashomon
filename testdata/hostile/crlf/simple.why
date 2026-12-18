@@ -1,0 +1,1 @@
+CRLF endings: bash keeps a CR in every value, the others strip it

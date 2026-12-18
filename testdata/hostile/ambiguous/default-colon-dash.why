@@ -1,0 +1,1 @@
+a default when unset or empty: bash and compose apply it, others do not

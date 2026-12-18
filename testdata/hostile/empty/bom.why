@@ -1,0 +1,1 @@
+only a UTF-8 BOM: docker run and compose strip it, bash runs it as a command, node and python may keep it as junk

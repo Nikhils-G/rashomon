@@ -1,0 +1,1 @@
+an unbraced reference: expanded by bash and compose; python-dotenv expands only ${...}; literal for node and docker run

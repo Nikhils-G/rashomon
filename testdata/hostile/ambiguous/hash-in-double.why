@@ -1,0 +1,1 @@
+a # inside double quotes: should stay in the value for quote-aware readers, docker run keeps the quotes too

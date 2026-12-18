@@ -1,0 +1,1 @@
+a command substitution inside double quotes still runs in bash

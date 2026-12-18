@@ -1,0 +1,1 @@
+a line separator inside a value: npm dotenv's multiline JS regex treats it as a line end

@@ -1,0 +1,1 @@
+a 65,535-byte line with no final newline: fits docker run's buffer at end of input

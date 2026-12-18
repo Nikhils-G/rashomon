@@ -1,0 +1,1 @@
+a command substitution in key position: bash runs it and then tries the result as a command name, not an assignment

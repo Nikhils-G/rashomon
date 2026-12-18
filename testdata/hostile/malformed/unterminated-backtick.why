@@ -1,0 +1,1 @@
+an open backtick: npm dotenv treats it as a quote, bash as an unterminated command substitution

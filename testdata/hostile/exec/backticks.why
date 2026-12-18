@@ -1,0 +1,1 @@
+backtick command substitution: bash runs it, npm dotenv treats backticks as quotes

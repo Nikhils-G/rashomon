@@ -1,0 +1,1 @@
+glob characters: no pathname expansion in assignments, so all readers should keep them

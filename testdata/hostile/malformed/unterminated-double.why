@@ -1,0 +1,1 @@
+an open double quote swallows later lines in python/node/compose multiline readers, bash fails to parse

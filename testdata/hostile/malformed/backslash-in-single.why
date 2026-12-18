@@ -1,0 +1,1 @@
+a backslash-escaped single quote: python allows it, bash ends the quote and then opens a new one

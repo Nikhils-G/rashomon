@@ -1,0 +1,1 @@
+the file sets HOME then uses ~: bash expands to the file's own HOME, so A no longer depends on the environment; others keep ~/x

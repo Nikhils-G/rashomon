@@ -1,0 +1,1 @@
+a zero-byte file: every reader should read no keys and succeed

@@ -1,0 +1,1 @@
+a double quote that opens mid-value and never closes: bash swallows the rest, dotenvs keep it literal

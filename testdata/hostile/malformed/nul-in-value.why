@@ -1,0 +1,1 @@
+one NUL in a value: bash drops it (A=ab), systemd rejects the file, Go readers keep it

@@ -1,0 +1,1 @@
+a UTF-8 encoded surrogate (CESU-8): invalid in Go, kept as bytes by bash

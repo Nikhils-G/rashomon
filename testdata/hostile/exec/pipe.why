@@ -1,0 +1,1 @@
+a pipe: bash runs cat in a subshell and A is lost

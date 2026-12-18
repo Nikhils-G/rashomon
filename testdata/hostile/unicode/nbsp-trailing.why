@@ -1,0 +1,1 @@
+a trailing non-breaking space: python's rstrip removes Unicode whitespace, others may keep it

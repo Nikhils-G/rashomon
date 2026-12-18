@@ -1,0 +1,1 @@
+two NULs in a row: bash keeps the second one and the file is cut there, so B and Z vanish

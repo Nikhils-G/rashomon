@@ -1,0 +1,1 @@
+unknown and hex escapes in double quotes: python decodes some, compose others, bash keeps the backslashes

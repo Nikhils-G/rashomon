@@ -1,0 +1,1 @@
+an escaped closing quote leaves the double quote open and swallows the sentinel

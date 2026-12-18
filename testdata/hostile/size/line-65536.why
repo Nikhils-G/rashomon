@@ -1,0 +1,1 @@
+a 65,536-byte line: one byte over docker run's buffer, token too long rejects the file

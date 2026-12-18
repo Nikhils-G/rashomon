@@ -1,0 +1,1 @@
+a trailing backslash: bash joins it with the next line (A=abcZ=end), others keep the backslash

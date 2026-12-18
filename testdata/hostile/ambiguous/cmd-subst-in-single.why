@@ -1,0 +1,1 @@
+a command substitution inside single quotes: literal in bash; checks that no reader runs or expands it

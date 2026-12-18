@@ -1,0 +1,1 @@
+a 65,535-byte line: just fits docker run's 64 KiB scanner buffer with its newline

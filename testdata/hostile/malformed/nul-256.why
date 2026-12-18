@@ -1,0 +1,1 @@
+exactly 256 NULs: at bash's binary-file limit, the NUL-removal loop leaves NULs that cut the file

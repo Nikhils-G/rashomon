@@ -1,0 +1,1 @@
+a required variable: compose fails the file, bash stops sourcing at that line in env0

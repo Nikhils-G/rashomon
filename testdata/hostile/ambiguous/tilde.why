@@ -1,0 +1,1 @@
+tilde expansion in assignments, also after a colon: bash uses HOME, others keep ~

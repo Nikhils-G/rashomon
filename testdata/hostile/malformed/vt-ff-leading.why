@@ -1,0 +1,1 @@
+vertical tab and form feed before keys: docker run trims them (unicode.IsSpace), node and bash do not

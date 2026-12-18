@@ -1,0 +1,1 @@
+a bare word: docker run looks it up in the environment, bash runs it as a command, dotenv parsers skip it
