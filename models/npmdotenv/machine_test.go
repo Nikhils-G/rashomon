@@ -354,16 +354,16 @@ func TestCanon(t *testing.T) {
 	}
 	// Trailing whitespace is capped at room+1, and both spellings still read the same.
 	long, short := feed("K=a"+strings.Repeat(" ", 50)), feed("K=a"+strings.Repeat(" ", 3))
-	if c := m.Canon(long, 2); c != m.Canon(short, 2) || len(c.(state).ws) != 3 {
+	if c := m.Canon(long, 2); c != m.Canon(short, 2) || len(c.(state).ws.s) != 3 {
 		t.Fatalf("whitespace not capped at room+1: %+v", c)
 	}
 	// A quote-first value longer than 2*room+5 bytes is cut and still reads too long.
 	// (`"a" \` fails the quoted alternative, so the value is unquoted but starts with a quote.)
 	q := m.Canon(feed(`K="a" `+strings.Repeat(`\n`, 40)), 3).(state)
-	if q.mode != mUnquoted || len(q.raw) != 12 {
-		t.Fatalf("quote-first buffer is %d bytes, want 12", len(q.raw))
+	if q.mode != mUnquoted || len(q.raw.s) != 12 {
+		t.Fatalf("quote-first buffer is %d bytes, want 12", len(q.raw.s))
 	}
-	if v := reader.Run(m, []byte("K="+q.raw)); len(v.Vars[0].Val) <= 3 {
+	if v := reader.Run(m, []byte("K="+q.raw.s)); len(v.Vars[0].Val) <= 3 {
 		t.Fatalf("capped value fits in room: %q", v.Vars[0].Val)
 	}
 	// States without a value buffer are left alone.

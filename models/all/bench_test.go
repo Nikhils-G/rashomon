@@ -66,6 +66,17 @@ func manyKeys(n int) []byte {
 	return []byte(b.String())
 }
 
+// resetKeys is manyKeys(n) twice: every key is set again in a big table.
+func resetKeys(n int) []byte { k := manyKeys(n); return append(k, k...) }
+
+// blankRun is one value with a run of n blanks inside it.
+func blankRun(n int) []byte { return []byte("K=a" + strings.Repeat(" \t", n/2) + "b\nZ=end\n") }
+
+// longRef is a ${...} reference whose name and default are about n bytes each.
+func longRef(n int) []byte {
+	return []byte("K=${" + strings.Repeat("N", n) + "}\nD=${X:-" + strings.Repeat("d", n) + "}\n")
+}
+
 func benchRun(b *testing.B, name string, src []byte) {
 	m, ok := reader.Get(name)
 	if !ok {
@@ -98,7 +109,8 @@ func BenchmarkRunBash(b *testing.B)         { bench(b, "bash") }
 func BenchmarkRunSystemd(b *testing.B)      { bench(b, "systemd") }
 
 // TestLinearTime fails if doubling an input more than 2.5x the time of Run for
-// any reader. Each size is timed as the best of three runs to damp noise.
+// any reader, on the benchmark shapes and on three that once were quadratic:
+// keys set again in a big table, a long blank run, a long ${...} name. Each size is timed as the best of three runs to damp noise.
 func TestLinearTime(t *testing.T) {
 	if testing.Short() {
 		t.Skip("timing test")
@@ -111,6 +123,9 @@ func TestLinearTime(t *testing.T) {
 		{"realistic", realistic, 1 << 20},
 		{"line", longLine, 256 << 10},
 		{"keys", manyKeys, 20_000},
+		{"reset", resetKeys, 20_000},
+		{"blanks", blankRun, 256 << 10},
+		{"ref", longRef, 128 << 10},
 	}
 	best := func(m reader.Machine, src []byte) time.Duration {
 		d := time.Duration(1<<63 - 1)

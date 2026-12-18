@@ -77,18 +77,19 @@ type thread struct {
 	sawWS    bool // blanks followed '=' (parser.py L164)
 	begun    bool // OpBegin was emitted for this binding
 	q        string
-	esc      bool   // the previous quoted char was a backslash
-	forked   bool   // this quote already crossed a newline and forked a fallback
-	ws       string // unquoted: a blank run that is kept only if a non-blank follows
-	im       uint8  // ${...} scanner: 0 none, 1 '$', 2 name, 3 name ':', 4 default
-	iname    string
-	idef     string
+	esc      bool  // the previous quoted char was a backslash
+	forked   bool  // this quote already crossed a newline and forked a fallback
+	ws       text  // unquoted: a blank run that is kept only if a non-blank follows
+	im       uint8 // ${...} scanner: 0 none, 1 '$', 2 name, 3 name ':', 4 default
+	iname    text
+	idef     text
 	p0, p1   string // env0/env1 value bytes not yet matched against the other side
 	div      bool   // env0 and env1 values already differ
 	v0, v1   text   // the whole value under env0 and env1, for later ${KEY}
 	lost     bool   // Canon dropped v0/v1
 	unk      bool   // the value used a ${KEY} whose value is unknown
-	vars     text   // table of keys set so far (see tableSet)
+	vars     text   // table of keys set so far (see tableSet); in a fallback, those set since base
+	base     text   // a fallback only: the table of the thread it forked from (see fork)
 }
 
 // State is the reader state between two bytes. It is comparable.
@@ -126,22 +127,36 @@ func (Machine) Start() reader.State { return State{n: 1} }
 
 func (Machine) Step(s reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
 	st := s.(State)
+	out = st.step(b, out)
+	return st, out
+}
+
+// StepAll implements reader.Batcher: step over src on one unboxed State.
+func (Machine) StepAll(s reader.State, src []byte, out []reader.Event) (reader.State, []reader.Event) {
+	st := s.(State)
+	for _, b := range src {
+		out = st.step(b, out)
+	}
+	return st, out
+}
+
+func (st *State) step(b byte, out []reader.Event) []reader.Event {
 	if st.dead {
-		return st, out
+		return out
 	}
 	buf := st.utf + string([]byte{b})
 	if !utf8.FullRuneInString(buf) {
 		st.utf = buf
-		return st, out
+		return out
 	}
 	st.utf = ""
 	if r, size := utf8.DecodeRuneInString(buf); r == utf8.RuneError && size <= 1 {
 		st.dead = true
-		return st, append(out, reader.Event{Op: reader.OpReject, Rule: rUTF8})
+		return append(out, reader.Event{Op: reader.OpReject, Rule: rUTF8})
 	} else if !st.started {
 		st.started = true
 		if r == 0xFEFF {
-			return st, out
+			return out
 		}
 	}
 	c := buf
@@ -150,16 +165,27 @@ func (Machine) Step(s reader.State, b byte, out []reader.Event) (reader.State, [
 		c, st.cr = "\n", true
 	case c == "\n" && st.cr:
 		st.cr = false
-		return st, out
+		return out
 	default:
 		st.cr = false
 	}
-	return st, st.dispatch(c, out)
+	return st.dispatch(c, out)
 }
 
 // dispatch feeds one character to every live thread. Only thread 0 emits
 // events; fallbacks keep their effect in their own table.
 func (st *State) dispatch(c string, out []reader.Event) []reader.Event {
+	if st.n == 1 { // only the main thread: the general path below, without copying threads
+		t := &st.th[0]
+		wasForked, wasQuote := t.forked, t.inQuote()
+		out = t.char(c, out)
+		if wasQuote && !t.inQuote() {
+			st.over = false
+		} else if !wasForked && t.forked {
+			st.n, st.fb = 2, [depth - 1]thread{t.fork()}
+		}
+		return out
+	}
 	var scratch [8]reader.Event
 	th := st.threads()
 	defer st.store(&th)
@@ -181,7 +207,7 @@ func (st *State) dispatch(c string, out []reader.Event) []reader.Event {
 		}
 		if !wasForked && t.forked { // only the last thread can fork
 			if n < depth {
-				th[n] = thread{vars: t.vars.plain()} // plain: the main thread keeps appending in place
+				th[n] = t.fork()
 				st.n++
 			} else {
 				st.over = true
@@ -205,7 +231,7 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 		var scratch [8]reader.Event
 		last := th[st.n-1]
 		last.end(scratch[:0])
-		out = replay(last.vars.s, out)
+		out = replay(tableCanon(text{s: last.base.s + last.vars.s}).s, out)
 	}
 	if st.over {
 		out = append(out,
@@ -223,16 +249,28 @@ func (Machine) Canon(s reader.State, room int) reader.State {
 	th := st.threads()
 	for i := 0; i < int(st.n); i++ {
 		t := &th[i]
-		if t.mode == mUnq && t.im == 0 && len(t.ws) > room+1 {
-			t.ws = t.ws[:room+1]
+		if t.mode == mUnq && t.im == 0 && len(t.ws.s) > room+1 {
+			t.ws = text{s: t.ws.s[:room+1]}
 		}
 		if t.v0.s != "" || t.v1.s != "" {
 			t.v0, t.v1, t.lost = text{}, text{}, true
 		}
-		t.key, t.vars = t.key.plain(), t.vars.plain()
+		t.key, t.vars, t.base = t.key.plain(), tableCanon(text{s: t.base.s + t.vars.s}), text{}
+		t.ws, t.iname, t.idef = t.ws.plain(), t.iname.plain(), t.idef.plain()
 	}
 	st.store(&th)
 	return st
+}
+
+// fork starts a fallback for t. The fallback reads t's table as its base and
+// keeps the keys it sets itself in vars, so a fork copies no table: t is in an
+// open quote and sets no key while the fallback lives, and base is never
+// appended to. Canon and replay join base and vars into one table.
+func (t *thread) fork() thread {
+	if t.base.s == "" {
+		return thread{base: t.vars}
+	}
+	return thread{base: t.base, vars: t.vars.plain()} // plain: t keeps appending to its own vars in place
 }
 
 func (t *thread) inQuote() bool { return t.mode == mQuote || t.mode == mSqKey }
@@ -339,12 +377,12 @@ func (t *thread) char(c string, out []reader.Event) []reader.Event {
 			out = t.commit(out) // the blank run is dropped: rstrip
 			t.reset()
 		case blank(c):
-			t.ws += c
-		case c == "#" && t.ws != "":
+			t.ws = t.ws.add(c)
+		case c == "#" && t.ws.s != "":
 			out = t.commit(out)
 		default:
-			out = t.feed(t.ws, rUnquoted, out)
-			t.ws = ""
+			out = t.feed(t.ws.s, rUnquoted, out)
+			t.ws = text{}
 			out = t.feed(c, rUnquoted, out)
 		}
 		return out
@@ -418,7 +456,7 @@ func (t *thread) reset() {
 	if t.mode == mDead {
 		m = mDead
 	}
-	*t = thread{mode: m, vars: t.vars}
+	*t = thread{mode: m, vars: t.vars, base: t.base}
 }
 
 func (t *thread) begin(out []reader.Event) []reader.Event {
@@ -526,7 +564,7 @@ func (t *thread) feed(s string, rule reader.RuleID, out []reader.Event) []reader
 			}
 		case 1:
 			if c == "{" {
-				t.im, t.iname = 2, ""
+				t.im, t.iname = 2, text{}
 			} else { // a lone '$' is literal; c may start another one
 				t.im = 0
 				out = t.emit("$", "$", rInterpLit, out)
@@ -539,14 +577,14 @@ func (t *thread) feed(s string, rule reader.RuleID, out []reader.Event) []reader
 			case ":":
 				t.im = 3
 			default:
-				t.iname += c
+				t.iname = t.iname.add(c)
 			}
 		case 3:
 			if c == "-" {
-				t.im, t.idef = 4, ""
+				t.im, t.idef = 4, text{}
 			} else { // ${name:x never matches; every '$' before it fails at the same ':'
-				lit := "${" + t.iname + ":"
-				t.im, t.iname = 0, ""
+				lit := "${" + t.iname.s + ":"
+				t.im, t.iname = 0, text{}
 				out = t.emit(lit, lit, rInterpLit, out)
 				s = c + s
 			}
@@ -554,7 +592,7 @@ func (t *thread) feed(s string, rule reader.RuleID, out []reader.Event) []reader
 			if c == "}" {
 				out = t.resolve(true, out)
 			} else {
-				t.idef += c
+				t.idef = t.idef.add(c)
 			}
 		}
 	}
@@ -569,31 +607,35 @@ func (t *thread) flush(out []reader.Event) []reader.Event {
 	case 1:
 		lit = "$"
 	case 2:
-		lit = "${" + t.iname
+		lit = "${" + t.iname.s
 	case 3:
-		lit = "${" + t.iname + ":"
+		lit = "${" + t.iname.s + ":"
 	case 4:
-		lit = "${" + t.iname + ":-" + t.idef
+		lit = "${" + t.iname.s + ":-" + t.idef.s
 	}
-	t.im, t.iname, t.idef = 0, "", ""
+	t.im, t.iname, t.idef = 0, text{}, text{}
 	return t.emit(lit, lit, rInterpLit, out)
 }
 
 // resolve is Variable.resolve over the env main.py L305-311 builds with
 // override=True: os.environ, then earlier file keys on top.
 func (t *thread) resolve(hasDef bool, out []reader.Event) []reader.Event {
-	n, d := t.iname, ""
+	n, d := t.iname.s, ""
 	if hasDef {
-		d = t.idef
+		d = t.idef.s
 	}
-	t.im, t.iname, t.idef = 0, "", ""
-	if letter, v0, v1, ok := tableGet(t.vars, n); ok {
+	t.im, t.iname, t.idef = 0, text{}, text{}
+	letter, v0, v1, ok := tableGet(t.vars, n)
+	if !ok && t.base.s != "" {
+		letter, v0, v1, ok = tableGet(t.base, n)
+	}
+	if ok {
 		if letter == 'u' {
 			t.unk = true
 		}
 		return t.emit(v0, v1, rInterpFile, out)
 	}
-	v0, v1 := d, d
+	v0, v1 = d, d
 	if n == "LC_ALL" { // the harness's env0 is exactly {LC_ALL: C}
 		v0 = "C"
 	}
@@ -640,10 +682,14 @@ func (t *thread) emit(s0, s1 string, rule reader.RuleID, out []reader.Event) []r
 
 // The table maps key -> kind letter (v, n, e, u) and the env0/env1 values,
 // as length-prefixed fields in one text, so State stays comparable. A key set
-// again is moved to the end, so equal histories give equal tables.
+// again is moved to the end, so equal histories give equal tables. On the
+// newest view of a spilled table a key set again is only appended, so Run
+// stays linear: its old entry stays behind, tableGet finds the newest one and
+// tableCanon (Canon, replay) drops the others, which gives the moved-to-the-end
+// table exactly.
 func tableSet(tab text, key string, letter byte, v0, v1 string) text {
 	entry := string(appendEntry(nil, key, letter, v0, v1))
-	if _, _, _, ok := tableGet(tab, key); !ok { // a new key: append, keeping the index current
+	if _, _, _, ok := tableGet(tab, key); !ok || tab.tip() { // append, keeping the index current
 		off, g := len(tab.s), tab.g
 		tab = tab.add(entry)
 		if tab.g == g && g != nil && g.idx != nil {
@@ -683,14 +729,42 @@ func tableGet(tab text, key string) (byte, string, string, bool) {
 		_, l, a, c, _ := tableNext(tab.s[off:])
 		return l, a, c, true
 	}
+	var l byte
+	var a, c string
+	found := false
 	for rest := tab.s; rest != ""; {
-		k, l, a, c, r := tableNext(rest)
-		if k == key {
-			return l, a, c, true
+		k, kl, ka, kc, r := tableNext(rest)
+		if k == key { // the last entry of a key is its newest
+			l, a, c, found = kl, ka, kc, true
 		}
 		rest = r
 	}
-	return 0, "", "", false
+	return l, a, c, found
+}
+
+// tableCanon returns tab as a plain text without the stale entries of keys
+// set again (see tableSet).
+func tableCanon(tab text) text {
+	last := map[string]int{}
+	n := 0
+	for rest := tab.s; rest != ""; n++ {
+		k, _, _, _, r := tableNext(rest)
+		last[k] = n
+		rest = r
+	}
+	if len(last) == n {
+		return tab.plain()
+	}
+	var b []byte
+	i := 0
+	for rest := tab.s; rest != ""; i++ {
+		k, l, a, c, r := tableNext(rest)
+		if last[k] == i {
+			b = appendEntry(b, k, l, a, c)
+		}
+		rest = r
+	}
+	return text{s: string(b)}
 }
 
 func appendEntry(b []byte, key string, letter byte, v0, v1 string) []byte {

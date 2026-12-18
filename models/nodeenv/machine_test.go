@@ -276,13 +276,13 @@ func runCanon(src string, room int) reader.Outcome {
 }
 
 type canonMachine struct {
-	Machine
-	room int
+	reader.Machine // the interface: an embedded Machine would bring StepAll, and Run would skip this Step
+	room           int
 }
 
 func (c canonMachine) Step(s reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
 	s, out = c.Machine.Step(s, b, out)
-	return c.Canon(s, c.room), out
+	return Machine{}.Canon(s, c.room), out
 }
 
 func TestCanon(t *testing.T) {
@@ -292,7 +292,7 @@ func TestCanon(t *testing.T) {
 	for _, b := range []byte("K=a          ") {
 		s, _ = m.Step(s, b, nil)
 	}
-	if got := m.Canon(s, 3).(State).ws; got != "    " {
+	if got := m.Canon(s, 3).(State).ws.s; got != "    " {
 		t.Errorf("ws after Canon(3) = %q, want 4 spaces", got)
 	}
 	// Two states that differ only beyond the cap become equal.

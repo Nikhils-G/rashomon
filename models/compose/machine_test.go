@@ -276,8 +276,8 @@ func TestCanon(t *testing.T) {
 	if m.Canon(run("K=a  "), 2) == m.Canon(short, 2) {
 		t.Fatal("Canon must keep buffers up to room+1 bytes")
 	}
-	if c := m.Canon(long, 2).(state); c.ws != "   " {
-		t.Fatalf("capped buffer %q, want 3 spaces", c.ws)
+	if c := m.Canon(long, 2).(state); c.ws.s != "   " {
+		t.Fatalf("capped buffer %q, want 3 spaces", c.ws.s)
 	}
 	// The capped state must still see " #" as a comment.
 	s := m.Canon(long, 0)

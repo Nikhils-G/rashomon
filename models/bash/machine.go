@@ -42,6 +42,7 @@
 package bash
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -120,7 +121,8 @@ const (
 type state struct {
 	mode, ret, wtype, brace uint8
 	esc, dollar, tildeOK    bool
-	name, key, val, vrule   string
+	name, key               string
+	val, vrule              text // the value so far and the rule of each of its bytes
 	kind                    reader.Kind
 	lit, failed             bool   // word has literal bytes / a bad substitution
 	exp                     uint8  // expansions in the word: xVar | xSubst | xFull | xUnk
@@ -143,7 +145,7 @@ type state struct {
 	nulSkip                 bool
 	nuls                    uint16
 	pname                   string // the name being expanded, capped at maxName+1 bytes
-	defs, arrs              string // "\n"-joined names exported so far / turned into arrays
+	defs, arrs              text   // sets of the names exported so far / turned into arrays
 	akey                    string // the key of the open NAME=(...)
 	self                    bool   // env1 may give this assignment its own v1_<key> (unchanged: no effect)
 	abs1                    bool   // some key may be absent from env1's effect
@@ -160,8 +162,22 @@ func (Machine) Start() reader.State { return state{lostStart: true} }
 // Step implements reader.Machine.
 func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
 	s := st.(state)
+	out = s.stepByte(b, out)
+	return s, out
+}
+
+// StepAll implements reader.Batcher: stepByte over src on one unboxed state.
+func (Machine) StepAll(st reader.State, src []byte, out []reader.Event) (reader.State, []reader.Event) {
+	s := st.(state)
+	for _, b := range src {
+		out = s.stepByte(b, out)
+	}
+	return s, out
+}
+
+func (s *state) stepByte(b byte, out []reader.Event) []reader.Event {
 	if s.mode == mDead {
-		return s, out
+		return out
 	}
 	if b == 0 {
 		// _evalfile deletes each NUL but never checks the byte after it: a second
@@ -169,20 +185,19 @@ func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, 
 		if s.nulSkip {
 			out = s.envRefuse(s.end(out))
 			s.mode = mDead
-			return s, out
+			return out
 		}
 		s.nulSkip = true
 		if s.nuls++; s.nuls > 256 {
 			// _evalfile refuses the file ("cannot execute binary file").
 			// shortcut: an OpExec emitted for an earlier line cannot be taken back.
 			s.mode = mDead
-			return s, append(out, ev(reader.OpReject, rNUL))
+			return append(out, ev(reader.OpReject, rNUL))
 		}
-		return s, out
+		return out
 	}
 	s.nulSkip = false
-	out = s.step(b, out)
-	return s, out
+	return s.step(b, out)
 }
 
 // End implements reader.Machine.
@@ -207,9 +222,10 @@ func (s *state) envRefuse(out []reader.Event) []reader.Event {
 // Canon implements reader.Bounded: value buffers are capped at room+1 bytes.
 func (Machine) Canon(st reader.State, room int) reader.State {
 	s := st.(state)
-	if len(s.val) > room+1 {
-		s.val, s.vrule = s.val[:room+1], s.vrule[:room+1]
+	if len(s.val.s) > room+1 {
+		s.val, s.vrule = text{s: s.val.s[:room+1]}, text{s: s.vrule.s[:room+1]}
 	}
+	s.val, s.vrule, s.defs, s.arrs = s.val.plain(), s.vrule.plain(), s.defs.plain(), s.arrs.plain()
 	if len(s.tilde) > room+1 {
 		s.tilde = s.tilde[:room+1]
 	}
@@ -484,7 +500,7 @@ func (s *state) word(b byte, out []reader.Event) []reader.Event {
 		s.mode, s.tilde = mTilde, ""
 		return out
 	}
-	if s.wtype == wAssign && b == '(' && s.val == "" && !s.lit && s.exp == 0 {
+	if s.wtype == wAssign && b == '(' && s.val.s == "" && !s.lit && s.exp == 0 {
 		s.mode, s.akey, s.wtype = mArr, s.key, wElem // NAME=( is an array
 		return out
 	}
@@ -754,15 +770,6 @@ func capName(n string, b byte) string {
 	return n
 }
 
-func inSet(set, name string) bool { return strings.Contains(set, "\n"+name+"\n") }
-
-func addSet(set, name string) string {
-	if set == "" {
-		set = "\n"
-	}
-	return set + name + "\n"
-}
-
 // arrByte handles a byte between the elements of NAME=(...) (parse.y,
 // parse_compound_assignment reads them with read_token).
 func (s *state) arrByte(b byte, out []reader.Event) []reader.Event {
@@ -871,8 +878,8 @@ func (s *state) add(b byte, rule uint8) {
 	switch s.wtype {
 	case wAssign:
 		if s.kind == reader.Value {
-			s.val += str(b)
-			s.vrule += str(rule)
+			s.val = s.val.add(str(b))
+			s.vrule = s.vrule.add(str(rule))
 		}
 	case wCmd:
 		if len(s.cmd) < 25 {
@@ -887,14 +894,14 @@ func (s *state) add(b byte, rule uint8) {
 func (s *state) env(class uint8) {
 	s.exp |= class
 	if s.wtype == wAssign && s.kind == reader.Value {
-		s.kind, s.val, s.vrule = reader.Env, "", ""
+		s.kind, s.val, s.vrule = reader.Env, text{}, text{}
 	}
 }
 
 func (s *state) unknown() {
 	s.exp |= xUnk
 	if s.wtype == wAssign {
-		s.kind, s.val, s.vrule = reader.Unknown, "", ""
+		s.kind, s.val, s.vrule = reader.Unknown, text{}, text{}
 	}
 }
 
@@ -933,16 +940,16 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 			s.pexecRule = rCommand
 		}
 	case wAssign:
-		if s.kind == reader.Value && s.val == "v1_"+s.key || s.kind == reader.Env && s.self {
+		if s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self {
 			// env1 may keep its own v1_<key>: no change there, so the key is Env
 			// (and, if env0 refuses, absent: see required).
-			s.kind, s.val, s.vrule, s.abs1 = reader.Env, "", "", true
+			s.kind, s.val, s.vrule, s.abs1 = reader.Env, text{}, text{}, true
 		}
 		if !s.failed {
-			s.sc = put(s.sc, s.key, s.kind, s.val, s.vrule)
+			s.sc = put(s.sc, s.key, s.kind, s.val.s, s.vrule.s)
 		}
 	}
-	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, "", "", "", "", ""
+	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, "", "", text{}, text{}, ""
 	s.lit, s.exp, s.failed, s.cmdQuoted, s.cmdSlash, s.tildeOK = false, 0, false, false, false, false
 	return out
 }
@@ -988,6 +995,7 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 			s.defs = addSet(s.defs, key)
 		}
 		s.unk = s.unk || kind == reader.Unknown
+		out = slices.Grow(out, len(val)+2) // a long value: one allocation, not a doubling per append
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rAssign]})
 		for i := 0; i < len(val); i++ {
 			out = append(out, reader.Event{Op: reader.OpByte, B: val[i], Rule: ruleIDs[vrule[i]]})

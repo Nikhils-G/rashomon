@@ -68,11 +68,11 @@ const (
 // State is the machine state between two bytes. It is comparable.
 type State struct {
 	mode   mode
-	key    text   // mKey: raw key bytes; later the key of the open assignment
-	ws     string // mUnquoted: trailing spaces and tabs, emitted only if more value follows
-	quote  byte   // mQuote: the opening quote
-	buf    text   // mQuote: bytes after the opening quote (CRs removed), all undecided
-	capped bool   // Canon cut buf: the lines after an unclosed quote are unknown
+	key    text // mKey: raw key bytes; later the key of the open assignment
+	ws     text // mUnquoted: trailing spaces and tabs, emitted only if more value follows
+	quote  byte // mQuote: the opening quote
+	buf    text // mQuote: bytes after the opening quote (CRs removed), all undecided
+	capped bool // Canon cut buf: the lines after an unclosed quote are unknown
 
 	vpend seq    // incomplete UTF-8 sequence at the end of the value so far
 	vnul  bool   // the value hit a NUL: the environment keeps only what came before
@@ -96,6 +96,23 @@ func (Machine) Start() reader.State { return State{} }
 // parses it unless it is a CR, which ParseContent deletes before parsing (L130-L131).
 func (Machine) Step(s reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
 	st := s.(State)
+	out = st.step(b, out)
+	if st == s.(State) {
+		return s, out // reuse the boxed state: most bytes change nothing, and boxing allocates
+	}
+	return st, out
+}
+
+// StepAll implements reader.Batcher: step over src on one unboxed State.
+func (Machine) StepAll(s reader.State, src []byte, out []reader.Event) (reader.State, []reader.Event) {
+	st := s.(State)
+	for _, b := range src {
+		out = st.step(b, out)
+	}
+	return st, out
+}
+
+func (st *State) step(b byte, out []reader.Event) []reader.Event {
 	var tmp [8]byte
 	_, rawPend, bad := decode(st.rawPend, b, tmp[:0])
 	st.rawPend = rawPend
@@ -103,12 +120,9 @@ func (Machine) Step(s reader.State, b byte, out []reader.Event) (reader.State, [
 		st.dirty = true
 	}
 	if b != '\r' {
-		st, out = st.parse(b, out)
+		*st, out = st.parse(b, out)
 	}
-	if st == s.(State) {
-		return s, out // reuse the boxed state: most bytes change nothing, and boxing allocates
-	}
-	return st, out
+	return out
 }
 
 func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
@@ -142,8 +156,8 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 // 2*(room+1) bytes because \n expansion emits one byte for two.
 func (Machine) Canon(s reader.State, room int) reader.State {
 	st := s.(State)
-	if len(st.ws) > room+1 {
-		st.ws = st.ws[:room+1]
+	if len(st.ws.s) > room+1 {
+		st.ws = text{s: st.ws.s[:room+1]}
 	}
 	limit := room + 1
 	if st.quote == '"' {
@@ -152,7 +166,7 @@ func (Machine) Canon(s reader.State, room int) reader.State {
 	if st.mode == mQuote && len(st.buf.s) > limit {
 		st.buf, st.capped = text{s: st.buf.s[:limit]}, true
 	}
-	st.key, st.buf, st.names = st.key.plain(), st.buf.plain(), st.names.plain()
+	st.key, st.buf, st.names, st.ws = st.key.plain(), st.buf.plain(), st.names.plain(), st.ws.plain()
 	return st
 }
 
@@ -211,12 +225,12 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 			st, out = st.commit(out, ruleHash)
 			st.mode = mSkipTrim
 		case ' ', '\t':
-			st.ws += string([]byte{b})
+			st.ws = st.ws.add(string([]byte{b}))
 		default:
-			for i := 0; i < len(st.ws); i++ {
-				st, out = st.value(st.ws[i], ruleUnquoted, out)
+			for i := 0; i < len(st.ws.s); i++ {
+				st, out = st.value(st.ws.s[i], ruleUnquoted, out)
 			}
-			st.ws = ""
+			st.ws = text{}
 			st, out = st.value(b, ruleUnquoted, out)
 		}
 	case mQuote:
@@ -300,7 +314,7 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 // begin opens an assignment. A key with a NUL or invalid UTF-8 is named as the
 // environment would name it, so its Unknown lands on the right record key.
 func (st *State) begin(out []reader.Event, key string, rule reader.RuleID) []reader.Event {
-	st.key, st.vpend, st.vnul, st.ws = text{s: key}, seq{}, false, ""
+	st.key, st.vpend, st.vnul, st.ws = text{s: key}, seq{}, false, text{}
 	name, _ := envName(key)
 	st.hold, st.held = isHeld(name), ""
 	return append(out, reader.Event{Op: reader.OpBegin, Key: name, Rule: rule})
@@ -310,7 +324,7 @@ func (st State) commit(out []reader.Event, rule reader.RuleID) (State, []reader.
 	if st.vpend.n > 0 && !st.vnul {
 		out = appendBytes(out, fffd, ruleUTF8)
 	}
-	st.vpend, st.ws = seq{}, ""
+	st.vpend, st.ws = seq{}, text{}
 	name, exact := envName(st.key.s)
 	// A plain key is its own environment name and no repaired key can name it by
 	// accident; two keys of which one is not plain may meet on one name.

@@ -224,8 +224,8 @@ func TestCanon(t *testing.T) {
 		return st
 	}
 	long := m.Canon(step("A=1;K=abcdefgh"), 3).(state)
-	if len(long.val) != 4 || len(long.vrule) != 4 {
-		t.Errorf("value not capped: %q", long.val)
+	if len(long.val.s) != 4 || len(long.vrule.s) != 4 {
+		t.Errorf("value not capped: %q", long.val.s)
 	}
 	each(long.pend, func(_ string, _ reader.Kind, v, _ string) {
 		if len(v) > 4 {
@@ -241,8 +241,8 @@ func TestCanon(t *testing.T) {
 	}
 	// A capped buffer still reads the same up to the cap.
 	o := reader.Run(m, []byte("K=abcdefgh\n"))
-	if o.Vars[0].Val[:4] != long.val {
-		t.Errorf("cap %q is not a prefix of %q", long.val, o.Vars[0].Val)
+	if o.Vars[0].Val[:4] != long.val.s {
+		t.Errorf("cap %q is not a prefix of %q", long.val.s, o.Vars[0].Val)
 	}
 }
 

@@ -68,12 +68,24 @@ func (Machine) Name() string { return Name }
 
 func (Machine) Start() reader.State { return State{Line1: true} }
 
-func reject(out []reader.Event, rule reader.RuleID) (reader.State, []reader.Event) {
+func reject(out []reader.Event, rule reader.RuleID) (State, []reader.Event) {
 	return State{Phase: phDead}, append(out, reader.Event{Op: reader.OpReject, Rule: rule})
 }
 
 func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
+	return step(st.(State), b, out)
+}
+
+// StepAll implements reader.Batcher: step over src on one unboxed State.
+func (Machine) StepAll(st reader.State, src []byte, out []reader.Event) (reader.State, []reader.Event) {
 	s := st.(State)
+	for _, b := range src {
+		s, out = step(s, b, out)
+	}
+	return s, out
+}
+
+func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 	if s.Phase == phDead {
 		return s, out
 	}
@@ -123,7 +135,7 @@ func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, 
 // lead handles a byte before the first non-space rune of a line. A multi-byte
 // rune is held in Pend until complete, because U+00A0, U+3000 and friends are
 // trimmed while other runes start the key.
-func lead(s State, b byte, out []reader.Event) (reader.State, []reader.Event) {
+func lead(s State, b byte, out []reader.Event) (State, []reader.Event) {
 	s.Pend += string([]byte{b})
 	if s.Need > 0 {
 		return s, out
@@ -147,7 +159,7 @@ func lead(s State, b byte, out []reader.Event) (reader.State, []reader.Event) {
 }
 
 // endLine finishes the current line at '\n' or at end of input.
-func endLine(s State, out []reader.Event) (reader.State, []reader.Event) {
+func endLine(s State, out []reader.Event) (State, []reader.Event) {
 	if s.Need > 0 {
 		return reject(out, RuleUTF8)
 	}

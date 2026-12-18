@@ -69,9 +69,9 @@ type state struct {
 	sawNL      bool   // mValLead, mQuoted: a LF came right after the separator, so the unquoted alternative is empty
 	noQuote    bool   // mValLead: replaying the unquoted alternative, so a quote is a plain character
 	q          byte   // mQuoted: the quote; mUnquoted: the first character if it is a quote, else 0
-	raw        string // mQuoted: text after the opening quote; mUnquoted with q != 0: the value so far
+	raw        text   // mQuoted: text after the opening quote; mUnquoted with q != 0: the value so far
 	close      int    // mQuoted: 1 + index of the closing quote in raw, 0 while open
-	ws         string // mUnquoted: pending whitespace (trimmed if the value ends here)
+	ws         text   // mUnquoted: pending whitespace (trimmed if the value ends here)
 	wsLS       bool   // mUnquoted: ws holds U+2028 or U+2029
 	unk        bool   // mUnquoted: U+2028 or U+2029 inside the value
 }
@@ -80,13 +80,27 @@ func (Machine) Start() reader.State { return state{} }
 
 func (Machine) Step(s reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
 	st := s.(state)
+	out = st.step(b, out)
+	return st, out
+}
+
+// StepAll implements reader.Batcher: step over src on one unboxed state.
+func (Machine) StepAll(s reader.State, src []byte, out []reader.Event) (reader.State, []reader.Event) {
+	st := s.(state)
+	for _, b := range src {
+		out = st.step(b, out)
+	}
+	return st, out
+}
+
+func (st *state) step(b byte, out []reader.Event) []reader.Event {
 	var rs [2]rune
 	var n int
 	st.pend, rs, n = decodeByte(st.pend, b)
 	for _, r := range rs[:n] {
-		st, out = st.normalize(r, out)
+		*st, out = st.normalize(r, out)
 	}
-	return st, out
+	return out
 }
 
 func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
@@ -103,17 +117,18 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 // escape turns 2 bytes into 1), so cutting it keeps the value too long.
 func (Machine) Canon(s reader.State, room int) reader.State {
 	st := s.(state)
+	st.ws, st.raw = st.ws.plain(), st.raw.plain()
 	if st.mode != mUnquoted {
 		return st
 	}
 	if room < 0 {
 		room = 0
 	}
-	if len(st.ws) > room+1 {
-		st.ws = st.ws[:room+1]
+	if len(st.ws.s) > room+1 {
+		st.ws = text{s: st.ws.s[:room+1]}
 	}
-	if st.q != 0 && len(st.raw) > 2*room+6 {
-		st.raw = st.raw[:2*room+6]
+	if st.q != 0 && len(st.raw.s) > 2*room+6 {
+		st.raw = text{s: st.raw.s[:2*room+6]}
 	}
 	return st
 }
@@ -191,7 +206,7 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 			st.sawNL = true
 		case isSpace(r):
 		case isQuote(r) && !st.noQuote:
-			st.mode, st.q, st.raw, st.close = mQuoted, byte(r), "", 0
+			st.mode, st.q, st.raw, st.close = mQuoted, byte(r), text{}, 0
 		case r == '#':
 			out = st.commitEmpty(out)
 			st = st.reset(mSkip)
@@ -203,7 +218,7 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 		default:
 			st.mode, st.sawNL, st.noQuote = mUnquoted, false, false
 			if isQuote(r) {
-				st.q, st.raw = byte(r), string(r)
+				st.q, st.raw = byte(r), text{s: string(r)}
 			} else {
 				out = emit(out, string(r), ruleUnquoted)
 			}
@@ -217,35 +232,35 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 			}
 			return st.reset(mLine), out
 		case isSpace(r):
-			st.ws += string(r)
+			st.ws = st.ws.add(string(r))
 			st.wsLS = st.wsLS || isLT(r)
 		default:
-			if st.ws != "" {
+			if st.ws.s != "" {
 				st.unk = st.unk || st.wsLS
-				st, out = st.putUnquoted(st.ws, out)
-				st.ws, st.wsLS = "", false
+				st, out = st.putUnquoted(st.ws.s, out)
+				st.ws, st.wsLS = text{}, false
 			}
 			st, out = st.putUnquoted(string(r), out)
 		}
 	case mQuoted:
 		if st.close == 0 {
-			if r == rune(st.q) && !strings.HasSuffix(st.raw, `\`) {
-				st.close = len(st.raw) + 1
+			if r == rune(st.q) && !strings.HasSuffix(st.raw.s, `\`) {
+				st.close = len(st.raw.s) + 1
 			}
-			st.raw += string(r)
+			st.raw = st.raw.add(string(r))
 			return st, out
 		}
 		switch {
 		case isLT(r) || r == '#':
-			out = st.commitBody(st.raw[:st.close-1], ruleQuoted, out)
+			out = st.commitBody(st.raw.s[:st.close-1], ruleQuoted, out)
 			if r == '#' {
 				return st.reset(mSkip), out
 			}
 			return st.reset(mLine), out
 		case isSpace(r):
-			st.raw += string(r)
+			st.raw = st.raw.add(string(r))
 		default:
-			st.raw += string(r)
+			st.raw = st.raw.add(string(r))
 			return st.fallback(out, false)
 		}
 	}
@@ -261,7 +276,7 @@ func (st state) end(out []reader.Event) []reader.Event {
 		out = st.finishUnquoted(out)
 	case mQuoted:
 		if st.close > 0 {
-			out = st.commitBody(st.raw[:st.close-1], ruleQuoted, out)
+			out = st.commitBody(st.raw.s[:st.close-1], ruleQuoted, out)
 		} else {
 			_, out = st.fallback(out, true)
 		}
@@ -275,17 +290,17 @@ func (st state) end(out []reader.Event) []reader.Event {
 // furthest escaped quote \q whose line rest fits, else to [^#\r\n]+ from just
 // after the separator. Either way the text after that point is read again.
 func (st state) fallback(out []reader.Event, eof bool) (state, []reader.Event) {
-	body := st.raw
+	body := st.raw.s
 	if st.close > 0 {
-		body = st.raw[:st.close-1]
+		body = st.raw.s[:st.close-1]
 	}
 	for i := len(body) - 1; i >= 1; i-- {
-		if body[i] == st.q && body[i-1] == '\\' && lineRestFits(st.raw[i+1:], eof) {
+		if body[i] == st.q && body[i-1] == '\\' && lineRestFits(st.raw.s[i+1:], eof) {
 			out = st.commitBody(body[:i], ruleBacktrack, out)
-			return st.reset(mSkip).replay(st.raw[i+1:], out, eof)
+			return st.reset(mSkip).replay(st.raw.s[i+1:], out, eof)
 		}
 	}
-	text := string(st.q) + st.raw
+	text := string(st.q) + st.raw.s
 	if st.sawNL {
 		text = "\n" + text
 	}
@@ -329,7 +344,7 @@ func (st state) begin(out []reader.Event) (state, []reader.Event) {
 
 func (st state) putUnquoted(s string, out []reader.Event) (state, []reader.Event) {
 	if st.q != 0 {
-		st.raw += s
+		st.raw = st.raw.add(s)
 		return st, out
 	}
 	return st, emit(out, s, ruleUnquoted)
@@ -342,7 +357,7 @@ func (st state) finishUnquoted(out []reader.Event) []reader.Event {
 	if st.q == 0 {
 		return st.commit(reader.Value, ruleUnquoted, out)
 	}
-	v := st.raw // a quote-first value: L43 strips the pair only if it also ends with that quote
+	v := st.raw.s // a quote-first value: L43 strips the pair only if it also ends with that quote
 	if len(v) >= 2 && v[len(v)-1] == st.q {
 		v = v[1 : len(v)-1]
 	}

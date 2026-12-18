@@ -60,7 +60,7 @@ type State struct {
 	St    uint8
 	Key   string // stKey: key bytes so far, untrimmed
 	Valid bool   // after '=': the key is a valid name, so value bytes are emitted
-	Pend  string // stValue: trailing whitespace, kept only if a later byte is not whitespace
+	Pend  text   // stValue: trailing whitespace, kept only if a later byte is not whitespace
 	U     string // after '=': bytes of a UTF-8 sequence in the value not yet complete
 }
 
@@ -81,7 +81,19 @@ func isWhitespace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b 
 func isNewline(b byte) bool    { return b == '\n' || b == '\r' }
 
 func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
+	return step(st.(State), b, out)
+}
+
+// StepAll implements reader.Batcher: step over src on one unboxed State.
+func (Machine) StepAll(st reader.State, src []byte, out []reader.Event) (reader.State, []reader.Event) {
 	s := st.(State)
+	for _, b := range src {
+		s, out = step(s, b, out)
+	}
+	return s, out
+}
+
+func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 	if s.St == stDead {
 		return s, out
 	}
@@ -132,7 +144,7 @@ func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, 
 			if s.U != "" {
 				return reject(out, RuleUTF8)
 			}
-			s.Pend += string([]byte{b})
+			s.Pend = s.Pend.add(string([]byte{b}))
 		default:
 			s, out = flush(s, out)
 			return appendByte(s, b, out, RuleRaw)
@@ -226,11 +238,11 @@ func appendByte(s State, b byte, out []reader.Event, rule reader.RuleID) (State,
 // Pend is only spaces and tabs, already checked as UTF-8 when they arrived.
 func flush(s State, out []reader.Event) (State, []reader.Event) {
 	if s.Valid {
-		for i := 0; i < len(s.Pend); i++ {
-			out = append(out, reader.Event{Op: reader.OpByte, B: s.Pend[i], Rule: RuleInnerSpace})
+		for i := 0; i < len(s.Pend.s); i++ {
+			out = append(out, reader.Event{Op: reader.OpByte, B: s.Pend.s[i], Rule: RuleInnerSpace})
 		}
 	}
-	s.Pend = ""
+	s.Pend = text{}
 	return s, out
 }
 
@@ -262,9 +274,10 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	if room < 0 {
 		room = 0
 	}
-	if len(s.Pend) > room+1 {
-		s.Pend = s.Pend[:room+1]
+	if len(s.Pend.s) > room+1 {
+		s.Pend = text{s: s.Pend.s[:room+1]}
 	}
+	s.Pend = s.Pend.plain()
 	return s
 }
 

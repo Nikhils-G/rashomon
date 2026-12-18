@@ -249,8 +249,8 @@ func TestStatesComparable(t *testing.T) {
 }
 
 func TestCanon(t *testing.T) {
-	s := State{St: stValue, Valid: true, Pend: " \t \t "}
-	if got := m.Canon(s, 2).(State).Pend; got != " \t " {
+	s := State{St: stValue, Valid: true, Pend: text{s: " \t \t "}}
+	if got := m.Canon(s, 2).(State).Pend.s; got != " \t " {
 		t.Errorf("Canon(room 2) Pend = %q", got)
 	}
 	if got := m.Canon(s, 10).(State); got != s {

@@ -82,7 +82,7 @@ type state struct {
 	part  string        // incomplete UTF-8 rune
 	key   string        // key bytes (pKey), then the key being assigned
 	exp   bool          // "export" was already stripped in this statement
-	ws    string        // unquoted: trailing whitespace not yet known to stay
+	ws    text          // unquoted: trailing whitespace not yet known to stay
 	q     byte          // the open quote
 	esc   bool          // the previous quoted byte was an unescaped backslash
 	octOn bool          // double quote: inside \0 + digits
@@ -93,7 +93,7 @@ type state struct {
 	kind  reader.Kind   // Value, Env or Unknown, for the current value
 	why   reader.RuleID // the rule that set kind
 	def   bool          // an earlier statement assigned a key
-	defs  string        // "\n"-joined keys assigned so far (env0 finds them in the file)
+	defs  text          // set of the keys assigned so far (env0 finds them in the file)
 	name  string        // the ${NAME so far, capped at maxName+1 bytes
 	req   uint8         // tReq: 1 for '?', 2 for ':?'
 	ref   bool          // a ${NAME?e} refuses the file in env0 only
@@ -118,6 +118,15 @@ func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, 
 	return s, out
 }
 
+// StepAll implements reader.Batcher: step over src on one unboxed state.
+func (Machine) StepAll(st reader.State, src []byte, out []reader.Event) (reader.State, []reader.Event) {
+	s := st.(state)
+	for _, b := range src {
+		out = s.step(b, out)
+	}
+	return s, out
+}
+
 func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
 	s := st.(state)
 	return s.end(out)
@@ -127,9 +136,10 @@ func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
 // byte ' ' decides whether a following '#' starts a comment.
 func (Machine) Canon(st reader.State, room int) reader.State {
 	s := st.(state)
-	if len(s.ws) > room+1 {
-		s.ws = s.ws[len(s.ws)-(room+1):]
+	if len(s.ws.s) > room+1 {
+		s.ws = text{s: s.ws.s[len(s.ws.s)-(room+1):]}
 	}
+	s.ws, s.defs = s.ws.plain(), s.defs.plain()
 	return s
 }
 
@@ -281,7 +291,7 @@ func (s *state) keyRune(r rune, rb string, out []reader.Event) []reader.Event {
 			return s.inherit(key, out)
 		}
 		s.ph, s.key = pVal0, key
-		s.ws, s.esc, s.octOn, s.oct, s.fb = "", false, false, "", ""
+		s.ws, s.esc, s.octOn, s.oct, s.fb = text{}, false, false, "", ""
 		s.t, s.kind, s.why = t0, reader.Value, ""
 		return append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleKey})
 	case isSpace(r) || r == '_' || r == '.' || r == '-' || r == '[' || r == ']' ||
@@ -322,17 +332,17 @@ func (s *state) unq(r rune, rb string, out []reader.Event) []reader.Event {
 	case r == '\n':
 		s.ph = pStart
 		return s.finish(out)
-	case r == '#' && strings.HasSuffix(s.ws, " "):
+	case r == '#' && strings.HasSuffix(s.ws.s, " "):
 		s.ph = pComment
 		return s.finish(out)
 	case unicode.IsSpace(r):
-		s.ws += rb
+		s.ws = s.ws.add(rb)
 		return out
 	}
-	for i := 0; i < len(s.ws); i++ {
-		out = s.tfeed(s.ws[i], ruleUnquoted, out)
+	for i := 0; i < len(s.ws.s); i++ {
+		out = s.tfeed(s.ws.s[i], ruleUnquoted, out)
 	}
-	s.ws = ""
+	s.ws = text{}
 	for i := 0; i < len(rb); i++ {
 		out = s.tfeed(rb[i], ruleUnquoted, out)
 	}
@@ -342,7 +352,7 @@ func (s *state) unq(r rune, rb string, out []reader.Event) []reader.Event {
 // finish ends the value text (pending whitespace is trailing, so dropped) and
 // commits the assignment.
 func (s *state) finish(out []reader.Event) []reader.Event {
-	s.ws = ""
+	s.ws = text{}
 	out = s.tend(out)
 	if s.ph == pDead {
 		return out
@@ -352,10 +362,7 @@ func (s *state) finish(out []reader.Event) []reader.Event {
 		rule = ruleCommit
 	}
 	s.def = true
-	if s.defs == "" {
-		s.defs = "\n"
-	}
-	s.defs += s.key + "\n"
+	s.defs = addSet(s.defs, s.key)
 	s.unk = s.unk || s.kind == reader.Unknown
 	return append(out, reader.Event{Op: reader.OpCommit, Kind: s.kind, Rule: rule})
 }
@@ -576,7 +583,7 @@ func (s *state) tbyte(b byte, rule reader.RuleID, mayFold bool, out []reader.Eve
 				// The message holds no '{', so substituting it cannot fail.
 				// Lookup order: environment, then earlier keys of the file.
 				switch {
-				case strings.Contains(s.defs, "\n"+s.name+"\n"):
+				case inSet(s.defs, s.name):
 					if s.req == 2 { // ':?' with an earlier value that may be empty
 						s.setUnknown(ruleRequired)
 						return out

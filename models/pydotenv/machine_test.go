@@ -265,7 +265,7 @@ func TestCanon(t *testing.T) {
 		st, _ = m.Step(st, b, nil)
 	}
 	c := m.Canon(st, 2).(State)
-	if got := c.th[0].ws; got != "   " {
+	if got := c.th[0].ws.s; got != "   " {
 		t.Errorf("Canon(room=2) ws = %q, want 3 blanks", got)
 	}
 	// a capped run that is then dropped reads the same
