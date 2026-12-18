@@ -8,8 +8,8 @@
 package reader
 
 import (
-	"bytes"
-	"sort"
+	"slices"
+	"strings"
 )
 
 // Kind says what a reader did with one key.
@@ -76,9 +76,10 @@ func (o Outcome) Equal(p Outcome) bool {
 	return true
 }
 
-// SortVars puts vars in canonical order (by key bytes).
+// SortVars puts vars in canonical order (by key bytes). strings.Compare orders
+// by bytes like bytes.Compare, without copying each key on every comparison.
 func SortVars(vs []Var) {
-	sort.Slice(vs, func(i, j int) bool { return bytes.Compare([]byte(vs[i].Key), []byte(vs[j].Key)) < 0 })
+	slices.SortFunc(vs, func(a, b Var) int { return strings.Compare(a.Key, b.Key) })
 }
 
 // Op is the kind of an Event a machine emits.
