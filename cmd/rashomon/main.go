@@ -20,15 +20,20 @@ const (
 )
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
-	"check": runCheck,
-	"fix":   runFix,
-	"prove": runProve,
-	"split": runSplit,
+	"check":    runCheck,
+	"fix":      runFix,
+	"prove":    runProve,
+	"selftest": runSelftest,
+	"split":    runSplit,
+	"spot":     runSpot,
 }
 
 const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [--json] [--max-bytes N]
        rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--real] [--show-values]
        rashomon split FILE --as READER [--for a,b,...]
+       rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH]
+       rashomon selftest
+       rashomon spot [--n 300] [--seed S] [--harness-dir DIR] [--repo DIR]
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

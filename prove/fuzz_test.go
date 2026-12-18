@@ -1,0 +1,71 @@
+package prove
+
+import (
+	"testing"
+
+	"github.com/Nikhils-G/rashomon/certcheck"
+	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/reader"
+)
+
+// FuzzProve: over the real models, any SAT spelling reads back as the value
+// with every selected model (checked here with reader.Run, not with ReadsBack),
+// and any IMPOSSIBLE answer over all 256 bytes yields a certificate that
+// certcheck accepts. mask picks the readers (bit i = reader.Names[i]).
+func FuzzProve(f *testing.F) {
+	for _, s := range []struct {
+		v    string
+		mask uint8
+	}{
+		{"abc", 0x7f}, {"a#b", 0x11}, {"'", 0x01}, {g1Value, 0x12}, {"a\nb", 0x10},
+		{"", 0x7f}, {"$HOME", 0x7f}, {"a b", 0x48}, {`"q"`, 0x09}, {"x\\", 0x20},
+	} {
+		f.Add([]byte(s.v), s.mask)
+	}
+	all := reader.All()
+	if len(all) != len(reader.Names) {
+		f.Fatalf("%d models registered, want %d", len(all), len(reader.Names))
+	}
+	lim := Limits{MaxStates: 1_000}
+	f.Fuzz(func(t *testing.T, value []byte, mask uint8) {
+		if len(value) > 8 {
+			value = value[:8]
+		}
+		var ms []reader.Machine
+		for i, m := range all {
+			if mask&(1<<i) != 0 {
+				ms = append(ms, m)
+			}
+		}
+		if len(ms) == 0 {
+			return
+		}
+		r := Solve("K", value, ms, lim)
+		switch r.Status {
+		case SAT:
+			file := append(append([]byte("K="), r.Spelling...), "\n"+corpus.Sentinel...)
+			want := reader.Outcome{OK: true, Vars: []reader.Var{{Key: "K", Kind: reader.Value, Val: string(value)}, {Key: "Z", Kind: reader.Value, Val: "end"}}}
+			for _, m := range ms {
+				if got := reader.Run(m, file); !got.Equal(want) {
+					t.Fatalf("%v: SAT spelling %q for %q: %s reads %+v", names(ms), r.Spelling, value, m.Name(), got)
+				}
+			}
+		case Impossible:
+			if r.Alphabet != nil {
+				t.Fatalf("IMPOSSIBLE over a restricted alphabet")
+			}
+			for _, s := range []string{string(value), "'" + string(value) + "'", `"` + string(value) + `"`} {
+				if ReadsBack("K", value, []byte(s), ms) {
+					t.Fatalf("%v: IMPOSSIBLE for %q, but %q reads back", names(ms), value, s)
+				}
+			}
+			c, ok := Certificate("K", value, ms, r)
+			if !ok {
+				t.Fatal("no certificate for an IMPOSSIBLE answer")
+			}
+			if err := certcheck.Check(c, value); err != nil {
+				t.Fatalf("%v: certcheck rejects the certificate for %q: %v", names(ms), value, err)
+			}
+		}
+	})
+}
