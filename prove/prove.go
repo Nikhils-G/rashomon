@@ -41,6 +41,10 @@ func (s Status) String() string { return [...]string{"undecided", "sat", "imposs
 type Limits struct {
 	MaxStates int // tuples kept, root included; default 2,000,000
 	MaxValue  int // value bytes; default 64 KiB
+	// Alphabet, when not nil, is the only bytes a spelling may use (see
+	// Restricted). An exhausted restricted search is Undecided, never Impossible:
+	// a spelling might need a byte outside it.
+	Alphabet []byte
 }
 
 const (
@@ -56,6 +60,7 @@ type Result struct {
 	Spelling []byte   // SAT: shortest spelling, ties by byte order; the line is key + "=" + Spelling
 	Reason   string   // Undecided: why
 	Unknown  []string // names of the readers that answered Unknown on a tuple that might have lived, in input order
+	Alphabet []byte   // the bytes tried, sorted; nil means all 256. A SAT spelling is then shortest only over these
 	Tree     Tree     // the explored tuples, for certificates
 }
 
@@ -198,8 +203,9 @@ func (l *lane) fold(s slot, evs []reader.Event, tail bool) (slot, verdict) {
 			s.at, s.n = outside, 0
 		case reader.OpDrop:
 			s.at, s.n = outside, 0
-		case reader.OpExec, reader.OpReject, reader.OpStop:
+		case reader.OpExec, reader.OpReject, reader.OpStop, reader.OpEnvRefuse:
 			// Stop kills too: before the sentinel is read it means Z is never set.
+			// EnvRefuse makes every key Env (reader.Run), so the key is never a Value.
 			return s, dead
 		}
 	}
@@ -277,6 +283,23 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	}
 
 	res := Result{Tree: Tree{Parent: []int32{-1}, Byte: []byte{0}}}
+	alpha := make([]byte, 256)
+	for b := range alpha {
+		alpha[b] = byte(b)
+	}
+	if lim.Alphabet != nil {
+		var in [256]bool
+		for _, b := range lim.Alphabet {
+			in[b] = true
+		}
+		alpha = alpha[:0]
+		for b, ok := range in {
+			if ok {
+				alpha = append(alpha, byte(b))
+			}
+		}
+		res.Alphabet = alpha
+	}
 	if acceptsAll(lanes, root) {
 		res.Status, res.Spelling = SAT, []byte{}
 		return finish(lanes, res)
@@ -287,10 +310,10 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	for q := 0; q < len(tuples); q++ {
 		cur := tuples[q]
 	bytes:
-		for b := 0; b < 256; b++ {
+		for _, b := range alpha {
 			unk := false
 			for i, l := range lanes {
-				s, v := l.feed(l.slots[cur[i]], byte(b), false)
+				s, v := l.feed(l.slots[cur[i]], b, false)
 				if v == dead {
 					continue bytes // an Unknown elsewhere cannot matter here
 				}
@@ -298,7 +321,7 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 				next[i] = s
 			}
 			if unk {
-				markUnknown(lanes, cur, byte(b))
+				markUnknown(lanes, cur, b)
 				continue
 			}
 			var child tuple
@@ -315,12 +338,16 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 			seen[child] = int32(len(tuples))
 			tuples = append(tuples, child)
 			res.Tree.Parent = append(res.Tree.Parent, int32(q))
-			res.Tree.Byte = append(res.Tree.Byte, byte(b))
+			res.Tree.Byte = append(res.Tree.Byte, b)
 			if acceptsAll(lanes, child) {
 				res.Status, res.Spelling = SAT, res.Tree.Spelling(len(tuples)-1)
 				return finish(lanes, res)
 			}
 		}
+	}
+	if res.Alphabet != nil {
+		res.Reason = fmt.Sprintf("no spelling found over the %d-byte alphabet %q", len(alpha), alpha)
+		return finish(lanes, res)
 	}
 	res.Status = Impossible
 	return finish(lanes, res)
@@ -376,13 +403,18 @@ type Conflicts struct {
 	// is. When Undecided is not empty this is exact only up to those sets: a set
 	// here that contains an undecided one may not be minimal.
 	Minimal [][]int
+	// Proofs[i] is the Impossible search of Minimal[i], for its certificate.
+	Proofs []Result
 	// Undecided holds the sets whose search was Undecided.
 	Undecided [][]int
 }
 
 // MinimalConflicts searches reader subsets smallest first and lists the minimal
 // Impossible ones. Supersets of a known conflict are skipped: adding a reader
-// can only kill more tuples, so they are Impossible too and not minimal.
+// can only kill more tuples, so they are Impossible too and not minimal. A
+// subset that reads back a spelling already known to work for some readers
+// (the value bare, in single or double quotes, or any SAT found so far) is SAT
+// without a search; otherwise it is decided by Solve.
 func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Limits) Conflicts {
 	var c Conflicts
 	n := len(readers)
@@ -394,6 +426,8 @@ func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Li
 		c.Undecided = [][]int{all}
 		return c
 	}
+	v := string(value)
+	pool := [][]byte{value, []byte("'" + v + "'"), []byte(`"` + v + `"`)}
 	var known []int
 	for size := 1; size <= n; size++ {
 	masks:
@@ -414,10 +448,18 @@ func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Li
 					continue masks
 				}
 			}
-			switch Search(key, value, ms, lim).Status {
+			for _, s := range pool {
+				if ReadsBack(key, value, s, ms) {
+					continue masks
+				}
+			}
+			switch r := Solve(key, value, ms, lim); r.Status {
+			case SAT:
+				pool = append(pool, r.Spelling)
 			case Impossible:
 				known = append(known, mask)
 				c.Minimal = append(c.Minimal, idx)
+				c.Proofs = append(c.Proofs, r)
 			case Undecided:
 				c.Undecided = append(c.Undecided, idx)
 			}

@@ -181,11 +181,13 @@ func TestMinimalConflicts(t *testing.T) {
 	ms := []reader.Machine{mRaw, mHashcut, mSquote, mTrim}
 	// '#' alone is fine for each; hashcut needs quotes nobody else strips.
 	c := MinimalConflicts(testKey, []byte("#"), ms, Limits{})
+	c.Proofs = nil // checked by TestG1 through certcheck
 	want := Conflicts{Minimal: [][]int{{0, 1}, {1, 2}, {1, 3}}}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %v, want %v", c, want)
 	}
 	c = MinimalConflicts(testKey, []byte("a\nb"), ms, Limits{})
+	c.Proofs = nil
 	want = Conflicts{Minimal: [][]int{{0}, {1}, {3}}}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("newline: got %v, want %v", c, want)

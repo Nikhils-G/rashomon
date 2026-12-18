@@ -1,0 +1,315 @@
+// Package certcheck checks an IMPOSSIBLE certificate of the prover (design
+// F6) without trusting the prover: it does not import package prove, and it
+// re-expands every state through the reader models itself.
+//
+// A certificate lists states as a tree: node 0 is the tuple of reader states
+// after "KEY=", node i > 0 is node Parent[i] stepped by Byte[i]. Check accepts
+// when the set of node tuples contains the start, is closed under all 256 next
+// bytes (each successor is listed or dead), and holds no tuple that accepts
+// and no Unknown. Then no spelling s makes every reader read
+// "KEY=" + s + "\n" + corpus.Sentinel as exactly KEY=value and Z=end, within
+// the fragment the prover's package comment states: a tuple dies as soon as a
+// reader emits a wrong value byte, commits the key wrongly, commits another
+// key, or emits Exec, Stop, Reject or EnvRefuse. The closure argument also
+// relies on each model's Canon being sound (reader.Bounded).
+//
+// Mirrors no upstream code.
+package certcheck
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/reader"
+)
+
+// Version is the certificate format.
+const Version = 1
+
+// Reader names one model and the SHA-256 of its source (see Digest).
+type Reader struct {
+	Name   string `json:"name"`
+	Digest string `json:"digest"`
+}
+
+// Cert is a certificate. Key and Byte are base64 in JSON.
+type Cert struct {
+	Version     int      `json:"version"`
+	Key         []byte   `json:"key"`
+	ValueLen    int      `json:"value_len"`
+	ValueSHA256 string   `json:"value_sha256"` // hex; the value itself is never stored
+	Readers     []Reader `json:"readers"`
+	Parent      []int32  `json:"parent"`
+	Byte        []byte   `json:"byte"`
+}
+
+// Digest returns the source digest of the model named name, as compiled into
+// this checker (digests.go, kept current by TestDigestsCurrent).
+func Digest(name string) (string, bool) { d, ok := digests[name]; return d, ok }
+
+// maxLanes matches the prover's tuple width.
+const maxLanes = 8
+
+// Check verifies c for the value (which the caller reads from the user's
+// file). nil means the certificate proves IMPOSSIBLE.
+func Check(c Cert, value []byte) error {
+	sum := sha256.Sum256(value)
+	switch {
+	case c.Version != Version:
+		return fmt.Errorf("format version %d, want %d", c.Version, Version)
+	case c.ValueLen != len(value) || c.ValueSHA256 != hex.EncodeToString(sum[:]):
+		return errors.New("the value does not match the certificate's length and SHA-256")
+	case len(c.Readers) == 0 || len(c.Readers) > maxLanes:
+		return fmt.Errorf("%d readers, want 1 to %d", len(c.Readers), maxLanes)
+	case len(c.Parent) != len(c.Byte):
+		return errors.New("parent and byte lists differ in length")
+	}
+	key := string(c.Key)
+	if key == sentKey {
+		return errors.New("the key is the sentinel's")
+	}
+	lanes := make([]*lane, len(c.Readers))
+	for i, r := range c.Readers {
+		m, ok := reader.Get(r.Name)
+		if !ok {
+			return fmt.Errorf("no model for reader %q in this build", r.Name)
+		}
+		if d, ok := digests[r.Name]; !ok || d != r.Digest {
+			return fmt.Errorf("reader %s: model digest %q, this build has %q", r.Name, r.Digest, d)
+		}
+		lanes[i] = &lane{m: m, key: key, val: string(value)}
+		lanes[i].canon, _ = m.(reader.Bounded)
+	}
+
+	// A prefix that kills a reader proves the claim by itself.
+	start, v := startTuple(lanes, key)
+	switch v {
+	case dead:
+		return nil
+	case unknownV:
+		return errors.New("a model answers unknown on the prefix")
+	}
+	if len(c.Parent) == 0 || c.Parent[0] != -1 {
+		return errors.New("node 0 must be the start, with parent -1")
+	}
+
+	// Rebuild every node from its parent; each must be a live tuple.
+	nodes := make([]tuple, len(c.Parent))
+	index := make(map[tuple]int, len(nodes))
+	nodes[0] = start
+	for i := range nodes {
+		if i > 0 {
+			p := int(c.Parent[i])
+			if p < 0 || p >= i {
+				return fmt.Errorf("node %d: parent %d is not an earlier node", i, p)
+			}
+			t, v := next(lanes, nodes[p], c.Byte[i])
+			if v != alive {
+				return fmt.Errorf("node %d is %s", i, v)
+			}
+			nodes[i] = t
+		}
+		index[nodes[i]] = i
+	}
+	for i, t := range nodes {
+		if v := acceptsAny(lanes, t); v != dead {
+			return fmt.Errorf("node %d (spelled %q) %s", i, spelling(c, i), map[verdict]string{alive: "accepts", unknownV: "may accept: a model answers unknown"}[v])
+		}
+	}
+	for i, t := range nodes {
+		for b := 0; b < 256; b++ {
+			u, v := next(lanes, t, byte(b))
+			if v == dead {
+				continue
+			}
+			if v == unknownV {
+				return fmt.Errorf("node %d, byte 0x%02x: a model answers unknown", i, b)
+			}
+			if _, ok := index[u]; !ok {
+				return fmt.Errorf("node %d, byte 0x%02x: the successor is live and not listed", i, b)
+			}
+		}
+	}
+	return nil
+}
+
+// startTuple feeds key + "=" to every reader.
+func startTuple(lanes []*lane, key string) (tuple, verdict) {
+	var start tuple
+	worst := alive
+	for i, l := range lanes {
+		s, v := slot{st: l.m.Start()}, alive
+		for _, b := range []byte(key + "=") {
+			if s, v = l.step(s, b, false); v != alive {
+				break
+			}
+		}
+		if v == dead {
+			return start, dead
+		}
+		if v == unknownV {
+			worst = unknownV
+		}
+		start[i] = s
+	}
+	return start, worst
+}
+
+func spelling(c Cert, i int) []byte {
+	var out []byte
+	for ; i > 0; i = int(c.Parent[i]) {
+		out = append([]byte{c.Byte[i]}, out...)
+	}
+	return out
+}
+
+var sentKey, sentVal, _ = strings.Cut(strings.TrimSuffix(corpus.Sentinel, "\n"), "=")
+
+type verdict uint8
+
+const (
+	alive verdict = iota
+	dead
+	unknownV
+)
+
+func (v verdict) String() string { return [...]string{"live", "dead", "unknown"}[v] }
+
+// Where a reader is: no assignment open, assigning the key, assigning another
+// key, or (in the tail) assigning the sentinel.
+const (
+	atNone uint8 = iota
+	atKey
+	atOther
+	atSent
+)
+
+type slot struct {
+	st       reader.State
+	at       uint8
+	n        int  // target bytes matched
+	keyOK    bool // the key was committed as exactly the value
+	sentinel bool // the sentinel was committed as exactly sentVal
+}
+
+type tuple [maxLanes]slot
+
+type lane struct {
+	m        reader.Machine
+	canon    reader.Bounded
+	key, val string
+	evs      []reader.Event
+}
+
+// step feeds byte b to one reader and applies the events. Outside the tail a
+// live state is canonicalised with the room the prover documents: the value
+// bytes still to come (all of them outside the key), at least len(sentVal).
+func (l *lane) step(s slot, b byte, tail bool) (slot, verdict) {
+	s.st, l.evs = l.m.Step(s.st, b, l.evs[:0])
+	s, v := l.apply(s, l.evs, tail)
+	if v == alive && !tail && l.canon != nil {
+		room := len(l.val)
+		if s.at == atKey {
+			room -= s.n
+		}
+		s.st = l.canon.Canon(s.st, max(room, len(sentVal)))
+	}
+	return s, v
+}
+
+func (l *lane) apply(s slot, evs []reader.Event, tail bool) (slot, verdict) {
+	for _, e := range evs {
+		target := l.val
+		if s.at == atSent {
+			target = sentVal
+		}
+		switch e.Op {
+		case reader.OpBegin:
+			s.n = 0
+			switch {
+			case e.Key == l.key:
+				s.at = atKey
+			case tail && e.Key == sentKey:
+				s.at = atSent
+			default:
+				s.at = atOther
+			}
+		case reader.OpByte:
+			if s.at != atKey && s.at != atSent {
+				continue
+			}
+			if s.n >= len(target) || target[s.n] != e.B {
+				return s, dead
+			}
+			s.n++
+		case reader.OpCommit:
+			if s.at == atNone {
+				continue // reader.Run ignores a commit with nothing open
+			}
+			if e.Kind == reader.Unknown {
+				return s, unknownV
+			}
+			if s.at == atOther || e.Kind != reader.Value || s.n != len(target) {
+				return s, dead
+			}
+			if s.at == atKey {
+				s.keyOK = true
+			} else {
+				s.sentinel = true
+			}
+			s.at, s.n = atNone, 0
+		case reader.OpDrop:
+			s.at, s.n = atNone, 0
+		case reader.OpExec, reader.OpStop, reader.OpReject, reader.OpEnvRefuse:
+			return s, dead
+		}
+	}
+	return s, alive
+}
+
+// next steps every reader; dead wins over unknown, which wins over live.
+func next(lanes []*lane, t tuple, b byte) (tuple, verdict) {
+	out, worst := tuple{}, alive
+	for i, l := range lanes {
+		s, v := l.step(t[i], b, false)
+		if v == dead {
+			return out, dead
+		}
+		if v == unknownV {
+			worst = unknownV
+		}
+		out[i] = s
+	}
+	return out, worst
+}
+
+// acceptsAny feeds "\n" + corpus.Sentinel and End to every reader: dead if
+// some reader rejects the ending, unknown if some cannot tell, live if all accept.
+func acceptsAny(lanes []*lane, t tuple) verdict {
+	worst := alive
+	for i, l := range lanes {
+		s, v := t[i], alive
+		for _, b := range []byte("\n" + corpus.Sentinel) {
+			if s, v = l.step(s, b, true); v != alive {
+				break
+			}
+		}
+		if v == alive {
+			s, v = l.apply(s, l.m.End(s.st, l.evs[:0]), true)
+		}
+		if v == alive && !(s.keyOK && s.sentinel) {
+			v = dead
+		}
+		if v == dead {
+			return dead
+		}
+		if v == unknownV {
+			worst = unknownV
+		}
+	}
+	return worst
+}

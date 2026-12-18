@@ -21,6 +21,7 @@ const (
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"check": runCheck,
+	"prove": runProve,
 }
 
 const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [--json] [--max-bytes N]
