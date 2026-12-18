@@ -1,0 +1,192 @@
+{
+  "path": "testdata/demo.env",
+  "readers": [
+    "python-dotenv",
+    "npm-dotenv",
+    "node-env-file",
+    "compose",
+    "docker-run",
+    "bash",
+    "systemd"
+  ],
+  "values": "hidden",
+  "agree": false,
+  "file": {
+    "verdict": "differs",
+    "readings": [
+      {
+        "status": "read",
+        "readers": [
+          "python-dotenv",
+          "npm-dotenv",
+          "node-env-file",
+          "compose",
+          "docker-run",
+          "systemd"
+        ]
+      },
+      {
+        "status": "exec",
+        "readers": [
+          "bash"
+        ]
+      }
+    ]
+  },
+  "keys": [
+    {
+      "key": "BARE",
+      "key_b64": "QkFSRQ==",
+      "verdict": "matches",
+      "readings": [
+        {
+          "status": "no-value",
+          "readers": [
+            "python-dotenv",
+            "npm-dotenv",
+            "node-env-file",
+            "compose",
+            "docker-run",
+            "bash",
+            "systemd"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "CMD",
+      "key_b64": "Q01E",
+      "verdict": "differs",
+      "readings": [
+        {
+          "status": "value",
+          "len": 10,
+          "fp": "c1a36a",
+          "readers": [
+            "python-dotenv",
+            "npm-dotenv",
+            "node-env-file",
+            "compose",
+            "docker-run",
+            "systemd"
+          ]
+        },
+        {
+          "status": "exec",
+          "readers": [
+            "bash"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "ODD",
+      "key_b64": "T0RE",
+      "verdict": "unknown",
+      "readings": [
+        {
+          "status": "value",
+          "len": 5,
+          "fp": "401dc7",
+          "readers": [
+            "python-dotenv",
+            "npm-dotenv",
+            "compose",
+            "docker-run",
+            "bash",
+            "systemd"
+          ]
+        },
+        {
+          "status": "unknown",
+          "readers": [
+            "node-env-file"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "PASSWORD",
+      "key_b64": "UEFTU1dPUkQ=",
+      "verdict": "differs",
+      "readings": [
+        {
+          "status": "value",
+          "len": 9,
+          "fp": "e46ed7",
+          "readers": [
+            "python-dotenv",
+            "compose",
+            "docker-run",
+            "bash",
+            "systemd"
+          ]
+        },
+        {
+          "status": "value",
+          "len": 4,
+          "fp": "0b03d8",
+          "readers": [
+            "npm-dotenv",
+            "node-env-file"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "QUOTED",
+      "key_b64": "UVVPVEVE",
+      "verdict": "differs",
+      "readings": [
+        {
+          "status": "value",
+          "len": 3,
+          "fp": "1c5617",
+          "readers": [
+            "python-dotenv",
+            "npm-dotenv",
+            "node-env-file",
+            "compose",
+            "bash",
+            "systemd"
+          ]
+        },
+        {
+          "status": "value",
+          "len": 5,
+          "fp": "3b9da2",
+          "readers": [
+            "docker-run"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "SAME",
+      "key_b64": "U0FNRQ==",
+      "verdict": "matches",
+      "readings": [
+        {
+          "status": "value",
+          "len": 5,
+          "fp": "1c5807",
+          "readers": [
+            "python-dotenv",
+            "npm-dotenv",
+            "node-env-file",
+            "compose",
+            "docker-run",
+            "bash",
+            "systemd"
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "keys": 6,
+    "match": 2,
+    "differ": 3,
+    "unknown": 1
+  }
+}

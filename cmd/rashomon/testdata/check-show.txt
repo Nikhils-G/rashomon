@@ -1,0 +1,25 @@
+check: testdata/demo.env
+readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+values: shown, escaped
+
+file: differs
+  reads it        python-dotenv npm-dotenv node-env-file compose docker-run systemd
+  runs a command  bash
+BARE: matches
+  no value  python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+CMD: differs
+  value "$(echo hi)"  python-dotenv npm-dotenv node-env-file compose docker-run systemd
+  runs a command      bash
+ODD: unknown
+  value "what?"  python-dotenv npm-dotenv compose docker-run bash systemd
+  unknown        node-env-file
+PASSWORD: differs
+  value "p@ss#word"  python-dotenv compose docker-run bash systemd
+  value "p@ss"       npm-dotenv node-env-file
+QUOTED: differs
+  value "abc"      python-dotenv npm-dotenv node-env-file compose bash systemd
+  value "\"abc\""  docker-run
+SAME: matches
+  value "plain"  python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+
+6 keys: 2 match, 3 differ, 1 unknown

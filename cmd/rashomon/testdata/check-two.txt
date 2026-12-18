@@ -1,0 +1,20 @@
+check: testdata/demo.env
+readers: python-dotenv systemd
+values: hidden; len is the length in bytes, fp matches equal values in this output only (--show-values prints them)
+
+file: matches
+  reads it  python-dotenv systemd
+BARE: matches
+  no value  python-dotenv systemd
+CMD: matches
+  value len=10 fp=c1a36a  python-dotenv systemd
+ODD: matches
+  value len=5 fp=401dc7  python-dotenv systemd
+PASSWORD: matches
+  value len=9 fp=e46ed7  python-dotenv systemd
+QUOTED: matches
+  value len=3 fp=1c5617  python-dotenv systemd
+SAME: matches
+  value len=5 fp=1c5807  python-dotenv systemd
+
+6 keys: 6 match, 0 differ, 0 unknown

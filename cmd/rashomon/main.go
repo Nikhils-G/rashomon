@@ -1,0 +1,47 @@
+// Command rashomon shows how seven programs read one .env file. main.go only
+// dispatches to a subcommand; each subcommand lives in its own file.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	_ "github.com/Nikhils-G/rashomon/models/all"
+)
+
+// Exit codes shared by every subcommand.
+const (
+	exitAgree  = 0 // all readers agree
+	exitDiffer = 1 // some readers disagree
+	exitInput  = 2 // unreadable input, or not a regular file
+	exitLimit  = 3 // a limit was exceeded (--max-bytes)
+	exitUsage  = 4 // usage error
+)
+
+var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"check": runCheck,
+}
+
+const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [--json] [--max-bytes N]
+`
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "help", "-h", "-help", "--help":
+		fmt.Fprint(stdout, usage)
+		return exitAgree
+	}
+	cmd, ok := commands[args[0]]
+	if !ok {
+		fmt.Fprintf(stderr, "rashomon: unknown command %q\n%s", args[0], usage)
+		return exitUsage
+	}
+	return cmd(args[1:], stdout, stderr)
+}

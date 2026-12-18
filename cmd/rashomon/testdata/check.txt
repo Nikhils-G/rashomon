@@ -1,0 +1,25 @@
+check: testdata/demo.env
+readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+values: hidden; len is the length in bytes, fp matches equal values in this output only (--show-values prints them)
+
+file: differs
+  reads it        python-dotenv npm-dotenv node-env-file compose docker-run systemd
+  runs a command  bash
+BARE: matches
+  no value  python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+CMD: differs
+  value len=10 fp=c1a36a  python-dotenv npm-dotenv node-env-file compose docker-run systemd
+  runs a command          bash
+ODD: unknown
+  value len=5 fp=401dc7  python-dotenv npm-dotenv compose docker-run bash systemd
+  unknown                node-env-file
+PASSWORD: differs
+  value len=9 fp=e46ed7  python-dotenv compose docker-run bash systemd
+  value len=4 fp=0b03d8  npm-dotenv node-env-file
+QUOTED: differs
+  value len=3 fp=1c5617  python-dotenv npm-dotenv node-env-file compose bash systemd
+  value len=5 fp=3b9da2  docker-run
+SAME: matches
+  value len=5 fp=1c5807  python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+
+6 keys: 2 match, 3 differ, 1 unknown
