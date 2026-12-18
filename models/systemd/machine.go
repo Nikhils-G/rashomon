@@ -1,0 +1,339 @@
+// Package systemd models systemd 255 EnvironmentFile=: load_env_file() and the
+// strv_env_clean_with_callback() filter PID 1 runs on its result, as a byte
+// state machine.
+//
+// It is a port of parse_env_file_internal and load_env_file_push,
+// https://github.com/systemd/systemd/blob/v255/src/basic/env-file.c#L23-L286 and #L418-L443,
+// the NUL check of read_full_file,
+// https://github.com/systemd/systemd/blob/v255/src/basic/fileio.c#L726-L735,
+// utf8_is_valid,
+// https://github.com/systemd/systemd/blob/v255/src/basic/utf8.c#L149-L170 and #L551-L585,
+// and the name check of strv_env_clean_with_callback,
+// https://github.com/systemd/systemd/blob/v255/src/basic/env-util.c#L28-L52 and #L542-L575,
+// as called from https://github.com/systemd/systemd/blob/v255/src/core/execute.c#L773-L787.
+//
+// Fragment: every construct is modelled exactly; the model never commits Unknown.
+//   - any NUL byte anywhere rejects the file
+//   - '#' or ';' as the first non-whitespace byte of a line starts a comment to
+//     the end of the line; a backslash never continues a comment (v254+)
+//   - a line without '=' is dropped; the key is the text before the first '='
+//     minus trailing space/tab, so "export K" and a BOM-prefixed key are keys too
+//   - keys that are not [A-Za-z_][A-Za-z0-9_]* are dropped after parsing
+//   - unquoted values: leading whitespace skipped, trailing whitespace trimmed,
+//     backslash takes the next byte literally, backslash-newline joins lines
+//   - '...' is verbatim; "..." unescapes only \" \\ \` \$ and drops \<LF>
+//   - quotes count only at value start or right after a closing quote
+//   - an unterminated quote takes the rest of the file
+//   - invalid UTF-8 (systemd's rules: also U+FDD0-FDEF and U+xFFFE/xFFFF) in a
+//     pushed key or value rejects the whole file
+//   - no variable expansion, no export keyword; duplicates: last wins
+//
+// Outside the fragment (not tracked, as no generated case can reach them): the
+// ARG_MAX length limits on names and assignments (about 2 MiB at the default
+// 8 MiB stack) and the 64 MiB file limit. Shortcut: such inputs are read as if
+// the limits did not exist; track lengths if a hostile fixture ever needs it.
+package systemd
+
+import "github.com/Nikhils-G/rashomon/reader"
+
+// Name is the canonical reader name.
+const Name = "systemd"
+
+// Parser states, named as in env-file.c, plus stDead after a rejection.
+const (
+	stPreKey uint8 = iota
+	stKey
+	stPreValue
+	stValue
+	stValueEscape
+	stSingleQuote
+	stDoubleQuote
+	stDoubleQuoteEscape
+	stComment
+	stCommentEscape
+	stDead
+)
+
+// State is the reader state between two bytes. Fields that do not apply to the
+// current parser state are zero, so equal situations give equal states.
+type State struct {
+	St    uint8
+	Key   string // stKey: key bytes so far, untrimmed
+	Valid bool   // after '=': the key is a valid name, so value bytes are emitted
+	Pend  string // stValue: trailing whitespace, kept only if a later byte is not whitespace
+	U     string // after '=': bytes of a UTF-8 sequence in the value not yet complete
+}
+
+// Machine is the systemd model.
+type Machine struct{}
+
+func init() { reader.Register(Machine{}) }
+
+func (Machine) Name() string { return Name }
+
+func (Machine) Start() reader.State { return State{} }
+
+func reject(out []reader.Event, rule reader.RuleID) (State, []reader.Event) {
+	return State{St: stDead}, append(out, reader.Event{Op: reader.OpReject, Rule: rule})
+}
+
+func isWhitespace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+func isNewline(b byte) bool    { return b == '\n' || b == '\r' }
+
+func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
+	s := st.(State)
+	if s.St == stDead {
+		return s, out
+	}
+	if b == 0 {
+		return reject(out, RuleNUL)
+	}
+	switch s.St {
+	case stPreKey:
+		switch {
+		case b == '#' || b == ';':
+			s.St = stComment
+		case !isWhitespace(b):
+			s.St, s.Key = stKey, string([]byte{b})
+		}
+	case stKey:
+		switch {
+		case isNewline(b):
+			out = append(out, reader.Event{Op: reader.OpWarn, Rule: RuleNoEquals})
+			s = State{}
+		case b == '=':
+			return startValue(s.Key, out)
+		default:
+			s.Key += string([]byte{b})
+		}
+	case stPreValue:
+		switch {
+		case isNewline(b):
+			return push(s, out, RuleEOL)
+		case b == '\'':
+			s.St = stSingleQuote
+		case b == '"':
+			s.St = stDoubleQuote
+		case b == '\\':
+			s.St = stValueEscape
+		case !isWhitespace(b):
+			s.St = stValue
+			return appendByte(s, b, out, RuleRaw)
+		}
+	case stValue:
+		switch {
+		case isNewline(b):
+			return push(s, out, RuleEOL)
+		case b == '\\':
+			// An escape keeps the whitespace before it: last_value_whitespace is reset.
+			s, out = flush(s, out)
+			s.St = stValueEscape
+		case b == ' ' || b == '\t':
+			if s.U != "" {
+				return reject(out, RuleUTF8)
+			}
+			s.Pend += string([]byte{b})
+		default:
+			s, out = flush(s, out)
+			return appendByte(s, b, out, RuleRaw)
+		}
+	case stValueEscape:
+		s.St = stValue
+		if isNewline(b) {
+			return s, append(out, reader.Event{Op: reader.OpWarn, Rule: RuleContinue})
+		}
+		return appendByte(s, b, out, RuleEscape)
+	case stSingleQuote:
+		if b == '\'' {
+			s.St = stPreValue
+			return s, out
+		}
+		return appendByte(s, b, out, RuleSingleQuote)
+	case stDoubleQuote:
+		switch b {
+		case '"':
+			s.St = stPreValue
+		case '\\':
+			s.St = stDoubleQuoteEscape
+		default:
+			return appendByte(s, b, out, RuleDoubleQuote)
+		}
+	case stDoubleQuoteEscape:
+		s.St = stDoubleQuote
+		switch b {
+		case '"', '\\', '`', '$':
+			return appendByte(s, b, out, RuleDQEscape)
+		case '\n':
+			return s, append(out, reader.Event{Op: reader.OpWarn, Rule: RuleDQContinue})
+		}
+		// Any other byte keeps the backslash, "like the real shell does".
+		s, out = appendByte(s, '\\', out, RuleDQKeep)
+		if s.St == stDead {
+			return s, out
+		}
+		return appendByte(s, b, out, RuleDQKeep)
+	case stComment:
+		switch {
+		case b == '\\':
+			s.St = stCommentEscape
+		case isNewline(b):
+			s.St = stPreKey
+		}
+	case stCommentEscape:
+		if isNewline(b) {
+			s.St = stPreKey
+		} else {
+			s.St = stComment
+		}
+	}
+	return s, out
+}
+
+// startValue handles the '=' that ends a key. From here the pair is always
+// pushed (at the next newline or at EOF), so the key's UTF-8 check, which
+// load_env_file_push does first, can be decided now.
+func startValue(key string, out []reader.Event) (State, []reader.Event) {
+	for len(key) > 0 && (key[len(key)-1] == ' ' || key[len(key)-1] == '\t') {
+		key = key[:len(key)-1]
+	}
+	if !validUTF8(key) {
+		return reject(out, RuleUTF8)
+	}
+	s := State{St: stPreValue, Valid: validName(key)}
+	if s.Valid {
+		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: RuleKey})
+	} else {
+		out = append(out, reader.Event{Op: reader.OpWarn, Rule: RuleName})
+	}
+	return s, out
+}
+
+// appendByte adds one byte to the value: checked as UTF-8, and emitted when the
+// key is valid (an invalid key's value still decides whether the file is refused).
+func appendByte(s State, b byte, out []reader.Event, rule reader.RuleID) (State, []reader.Event) {
+	u, ok := utf8Step(s.U, b)
+	if !ok {
+		return reject(out, RuleUTF8)
+	}
+	s.U = u
+	if s.Valid {
+		out = append(out, reader.Event{Op: reader.OpByte, B: b, Rule: rule})
+	}
+	return s, out
+}
+
+// flush emits the pending whitespace, which a later byte has made certain.
+// Pend is only spaces and tabs, already checked as UTF-8 when they arrived.
+func flush(s State, out []reader.Event) (State, []reader.Event) {
+	if s.Valid {
+		for i := 0; i < len(s.Pend); i++ {
+			out = append(out, reader.Event{Op: reader.OpByte, B: s.Pend[i], Rule: RuleInnerSpace})
+		}
+	}
+	s.Pend = ""
+	return s, out
+}
+
+// push ends the assignment: pending whitespace is trimmed, an unfinished UTF-8
+// sequence refuses the file, and a valid key is committed.
+func push(s State, out []reader.Event, rule reader.RuleID) (State, []reader.Event) {
+	if s.U != "" {
+		return reject(out, RuleUTF8)
+	}
+	if s.Valid {
+		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: rule})
+	}
+	return State{}, out
+}
+
+func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
+	s := st.(State)
+	switch s.St {
+	case stPreValue, stValue, stValueEscape, stSingleQuote, stDoubleQuote, stDoubleQuoteEscape:
+		_, out = push(s, out, RuleEOF)
+	}
+	return out
+}
+
+// Canon implements reader.Bounded: Pend is the only buffer that may be emitted
+// later, and beyond room+1 bytes only its being non-empty matters.
+func (Machine) Canon(st reader.State, room int) reader.State {
+	s := st.(State)
+	if room < 0 {
+		room = 0
+	}
+	if len(s.Pend) > room+1 {
+		s.Pend = s.Pend[:room+1]
+	}
+	return s
+}
+
+// validName is env_name_is_valid without the ARG_MAX bound.
+func validName(k string) bool {
+	if k == "" || k[0] >= '0' && k[0] <= '9' {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if !(c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func validUTF8(str string) bool {
+	u := ""
+	for i := 0; i < len(str); i++ {
+		var ok bool
+		if u, ok = utf8Step(u, str[i]); !ok {
+			return false
+		}
+	}
+	return u == ""
+}
+
+// utf8Step feeds one byte to utf8_encoded_valid_unichar. pend holds the bytes
+// of the current sequence; it returns the new pend ("" once a character is
+// complete) and false as soon as the sequence cannot be valid.
+func utf8Step(pend string, b byte) (string, bool) {
+	if pend == "" {
+		switch {
+		case b < 0x80:
+			return "", true
+		case b&0xE0 == 0xC0, b&0xF0 == 0xE0, b&0xF8 == 0xF0:
+			return string([]byte{b}), true
+		}
+		// A continuation byte, or a 5- or 6-byte lead whose value is always
+		// above U+10FFFF or overlong.
+		return "", false
+	}
+	if b&0xC0 != 0x80 {
+		return "", false
+	}
+	pend += string([]byte{b})
+	lead := pend[0]
+	n := 2
+	if lead&0xF0 == 0xE0 {
+		n = 3
+	} else if lead&0xF8 == 0xF0 {
+		n = 4
+	}
+	if len(pend) < n {
+		return pend, true
+	}
+	cp := rune(lead) & (0x7F >> n)
+	for i := 1; i < n; i++ {
+		cp = cp<<6 | rune(pend[i])&0x3F
+	}
+	minimal := [...]rune{0, 0, 0x80, 0x800, 0x10000}[n]
+	if cp < minimal || !unicharValid(cp) {
+		return "", false
+	}
+	return "", true
+}
+
+// unicharValid is unichar_is_valid.
+func unicharValid(c rune) bool {
+	return c < 0x110000 && c&^0x7FF != 0xD800 && !(c >= 0xFDD0 && c <= 0xFDEF) && c&0xFFFE != 0xFFFE
+}
