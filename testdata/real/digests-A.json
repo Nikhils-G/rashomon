@@ -1,0 +1,20 @@
+[
+  {
+    "family": "A",
+    "chunk": 0,
+    "cases": 4000,
+    "sha256": "07209875ce1d5b77eaac9d2075d973819d836d856e6e748d58759d19eaf58c7c"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "cases": 4000,
+    "sha256": "bb4970e1c91f20cf62c9ea24ab882c35cc682521ffe1253e809f904726e9a213"
+  },
+  {
+    "family": "A",
+    "chunk": 2,
+    "cases": 421,
+    "sha256": "53341dd5716a67c70899c2622672e19228b3becfdc08c426d501eef312c07cf3"
+  }
+]

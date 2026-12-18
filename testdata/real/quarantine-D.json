@@ -1,0 +1,38 @@
+[
+  {
+    "case": "D/0000037",
+    "reader": "compose",
+    "reason": "ok differs between env0 and env1",
+    "detail": [
+      "env0 ok=false err=\"failed to read /dev/shm/rashomon-D-102427638/cases/37.env: required variable C is missing a value: missing\"",
+      "env1 ok=true err=\"\""
+    ]
+  },
+  {
+    "case": "D/0000037",
+    "reader": "bash",
+    "reason": "ok differs between env0 and env1",
+    "detail": [
+      "env0 ok=false err=\"stderr: /shard/cases/37.env: line 2: C: missing; no dump (exit 127); \"",
+      "env1 ok=true err=\"\""
+    ]
+  },
+  {
+    "case": "D/0000038",
+    "reader": "compose",
+    "reason": "ok differs between env0 and env1",
+    "detail": [
+      "env0 ok=false err=\"failed to read /dev/shm/rashomon-D-102427638/cases/38.env: required variable C is missing a value: missing\"",
+      "env1 ok=true err=\"\""
+    ]
+  },
+  {
+    "case": "D/0000038",
+    "reader": "bash",
+    "reason": "ok differs between env0 and env1",
+    "detail": [
+      "env0 ok=false err=\"stderr: /shard/cases/38.env: line 1: C: missing; no dump (exit 127); \"",
+      "env1 ok=true err=\"\""
+    ]
+  }
+]
