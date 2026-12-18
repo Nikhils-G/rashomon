@@ -1,0 +1,181 @@
+// Package reader defines how Rashomon models a program that reads .env files.
+//
+// Each of the seven models is an explicit state machine over bytes. The same
+// machine reads whole files (check, fix read-back, replay against the real
+// programs) and drives the prover, which searches for one spelling that a set
+// of readers all read as the same value. Models and the real programs both
+// produce an Outcome, so the two can be compared exactly.
+package reader
+
+import (
+	"bytes"
+	"sort"
+)
+
+// Kind says what a reader did with one key.
+type Kind uint8
+
+const (
+	// Value: the key is set to exactly Var.Val, whatever the environment holds.
+	Value Kind = iota
+	// NoValue: the key is present but has no value (python-dotenv reads a bare KEY as None).
+	NoValue
+	// Env: the value, or whether the key is set at all, depends on the environment.
+	Env
+	// Unknown: models only. The input uses a construct outside the model's fragment,
+	// so the model refuses to guess. Real-program records never contain Unknown.
+	Unknown
+)
+
+// Letter is the one-letter code used in records: v, n, e or u.
+func (k Kind) Letter() byte { return "vneu"[k] }
+
+// KindFromLetter is the inverse of Letter.
+func KindFromLetter(c byte) (Kind, bool) {
+	switch c {
+	case 'v':
+		return Value, true
+	case 'n':
+		return NoValue, true
+	case 'e':
+		return Env, true
+	case 'u':
+		return Unknown, true
+	}
+	return 0, false
+}
+
+func (k Kind) String() string {
+	return [...]string{"value", "no-value", "env", "unknown"}[k]
+}
+
+// Var is the final effect of a file on one key.
+type Var struct {
+	Key  string // exact key bytes
+	Kind Kind
+	Val  string // exact value bytes; empty unless Kind == Value
+}
+
+// Outcome is the canonical effect of reading one file.
+type Outcome struct {
+	OK   bool  // false: the reader refused the whole file and set nothing
+	Exec bool  // reading the file ran, or tried to run, a command (bash)
+	Vars []Var // one entry per key, sorted by key bytes
+}
+
+// Equal reports whether two outcomes are identical, byte for byte.
+func (o Outcome) Equal(p Outcome) bool {
+	if o.OK != p.OK || o.Exec != p.Exec || len(o.Vars) != len(p.Vars) {
+		return false
+	}
+	for i := range o.Vars {
+		if o.Vars[i] != p.Vars[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// SortVars puts vars in canonical order (by key bytes).
+func SortVars(vs []Var) {
+	sort.Slice(vs, func(i, j int) bool { return bytes.Compare([]byte(vs[i].Key), []byte(vs[j].Key)) < 0 })
+}
+
+// Op is the kind of an Event a machine emits.
+type Op uint8
+
+const (
+	OpBegin  Op = iota // start an assignment to Event.Key; the value starts empty
+	OpByte             // append Event.B to the current value
+	OpCommit           // finish the current assignment with Event.Kind
+	OpDrop             // abandon the current assignment (the reader skips this line)
+	OpExec             // the reader ran or tried to run a command
+	OpStop             // later input has no effect (bash stops sourcing at a syntax error)
+	OpReject           // the reader refuses the whole file: Outcome.OK = false
+	OpWarn             // the reader reported a problem and went on (for explain; not compared)
+)
+
+// RuleID names one rule of one reader, for example "bash/squote". See Rule.
+type RuleID string
+
+// Event is one step of a reading. Every event carries the rule that produced it,
+// so explain can show which upstream line decided each byte.
+type Event struct {
+	Op   Op
+	Key  string // OpBegin: the key
+	B    byte   // OpByte: the value byte
+	Kind Kind   // OpCommit: how the assignment ended
+	Rule RuleID
+}
+
+// State is one reader's state between two input bytes. It MUST be a comparable
+// value (a struct of plain fields: no slices, maps or pointers; keep buffers as
+// strings), because the prover uses states as map keys.
+type State any
+
+// Machine is a reader model.
+//
+// Duplicate keys: the driver lets a later Commit replace an earlier one (last
+// wins). A reader where the first assignment wins must emit OpDrop for later ones.
+type Machine interface {
+	// Name is one of Names.
+	Name() string
+	// Start returns the state before the first byte.
+	Start() State
+	// Step consumes one byte, appends any events to out and returns them.
+	Step(s State, b byte, out []Event) (State, []Event)
+	// End is called once at end of input; it appends any final events.
+	End(s State, out []Event) []Event
+}
+
+// Bounded is implemented by machines whose states hold a buffer that may later
+// be emitted or dropped, such as trailing whitespace a reader trims at the end
+// of a value. The prover calls Canon(s, room) when at most room more value bytes
+// can still be emitted: a machine must then cap such buffers at room+1 bytes, so
+// the set of reachable states stays finite. (A buffer longer than room can only
+// be dropped, never emitted, so its exact length no longer matters.)
+type Bounded interface {
+	Canon(s State, room int) State
+}
+
+// Rule documents one rule of one reader.
+type Rule struct {
+	ID     RuleID
+	Text   string // one plain sentence
+	Source string // permalink to the upstream source line, at the pinned version
+}
+
+var (
+	rules    = map[RuleID]Rule{}
+	machines = map[string]Machine{}
+)
+
+// Names lists the seven readers, in the order used in records and in output.
+var Names = []string{"python-dotenv", "npm-dotenv", "node-env-file", "compose", "docker-run", "bash", "systemd"}
+
+// Register adds a model. Each model file calls it from init.
+func Register(m Machine) { machines[m.Name()] = m }
+
+// Get returns the model with this name.
+func Get(name string) (Machine, bool) { m, ok := machines[name]; return m, ok }
+
+// All returns the registered models in Names order.
+func All() []Machine {
+	var out []Machine
+	for _, n := range Names {
+		if m, ok := machines[n]; ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// AddRules registers rule documentation. Each model's rules_<reader>.go calls it from init.
+func AddRules(rs ...Rule) {
+	for _, r := range rs {
+		rules[r.ID] = r
+	}
+}
+
+// RuleFor returns the documentation of a rule.
+func RuleFor(id RuleID) (Rule, bool) { r, ok := rules[id]; return r, ok }

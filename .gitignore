@@ -1,0 +1,6 @@
+dist/
+work/
+.worktrees/
+*.test
+*.out
+/rashomon

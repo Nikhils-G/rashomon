@@ -1,0 +1,3 @@
+# fixture bytes must survive any checkout unchanged (CRLF, BOM, NUL)
+testdata/** -text
+*.env -text
