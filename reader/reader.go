@@ -142,6 +142,14 @@ type Bounded interface {
 	Canon(s State, room int) State
 }
 
+// Batcher is an optional fast path for Run. StepAll steps through a whole
+// chunk of bytes without boxing the state on every byte. It MUST produce
+// exactly the events that calling Step on each byte in turn would produce
+// (models test this with a differential test). The prover never uses it.
+type Batcher interface {
+	StepAll(s State, src []byte, out []Event) (State, []Event)
+}
+
 // Rule documents one rule of one reader.
 type Rule struct {
 	ID     RuleID

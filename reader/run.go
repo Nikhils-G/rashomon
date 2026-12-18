@@ -64,10 +64,23 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 		}
 		return true
 	}
-	for _, b := range src {
-		st, buf = m.Step(st, b, buf[:0])
-		if !apply(buf) {
-			return Outcome{OK: false, Exec: exec}, trace
+	if bm, ok := m.(Batcher); ok {
+		// chunks keep the event buffer small and let a refusal stop the read early
+		const chunk = 64 << 10
+		for len(src) > 0 {
+			n := min(chunk, len(src))
+			st, buf = bm.StepAll(st, src[:n], buf[:0])
+			src = src[n:]
+			if !apply(buf) {
+				return Outcome{OK: false, Exec: exec}, trace
+			}
+		}
+	} else {
+		for _, b := range src {
+			st, buf = m.Step(st, b, buf[:0])
+			if !apply(buf) {
+				return Outcome{OK: false, Exec: exec}, trace
+			}
 		}
 	}
 	if !apply(m.End(st, buf[:0])) {
