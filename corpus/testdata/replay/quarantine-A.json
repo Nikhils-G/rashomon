@@ -1,0 +1,20 @@
+[
+  {
+    "case": "A/0000007",
+    "reader": "docker-run",
+    "reason": "ok differs between env0 and env1"
+  },
+  {
+    "case": "A/0004001",
+    "reader": "docker-run",
+    "reason": "ok differs between env0 and env1"
+  },
+  {
+    "case": "A/0000009",
+    "detail": [
+      "x",
+      "y"
+    ],
+    "reason": "the two runs differ"
+  }
+]

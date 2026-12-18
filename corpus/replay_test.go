@@ -1,0 +1,349 @@
+// Tests for replay.go against small synthetic records. The real records do not
+// exist yet, so stub models stand in for both the models and the "real"
+// programs: testdata/replay is built from the stubs' own readings with known
+// faults injected (go test ./corpus -run Fixture -update rewrites it).
+package corpus
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Nikhils-G/rashomon/reader"
+)
+
+var update = flag.Bool("update", false, "rewrite testdata/replay")
+
+// stub reads "KEY=VALUE" lines; lines without '=' are ignored.
+type stub struct {
+	name          string
+	hashComment   bool // the value stops at '#'
+	unknownDollar bool // a value holding '$' is committed as Unknown
+}
+
+type stubState struct {
+	inVal, skip, dollar bool
+	key                 string
+}
+
+func (m stub) Name() string        { return m.name }
+func (m stub) Start() reader.State { return stubState{} }
+
+func (m stub) commit(s stubState, out []reader.Event) []reader.Event {
+	k := reader.Value
+	if s.dollar && m.unknownDollar {
+		k = reader.Unknown
+	}
+	return append(out, reader.Event{Op: reader.OpCommit, Kind: k})
+}
+
+func (m stub) Step(st reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
+	s := st.(stubState)
+	switch {
+	case b == '\n':
+		if s.inVal {
+			out = m.commit(s, out)
+		}
+		return stubState{}, out
+	case !s.inVal && b == '=':
+		s.inVal = true
+		out = append(out, reader.Event{Op: reader.OpBegin, Key: s.key})
+	case !s.inVal:
+		s.key += string(b)
+	case m.hashComment && b == '#':
+		s.skip = true
+	case !s.skip:
+		s.dollar = s.dollar || b == '$'
+		out = append(out, reader.Event{Op: reader.OpByte, B: b})
+	}
+	return s, out
+}
+
+func (m stub) End(st reader.State, out []reader.Event) []reader.Event {
+	if s := st.(stubState); s.inVal {
+		out = m.commit(s, out)
+	}
+	return out
+}
+
+func stubs() []reader.Machine {
+	var ms []reader.Machine
+	for _, n := range reader.Names {
+		ms = append(ms, stub{name: n, hashComment: n == "python-dotenv"})
+	}
+	return ms
+}
+
+var familyDStub = Family{Name: "D", Count: 2, File: func(i int) []byte {
+	return [][]byte{[]byte("PASSWORD=p@ss#word$1\n"), []byte("QUOTED=\"abc\"\n")}[i]
+}}
+
+// stubRecord is what the stubs read for case i, minus the readers in skip.
+func stubRecord(t *testing.T, ms []reader.Machine, src CaseSource, fam string, i int, skip ...string) Record {
+	file, err := src.File(fam, i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := Record{Case: CaseID(fam, i), Out: map[string]reader.Outcome{}}
+	for _, m := range ms {
+		if !slices.Contains(skip, m.Name()) {
+			rec.Out[m.Name()] = reader.Run(m, file)
+		}
+	}
+	return rec
+}
+
+func writeGz(t *testing.T, path string, recs []Record) {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b) // zero header: the bytes are deterministic
+	for _, r := range recs {
+		zw.Write(append(r.Canonical(), '\n'))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeJSONFile(t *testing.T, path string, v any) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func digestOf(fam string, chunk int, recs []Record) Digest {
+	var lines [][]byte
+	for _, r := range recs {
+		lines = append(lines, r.Canonical())
+	}
+	return Digest{Family: fam, Chunk: chunk, Cases: len(recs), SHA256: DigestLines(lines)}
+}
+
+// buildFixture writes:
+//   - A-0000000-0000021.jsonl.gz: A cases 0-20; python-dotenv's A/0000005 is
+//     wrong (1 mismatch) and docker-run is left out of A/0000007 (quarantined).
+//   - digests-A.json: chunk 0 (differs, because of A/0000005) and chunk 1
+//     (matches only if A/0004001 is rebuilt without docker-run, as quarantined).
+//   - D-0000000-0000002.jsonl.gz and digests-D.json: covered by the records.
+func buildFixture(t *testing.T, dir string) {
+	ms, src := stubs(), Sources{familyDStub}
+	var a []Record
+	for i := 0; i < ChunkSize; i++ {
+		var r Record
+		switch i {
+		case 7:
+			r = stubRecord(t, ms, src, "A", i, "docker-run")
+		default:
+			r = stubRecord(t, ms, src, "A", i)
+		}
+		if i == 5 {
+			o := r.Out["python-dotenv"]
+			o.Vars = append([]reader.Var(nil), o.Vars...)
+			o.Vars[0].Val += "!"
+			r.Out["python-dotenv"] = o
+		}
+		a = append(a, r)
+	}
+	var a1 []Record
+	for i := ChunkSize; i < 2*ChunkSize; i++ {
+		if i == ChunkSize+1 {
+			a1 = append(a1, stubRecord(t, ms, src, "A", i, "docker-run"))
+		} else {
+			a1 = append(a1, stubRecord(t, ms, src, "A", i))
+		}
+	}
+	d := []Record{stubRecord(t, ms, src, "D", 0), stubRecord(t, ms, src, "D", 1)}
+	writeGz(t, filepath.Join(dir, "A-0000000-0000021.jsonl.gz"), a[:21])
+	writeGz(t, filepath.Join(dir, "D-0000000-0000002.jsonl.gz"), d)
+	writeJSONFile(t, filepath.Join(dir, "digests-A.json"), []Digest{digestOf("A", 0, a), digestOf("A", 1, a1)})
+	writeJSONFile(t, filepath.Join(dir, "digests-D.json"), []Digest{digestOf("D", 0, d)})
+	writeJSONFile(t, filepath.Join(dir, "quarantine-A.json"), []map[string]any{
+		{"case": "A/0000007", "reader": "docker-run", "reason": "ok differs between env0 and env1"},
+		{"case": "A/0004001", "reader": "docker-run", "reason": "ok differs between env0 and env1"},
+		{"case": "A/0000009", "reason": "the two runs differ", "detail": []string{"x", "y"}},
+	})
+	writeJSONFile(t, filepath.Join(dir, "quarantine-D.json"), []any{})
+}
+
+const fixtureDir = "testdata/replay"
+
+func TestReplayFixtureIsCurrent(t *testing.T) {
+	if *update {
+		if err := os.MkdirAll(fixtureDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		buildFixture(t, fixtureDir)
+	}
+	tmp := t.TempDir()
+	buildFixture(t, tmp)
+	names, _ := filepath.Glob(filepath.Join(tmp, "*"))
+	for _, p := range names {
+		want, _ := os.ReadFile(p)
+		got, err := os.ReadFile(filepath.Join(fixtureDir, filepath.Base(p)))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s/%s is stale or missing; run go test ./corpus -run Fixture -update", fixtureDir, filepath.Base(p))
+		}
+	}
+}
+
+func TestReplayFixture(t *testing.T) {
+	rep, err := Replay(ReplayOptions{Dir: fixtureDir, Models: stubs(), Source: Sources{familyDStub}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Cases != 23 || len(rep.RecordFiles) != 2 || len(rep.DigestFiles) != 2 {
+		t.Fatalf("cases %d, files %v %v", rep.Cases, rep.RecordFiles, rep.DigestFiles)
+	}
+	for _, n := range reader.Names {
+		want := ReaderCounts{Matched: 23}
+		switch n {
+		case "python-dotenv":
+			want = ReaderCounts{Matched: 22, Mismatched: 1}
+		case "docker-run":
+			want = ReaderCounts{Matched: 22, NotRecorded: 1}
+		}
+		if got := *rep.Readers[n]; got != want {
+			t.Errorf("%s: %+v, want %+v", n, got, want)
+		}
+	}
+	if rep.Mismatches != 1 || len(rep.Shortest) != 1 || rep.Shortest[0].Case != "A/0000005" {
+		t.Fatalf("mismatches %d %+v", rep.Mismatches, rep.Shortest)
+	}
+	if rep.Covered != 1 || rep.Unchecked != 0 || len(rep.Digests) != 2 {
+		t.Fatalf("covered %d unchecked %d digests %+v", rep.Covered, rep.Unchecked, rep.Digests)
+	}
+	if !rep.Digests[0].Differs() || len(rep.Digests[0].Lines) != 3 || rep.Digests[1].Differs() {
+		t.Fatalf("chunk 0 should differ and chunk 1 match: %+v", rep.Digests)
+	}
+	if !rep.Failed() {
+		t.Fatal("report with a mismatch is not Failed")
+	}
+
+	var out bytes.Buffer
+	rep.WriteReport(&out)
+	for _, want := range []string{
+		"python-dotenv          22          1          0    0.00%            0",
+		"1 chunks covered by records, 1 recomputed and matched, 1 differ",
+		"DIGEST DIFFERS A chunk 0 (A/0000000..A/0003999)",
+		`  model: {"case":"A/0000000"`,
+		"re-run on the real programs: go run ./oracle/run -family A -from 0 -to 4000 -twice -out rerun -ledger rerun",
+		`--- A/0000005 python-dotenv (10 bytes) "K=\t\nZ=end\n"`,
+		`"K": real value "\t!", model value "\t"; first difference at byte 1: real "!" (0x21), model end`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("report lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestReplayUnknownIsAbstention(t *testing.T) {
+	dir := t.TempDir()
+	plain := stub{name: "bash"}
+	abst := stub{name: "bash", unknownDollar: true}
+	src := Sources{{Name: "D", Count: 3, File: func(i int) []byte {
+		return [][]byte{[]byte("K=$x\nZ=end\n"), []byte("K=$x\nZ=end\n"), []byte("K=$x\nZ=end\n")}[i]
+	}}}
+	good := stubRecord(t, []reader.Machine{plain}, src, "D", 0)
+	// the Unknown key matches, but Z differs: a mismatch, not an abstention
+	badZ := stubRecord(t, []reader.Machine{plain}, src, "D", 1)
+	o := badZ.Out["bash"]
+	o.Vars = []reader.Var{o.Vars[0], {Key: "Z", Val: "END"}}
+	badZ.Out["bash"] = o
+	// the real program refused the file: Unknown does not excuse OK
+	refused := Record{Case: CaseID("D", 2), Out: map[string]reader.Outcome{"bash": {OK: false}}}
+	writeGz(t, filepath.Join(dir, "D-0000000-0000003.jsonl.gz"), []Record{good, badZ, refused})
+
+	rep, err := Replay(ReplayOptions{Dir: dir, Models: []reader.Machine{abst}, Source: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := *rep.Readers["bash"]; got != (ReaderCounts{Unknown: 1, Mismatched: 2}) {
+		t.Fatalf("bash: %+v", got)
+	}
+	var out bytes.Buffer
+	rep.WriteReport(&out)
+	if !strings.Contains(out.String(), `"Z": real value "END", model value "end"`) || strings.Contains(out.String(), `"K": real value`) {
+		t.Fatalf("diff should name Z only, not the abstained K:\n%s", out.String())
+	}
+}
+
+func TestReplayDigestNeedsAllModels(t *testing.T) {
+	rep, err := Replay(ReplayOptions{Dir: fixtureDir, Models: stubs()[:6], Source: Sources{familyDStub}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Unchecked != 2 || len(rep.Digests) != 0 || strings.Join(rep.MissingModel, ",") != "systemd" {
+		t.Fatalf("unchecked %d digests %d missing %v", rep.Unchecked, len(rep.Digests), rep.MissingModel)
+	}
+}
+
+func TestReplayDigestUndecidedOnUnknown(t *testing.T) {
+	ms := stubs()
+	ms[5] = stub{name: "bash", unknownDollar: true} // chunk 0 of A holds '$' values
+	rep, err := Replay(ReplayOptions{Dir: fixtureDir, Models: ms, Source: Sources{familyDStub}, Family: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Digests) != 2 || rep.Digests[0].Abstained == 0 || rep.Digests[0].Differs() {
+		t.Fatalf("digests %+v", rep.Digests)
+	}
+}
+
+func TestReplayHardFailures(t *testing.T) {
+	src := Sources{familyDStub}
+	empty := t.TempDir()
+	noQuar := t.TempDir()
+	buildFixture(t, noQuar)
+	os.Remove(filepath.Join(noQuar, "quarantine-A.json"))
+	unk := t.TempDir()
+	r := stubRecord(t, stubs(), src, "A", 1)
+	r.Out["bash"] = reader.Outcome{OK: true, Vars: []reader.Var{{Key: "K", Kind: reader.Unknown}}}
+	writeGz(t, filepath.Join(unk, "A-0000000-0000001.jsonl.gz"), []Record{r})
+	corrupt := t.TempDir()
+	os.WriteFile(filepath.Join(corrupt, "A-0000000-0000001.jsonl.gz"), []byte("not gzip"), 0o644)
+
+	cases := []struct {
+		name string
+		o    ReplayOptions
+		want string
+	}{
+		{"missing dir", ReplayOptions{Dir: filepath.Join(empty, "nope"), Models: stubs(), Source: src}, "the real readings are missing"},
+		{"empty dir", ReplayOptions{Dir: empty, Models: stubs(), Source: src}, "the real readings are missing"},
+		{"family not recorded", ReplayOptions{Dir: fixtureDir, Models: stubs(), Source: src, Family: "C"}, "for family C"},
+		{"no D source", ReplayOptions{Dir: fixtureDir, Models: stubs(), Source: Sources{}}, "no source for family D"},
+		{"D source too small", ReplayOptions{Dir: fixtureDir, Models: stubs(), Source: Sources{{Name: "D", Count: 1, File: familyDStub.File}}}, "outside family D"},
+		{"no quarantine", ReplayOptions{Dir: noQuar, Models: stubs(), Source: src}, "quarantine-A.json"},
+		{"Unknown in a real record", ReplayOptions{Dir: unk, Models: stubs(), Source: src}, "only models may emit"},
+		{"corrupt gzip", ReplayOptions{Dir: corrupt, Models: stubs(), Source: src}, "gzip"},
+		{"no models", ReplayOptions{Dir: fixtureDir, Source: src}, "no models"},
+	}
+	for _, c := range cases {
+		_, err := Replay(c.o)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want it to mention %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestShortestMismatchesAreKept(t *testing.T) {
+	rep := &ReplayReport{show: 2}
+	for i, n := range []int{5, 1, 4, 1, 3, 2, 9} {
+		rep.addMismatch(Mismatch{Case: CaseID("A", i), File: make([]byte, n)})
+	}
+	rep.trim()
+	if rep.Mismatches != 7 || len(rep.Shortest) != 2 || rep.Shortest[0].Case != "A/0000001" || rep.Shortest[1].Case != "A/0000003" {
+		t.Fatalf("%d %+v", rep.Mismatches, rep.Shortest)
+	}
+}
