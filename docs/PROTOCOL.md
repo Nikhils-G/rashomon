@@ -88,11 +88,11 @@ One JSON line per case, readers in the order above, vars sorted by key bytes, ke
 
 ```
 docker run --rm --network none --read-only --tmpfs /w:rw,size=16m --cap-drop ALL \
-  --security-opt no-new-privileges --user 65534:65534 --pids-limit 256 --memory 1g \
+  --security-opt no-new-privileges --user 65534:65534 --pids-limit 256 --memory 1g --cpus "${RASHOMON_CPUS:-1}" \
   -v "<shard>":/shard:ro bash:5.2.21@<digest> ...
 ```
 
-- Each case runs in a fresh `bash --norc --noprofile` started with `env -i`, with a 2 s timeout.
+- Each case runs in a fresh `bash --norc --noprofile` started with `env -i`, with a 10 s timeout (bash start-up slows sharply with thousands of env1 names).
 - **Every command is made unavailable:** `PATH` is an empty directory, and every bash builtin except the few the harness needs itself (`.`, `exec`) is disabled with `enable -n` before the case is sourced.
   - So any attempt to run a command (a second word, `;`, `|`, `$(...)`, backticks, a function call, a redirection) fails with "not found", and `command_not_found_handle` logs it to fd 3: EXEC.
   - A command substitution therefore yields empty output, which makes the reading deterministic. The value bash would have computed by really running commands is not modelled, because the status EXEC is what matters.
