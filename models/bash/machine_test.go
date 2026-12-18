@@ -1,0 +1,256 @@
+// Tests for the bash model. Expected outcomes come from the [RUN] items of
+// prep/readers-bash-zsh-systemd.md §1, the verified facts of 17 Dec, the real
+// records in testdata/real (A up to length 3), and sandboxed bash 5.2.21 runs
+// made the way docs/PROTOCOL.md describes (every command unavailable).
+package bash
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/reader"
+)
+
+// out builds an Outcome from triples key, kind letter, value.
+func out(exec bool, kv ...string) reader.Outcome {
+	o := reader.Outcome{OK: true, Exec: exec, Vars: []reader.Var{}}
+	for i := 0; i < len(kv); i += 3 {
+		k, _ := reader.KindFromLetter(kv[i+1][0])
+		o.Vars = append(o.Vars, reader.Var{Key: kv[i], Kind: k, Val: kv[i+2]})
+	}
+	reader.SortVars(o.Vars)
+	return o
+}
+
+var refused = reader.Outcome{OK: false, Vars: []reader.Var{}}
+
+func same(a, b reader.Outcome) bool {
+	return a.OK == b.OK && a.Exec == b.Exec && (len(a.Vars) == 0 && len(b.Vars) == 0 || a.Equal(b))
+}
+
+var cases = []struct {
+	name, src string
+	want      reader.Outcome
+}{
+	// spec §1 "Line endings" [RUN]
+	{"cr stays", "A=x\r\n", out(false, "A", "v", "x\r")},
+	{"cr after quote", "A=\"y\"\r\n", out(false, "A", "v", "y\r")},
+	{"cr-only line is a command", "\r\n", out(true)},
+	{"cr-only file is one line", "A=1\rB=2\r", out(false, "A", "v", "1\rB=2\r")},
+	{"bom makes a command", "\xEF\xBB\xBFA=1\nB=2\n", out(true, "B", "v", "2")},
+	// spec §1 "Blank lines and comments" [RUN]
+	{"hash mid word", "B=v#x\n", out(false, "B", "v", "v#x")},
+	{"hash after blank", "C=v #c\n", out(false, "C", "v", "v")},
+	{"comment after quotes", "A=\"x y\" # c\n", out(false, "A", "v", "x y")},
+	{"comment never continues", "# c \\\nA=1\n", out(false, "A", "v", "1")},
+	// spec §1 "When a word is an assignment" [RUN]
+	{"digit name", "1A=x\n", out(true)},
+	{"dash name", "A-B=1\n", out(true)},
+	{"spaces around =", "A = 1\n", out(true)},
+	{"second word is the command", "A=hello world\n", out(true)},
+	{"prefix assignments dropped", "A=1 B=2 c\n", out(true)},
+	{"two assignments", "A=1 B=2\n", out(false, "A", "v", "1", "B", "v", "2")},
+	{"semicolon", "A=x;B=y\n", out(false, "A", "v", "x", "B", "v", "y")},
+	{"export is disabled", "export A=1\n", out(true)},
+	// spec §1 "Value forms" [RUN]
+	{"backslash outside quotes", "B=\\n\\a\\$x\n", out(false, "B", "v", "na$x")},
+	{"continuation", "A=a\\\nb\n", out(false, "A", "v", "ab")},
+	{"single quotes keep all", "C='s\\\nt'\n", out(false, "C", "v", "s\\\nt")},
+	{"embedded single quote", "A='it'\\''s'\n", out(false, "A", "v", "it's")},
+	{"double quote escapes", "A=\"\\n\\$\\`\\\"\\\\\\a\"\n", out(false, "A", "v", "\\n$`\"\\\\a")},
+	{"dq continuation", "A=\"p\\\nq\"\n", out(false, "A", "v", "pq")},
+	{"ansi-c", "A=$'a\\nb'\n", out(false, "A", "v", "a\nb")},
+	{"ansi-c unknown escape kept", "A=$'\\q'\n", out(false, "A", "v", "\\q")},
+	{"ansi-c hex is outside", "A=$'\\x41'\n", out(false, "A", "u", "")},
+	{"parts join", "A=\"x\"\"y\"'z'w\n", out(false, "A", "v", "xyzw")},
+	{"empties", "B=''\nC=\nA=\n", out(false, "A", "v", "", "B", "v", "", "C", "v", "")},
+	{"trailing tab", "A=1\t\n", out(false, "A", "v", "1")},
+	{"inner spaces kept", "D=\"  sp  \"\n", out(false, "D", "v", "  sp  ")},
+	{"multi-line dq", "B=\"multi\nline\"\n", out(false, "B", "v", "multi\nline")},
+	{"unterminated quote stops", "A=1\nB=\"x\nC=2\n", out(false, "A", "v", "1")},
+	// expansion
+	{"param", "A=$X\n", out(false, "A", "e", "")},
+	{"braced param", "A=${X}y\n", out(false, "A", "e", "")},
+	{"positional", "A=$1\n", out(false, "A", "e", "")},
+	{"tilde", "K=~\nZ=end\n", out(false, "K", "e", "", "Z", "v", "end")},
+	{"tilde no user", "K=~a\nZ=end\n", out(false, "K", "v", "~a", "Z", "v", "end")},
+	{"tilde quoted", "K=~\\a\n", out(false, "K", "v", "~a")},
+	{"tilde user is outside", "K=~root\n", out(false, "K", "u", "")},
+	{"not tilde after =", "K=a=~\n", out(false, "K", "v", "a=~")},
+	{"cmdsubst runs", "A=$(b)\n", out(true, "A", "v", "")},
+	{"empty backquotes", "K=``\nZ=end\n", out(false, "K", "v", "", "Z", "v", "end")},
+	{"backquote command", "K=`a`\nZ=end\n", out(true, "K", "v", "", "Z", "v", "end")},
+	{"backquote syntax error is the subshell's", "K=`;`\nZ=end\n", out(false, "K", "v", "", "Z", "v", "end")},
+	{"comsub syntax error exits bash", "K=$(}\nZ=end\n", refused},
+	{"bad substitution", "K=${}\nZ=end\n", out(false, "Z", "v", "end")},
+	{"continuation in name joins words", "K=$a\\\nZ=end\n", out(false, "K", "u", "")},
+	{"dollar then continuation", "K=$\\\nZ=end\n", out(false, "K", "e", "")},
+	{"vanishing command word", "K= $a\nZ=end\n", out(true, "K", "e", "", "Z", "v", "end")},
+	// syntax errors (real records, A up to length 3)
+	{"double semicolon", "K=a;;\nZ=end\n", out(false)},
+	{"close paren", "K=)\nZ=end\n", out(false)},
+	{"open array at eof", "K=(\nZ=end\n", out(false)},
+	{"group at eof", "K=;{\nZ=end\n", out(false)},
+	{"close brace line", "K=\n}\nZ=end\n", out(false, "K", "v", "")},
+	{"brace after assignment is a command", "K= {\nZ=end\n", out(true, "Z", "v", "end")},
+	{"semicolon then command", "K=;a\nZ=end\n", out(true, "K", "v", "", "Z", "v", "end")},
+	// duplicates, bytes
+	{"last wins", "A=1\nA=2\n", out(false, "A", "v", "2")},
+	{"empty file", "", out(false)},
+	{"nul removed", "A=a\x00b\n", out(false, "A", "v", "ab")},
+	{"second nul cuts the file", "A=a\x00\x00b\nB=2\n", out(false, "A", "v", "a")},
+	{"invalid utf-8 value", "K=\xff\xfe\n", out(false, "K", "v", "\xff\xfe")},
+	{"invalid utf-8 name", "\xffK=1\n", out(true)},
+	{"crlf file", "A=1\r\nB=\"2\"\r\n", out(false, "A", "v", "1\r", "B", "v", "2\r")},
+	{"no final newline", "A=1", out(false, "A", "v", "1")},
+}
+
+func TestCases(t *testing.T) {
+	for _, c := range cases {
+		if got := reader.Run(Machine{}, []byte(c.src)); !same(got, c.want) {
+			t.Errorf("%s %q:\n got  %+v\n want %+v", c.name, c.src, got, c.want)
+		}
+	}
+}
+
+func TestTooManyNULs(t *testing.T) {
+	src := "A=1\n" + strings.Repeat("\x00a", 257) + "\n"
+	if got := reader.Run(Machine{}, []byte(src)); got.OK {
+		t.Errorf("257 NULs: got %+v, want refused", got)
+	}
+}
+
+// The verified facts of 17 Dec, each line alone and as the whole demo.env.
+func TestVerifiedFacts(t *testing.T) {
+	facts := []struct {
+		line string
+		want reader.Outcome
+	}{
+		{"PASSWORD=p@ss#word$1", out(false, "PASSWORD", "e", "")}, // p@ss#word in env0, $1 set in env1
+		{"PRIVATE_KEY=\"line1\\nline2\"", out(false, "PRIVATE_KEY", "v", "line1\\nline2")},
+		{"QUOTED=\"abc\"", out(false, "QUOTED", "v", "abc")},
+		{"CMD=$(echo ran-a-command)", out(true, "CMD", "v", "")},
+		{"NOTE=hello # comment", out(false, "NOTE", "v", "hello")},
+	}
+	for _, f := range facts {
+		if got := reader.Run(Machine{}, []byte(f.line+"\n")); !same(got, f.want) {
+			t.Errorf("%q: got %+v want %+v", f.line, got, f.want)
+		}
+	}
+	demo, err := os.ReadFile("../../demo.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := out(true, "CMD", "v", "", "NOTE", "v", "hello", "PASSWORD", "e", "",
+		"PRIVATE_KEY", "v", "line1\\nline2", "QUOTED", "v", "abc")
+	if got := reader.Run(Machine{}, demo); !same(got, want) {
+		t.Errorf("demo.env: got %+v want %+v", got, want)
+	}
+}
+
+// Tricky values in the generated shape K=<v>\nZ=end\n.
+func TestSentinelShape(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		want reader.Outcome
+	}{
+		{"a\\", out(false, "K", "v", "aZ=end")}, // the continuation swallows the sentinel line
+		{"'a", out(false)},                      // quote open at end of file: nothing
+		{"\"a\\\"", out(false)},                 // \" does not close
+		{"a b", out(true, "Z", "v", "end")},     // b runs, K is temporary
+		{"a #b", out(false, "K", "v", "a", "Z", "v", "end")},
+		{"$'\\''", out(false, "K", "v", "'", "Z", "v", "end")},
+		{"\"$\"", out(false, "K", "v", "$", "Z", "v", "end")},
+		{"~;", out(false, "K", "e", "", "Z", "v", "end")},
+	} {
+		src := corpusLine(c.v)
+		if got := reader.Run(Machine{}, src); !same(got, c.want) {
+			t.Errorf("%q: got %+v want %+v", src, got, c.want)
+		}
+	}
+}
+
+func corpusLine(v string) []byte { return []byte("K=" + v + "\n" + corpus.Sentinel) }
+
+// States must work as map keys (the prover's requirement).
+func TestStatesComparable(t *testing.T) {
+	m := Machine{}
+	seen := map[reader.State]int{}
+	for _, src := range []string{"K=ab;C=x y", "K='a", "K=$(a", "K=~ro", "K=`a\\`", "K=(a"} {
+		var st reader.State = m.Start()
+		for i := 0; i < len(src); i++ {
+			st, _ = m.Step(st, src[i], nil)
+			seen[st]++
+		}
+	}
+	if len(seen) < 10 {
+		t.Errorf("only %d distinct states", len(seen))
+	}
+}
+
+func TestCanon(t *testing.T) {
+	m := Machine{}
+	step := func(src string) reader.State {
+		var st reader.State = m.Start()
+		for i := 0; i < len(src); i++ {
+			st, _ = m.Step(st, src[i], nil)
+		}
+		return st
+	}
+	long := m.Canon(step("A=1;K=abcdefgh"), 3).(state)
+	if len(long.val) != 4 || len(long.vrule) != 4 {
+		t.Errorf("value not capped: %q", long.val)
+	}
+	each(long.pend, func(_ string, _ reader.Kind, v, _ string) {
+		if len(v) > 4 {
+			t.Errorf("pending value not capped: %q", v)
+		}
+	})
+	short := step("K=ab")
+	if m.Canon(short, 3) != short {
+		t.Error("Canon changed a state whose buffers fit")
+	}
+	if m.Canon(m.Canon(step("K=abcdefgh"), 3), 3) != m.Canon(step("K=abcdefgh"), 3) {
+		t.Error("Canon is not idempotent")
+	}
+	// A capped buffer still reads the same up to the cap.
+	o := reader.Run(m, []byte("K=abcdefgh\n"))
+	if o.Vars[0].Val[:4] != long.val {
+		t.Errorf("cap %q is not a prefix of %q", long.val, o.Vars[0].Val)
+	}
+}
+
+// Every event carries a documented rule, over all of family A up to length 3.
+func TestRulesExist(t *testing.T) {
+	f := corpus.FamilyA()
+	for i := 0; i < 8421; i++ {
+		_, evs := reader.Trace(Machine{}, f.File(i))
+		for _, e := range evs {
+			if _, ok := reader.RuleFor(e.Rule); !ok {
+				t.Fatalf("case %d: event %+v has an undocumented rule", i, e)
+			}
+		}
+	}
+}
+
+// The Unknown rate on family A values up to length 4 (168,421 files).
+func TestUnknownRateFamilyA(t *testing.T) {
+	f := corpus.FamilyA()
+	const n = 168421
+	unk := 0
+	for i := 0; i < n; i++ {
+		for _, v := range reader.Run(Machine{}, f.File(i)).Vars {
+			if v.Kind == reader.Unknown {
+				unk++
+				break
+			}
+		}
+	}
+	rate := 100 * float64(unk) / n
+	t.Logf("bash Unknown on family A up to length 4: %d of %d files (%.2f%%)", unk, n, rate)
+	if rate > 5.0 {
+		t.Errorf("Unknown rate %.2f%% is above 5%%", rate)
+	}
+}

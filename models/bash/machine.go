@@ -1,0 +1,992 @@
+// Package bash models bash 5.2.21 sourcing a .env file with "set -a; . ./case.env"
+// in the Rashomon sandbox, where every command is unavailable (docs/PROTOCOL.md).
+// It mirrors, at the bash-5.2 tag: parse.y (shell_getc, read_token, parse_matched_pair),
+// subst.c (expand_word_internal, param_expand, bash_tilde_find_word),
+// lib/sh/strtrans.c (ansicstr), builtins/evalfile.c (_evalfile NUL loop) and
+// builtins/evalstring.c (parse_and_execute: one whole command line is parsed, then run).
+//
+// FRAGMENT modelled exactly:
+//   - NAME=value words before the command word, several per line and per simple command;
+//     a non-assignment word is a command (not found: Exec) and drops that command's
+//     assignments; ";" separates simple commands; "#" at a word start is a comment.
+//   - Unquoted bytes, backslash escapes, line continuation, single quotes, double quotes
+//     (\$ \` \" \\ \newline), $'...' with the simple C escapes, $"..." (C locale).
+//   - $NAME, ${NAME}, ${#NAME}, $1..$9, $#, $$, $@, $*: Env. ~ at the start of a value or
+//     after ':' : Env ($HOME) when the prefix is empty, literal when it can name no user.
+//   - $(...) and `...` holding only blanks (no command: "") or only plain words (a command:
+//     Exec, ""). ${} and ${<bad>}: bad substitution, the rest of the line is discarded.
+//   - Syntax errors: quote, $(, ${ or ` open at end of file, ")" , "(" after a word,
+//     ";" or ";;" with no command, "}" as a command: the whole line is dropped and
+//     sourcing stops (OpStop). CR is an ordinary byte; NUL bytes follow _evalfile.
+//
+// OUTSIDE (Unknown): arrays and NAME[...]=, +=, redirections, pipes, &, &&, ||, subshells
+// and groups, arithmetic, ${...} operators, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
+// $'...', ~user and ~+ ~- ~N, reserved words, exec and ., command words that may expand to
+// nothing or hold a '/', substitutions holding anything else, more than 256 NUL bytes.
+// After such a construct the model is "lost": it commits Unknown for the keys of that line
+// and for every later line that starts with NAME=, and emits nothing else.
+package bash
+
+import "github.com/Nikhils-G/rashomon/reader"
+
+// Machine is the bash model.
+type Machine struct{}
+
+func init() { reader.Register(Machine{}) }
+
+// Name implements reader.Machine.
+func (Machine) Name() string { return "bash" }
+
+const (
+	mBlank uint8 = iota // between words
+	mName               // first bytes of a word in command position, all NAME bytes so far
+	mWord               // unquoted part of a word
+	mSQ
+	mDQ
+	mAnsi
+	mAnsiEsc
+	mParam      // after $X: the rest of the parameter name
+	mBrace      // inside ${
+	mParenStart // just after $(
+	mParen      // inside $(
+	mBack       // inside `
+	mBackEsc    // after \ inside `
+	mSeek       // looking for the closing byte of a construct we cannot parse
+	mSkipLine   // after an error inside NAME=(...): the rest of the line is discarded
+	mComment
+	mTilde // after ~ at a value start: the tilde prefix
+	mLost
+	mDead
+)
+
+const (
+	wNone uint8 = iota
+	wName
+	wAssign
+	wCmd
+	wArg
+)
+
+// Expansion classes, for a command word with no literal byte: it vanishes
+// (xSubst), vanishes in env0 only (xVar: unset names, positional parameters),
+// never vanishes (xFull: $#, $$, ~) or is outside the fragment (xUnk).
+const (
+	xVar uint8 = 1 << iota
+	xSubst
+	xFull
+	xUnk
+)
+
+const (
+	bStart uint8 = iota
+	bName
+	bHash
+	bDigit
+	bVar1  // ${@ or ${*
+	bFull1 // ${$
+	bHashName
+	bBad
+)
+
+// state is comparable: buffers are strings. sc and pend hold encoded assignments.
+type state struct {
+	mode, ret, wtype, brace uint8
+	esc, dollar, tildeOK    bool
+	name, key, val, vrule   string
+	kind                    reader.Kind
+	lit, failed             bool   // word has literal bytes / a bad substitution
+	exp                     uint8  // expansions in the word: xVar | xSubst | xFull | xUnk
+	cmd                     string // first bytes of a command word, for reserved words
+	cmdQuoted, cmdSlash     bool
+	tilde                   string
+	sub                     string // the text of $(...) or `...` so far
+	seek                    byte   // mSeek: ')' , '}' or 'a' (array)
+	nwords                  uint8
+	sc                      string // assignments of the current simple command
+	scAny, scCmd, scExec    bool
+	scDiscard               bool  // a bad substitution happened in this simple command
+	scSoft                  uint8 // a command word that expands to nothing: 1 always, 2 in env0 only
+	pend                    string
+	pexec                   bool
+	pexecRule               uint8
+	discard                 bool // the rest of the line is discarded at run time
+	lostStart               bool
+	lostName                string
+	nulSkip                 bool
+	nuls                    uint16
+}
+
+// Start implements reader.Machine.
+func (Machine) Start() reader.State { return state{lostStart: true} }
+
+// Step implements reader.Machine.
+func (Machine) Step(st reader.State, b byte, out []reader.Event) (reader.State, []reader.Event) {
+	s := st.(state)
+	if s.mode == mDead {
+		return s, out
+	}
+	if b == 0 {
+		// _evalfile deletes each NUL but never checks the byte after it: a second
+		// NUL in a row survives and ends the C string, so the file ends here.
+		if s.nulSkip {
+			out = s.end(out)
+			s.mode = mDead
+			return s, out
+		}
+		s.nulSkip = true
+		if s.nuls++; s.nuls > 256 {
+			// _evalfile refuses the file ("cannot execute binary file").
+			// shortcut: an OpExec emitted for an earlier line cannot be taken back.
+			s.mode = mDead
+			return s, append(out, ev(reader.OpReject, rNUL))
+		}
+		return s, out
+	}
+	s.nulSkip = false
+	out = s.step(b, out)
+	return s, out
+}
+
+// End implements reader.Machine.
+func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
+	s := st.(state)
+	if s.mode == mDead {
+		return out
+	}
+	return s.end(out)
+}
+
+// Canon implements reader.Bounded: value buffers are capped at room+1 bytes.
+func (Machine) Canon(st reader.State, room int) reader.State {
+	s := st.(state)
+	if len(s.val) > room+1 {
+		s.val, s.vrule = s.val[:room+1], s.vrule[:room+1]
+	}
+	if len(s.tilde) > room+1 {
+		s.tilde = s.tilde[:room+1]
+	}
+	s.sc, s.pend = capList(s.sc, room+1), capList(s.pend, room+1)
+	return s
+}
+
+func ev(op reader.Op, rule uint8) reader.Event { return reader.Event{Op: op, Rule: ruleIDs[rule]} }
+
+func isNameStart(b byte) bool { return b == '_' || b|0x20 >= 'a' && b|0x20 <= 'z' }
+func isNameByte(b byte) bool  { return isNameStart(b) || b >= '0' && b <= '9' }
+func isBlank(b byte) bool     { return b == ' ' || b == '\t' }
+
+// isMeta reports bytes that end an unquoted word (parse.y shellbreak).
+func isMeta(b byte) bool {
+	switch b {
+	case ' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>':
+		return true
+	}
+	return false
+}
+
+// isPlain reports bytes that, inside $(...) or `...`, can only be part of a command word.
+func isPlain(b byte) bool {
+	return isNameByte(b) || b >= 0x80 || b == '\r' || b == '-' || b == '.' || b == ',' || b == '@' || b == '%' || b == '+'
+}
+
+// users of the pinned bash:5.2.21 image (/etc/passwd): ~name expands only for these.
+var users = []string{"root", "bin", "daemon", "adm", "lp", "sync", "shutdown", "halt", "mail", "news",
+	"uucp", "operator", "man", "postmaster", "cron", "ftp", "sshd", "at", "squid", "xfs", "games",
+	"cyrus", "vpopmail", "ntp", "smmsp", "guest", "nobody"}
+
+func userPrefix(p string, whole bool) bool {
+	for _, u := range users {
+		if whole && u == p || !whole && len(u) >= len(p) && u[:len(p)] == p {
+			return true
+		}
+	}
+	return false
+}
+
+var reserved = map[string]bool{"if": true, "then": true, "else": true, "elif": true, "fi": true, "case": true,
+	"esac": true, "for": true, "select": true, "while": true, "until": true, "do": true, "done": true,
+	"in": true, "function": true, "time": true, "coproc": true, "{": true, "}": true, "!": true,
+	"[[": true, "]]": true, "exec": true, ".": true, "command_not_found_handle": true}
+
+func (s *state) step(b byte, out []reader.Event) []reader.Event {
+	if s.mode == mLost {
+		return s.lostStep(b, out)
+	}
+	if s.esc {
+		s.esc = false
+		if b == '\n' {
+			if s.mode == mParam {
+				s.unknown() // the continuation joins two words into a name env1 may not set
+			}
+			return out // line continuation: both bytes vanish
+		}
+		return s.escaped(b, out)
+	}
+	if s.dollar {
+		s.dollar = false
+		return s.dollarByte(b, out)
+	}
+	switch s.mode {
+	case mBlank:
+		return s.blank(b, out)
+	case mName:
+		switch {
+		case isNameByte(b) && (s.name != "" || isNameStart(b)):
+			s.name += str(b)
+		case b == '=' && s.name != "":
+			s.wtype, s.key, s.kind, s.mode, s.tildeOK = wAssign, s.name, reader.Value, mWord, true
+		case (b == '+' || b == '[') && s.name != "":
+			return s.lose(out)
+		case b == '\\':
+			s.esc = true // a continuation keeps the name going
+		default:
+			s.toCmd()
+			return s.word(b, out)
+		}
+	case mWord:
+		return s.word(b, out)
+	case mSQ:
+		if b == '\'' {
+			s.mode = mWord
+		} else {
+			s.add(b, rSQuote)
+		}
+	case mDQ:
+		switch b {
+		case '"':
+			s.mode = mWord
+		case '\\':
+			s.esc = true
+		case '$':
+			s.dollar = true
+		case '`':
+			s.mode, s.ret, s.sub = mBack, mDQ, ""
+		default:
+			s.add(b, rDQuote)
+		}
+	case mAnsi:
+		switch b {
+		case '\'':
+			s.mode = mWord
+		case '\\':
+			s.mode = mAnsiEsc
+		default:
+			s.add(b, rAnsiC)
+		}
+	case mAnsiEsc:
+		s.mode = mAnsi
+		if c, ok := ansiEsc[b]; ok {
+			s.add(c, rAnsiC)
+		} else if b == '\n' || b == 'x' || b == 'u' || b == 'U' || b == 'c' || b >= '0' && b <= '7' {
+			s.unknown()
+		} else {
+			s.add('\\', rAnsiC)
+			s.add(b, rAnsiC)
+		}
+	case mParam:
+		if isNameByte(b) {
+			return out
+		}
+		if b == '\\' {
+			s.esc = true
+			return out
+		}
+		s.mode = s.ret
+		return s.step(b, out)
+	case mBrace:
+		return s.braceByte(b, out)
+	case mParenStart:
+		if b == '(' {
+			return s.lose(out) // $(( arithmetic
+		}
+		s.mode = mParen
+		return s.step(b, out)
+	case mParen:
+		switch b {
+		case ')':
+			return s.closeSub(true, out)
+		case '\'', '"', '\\', '`', '$', '(', '#':
+			// Only bash's full grammar finds the closing ) now; an end of file
+			// with no ) left is still certain: a syntax error.
+			if s.subError() {
+				return s.comsubExit(out)
+			}
+			s.mode, s.seek = mSeek, ')'
+		default:
+			s.sub += str(b)
+		}
+	case mBack:
+		switch b {
+		case '`':
+			return s.closeSub(false, out)
+		case '\\':
+			s.mode = mBackEsc
+		default:
+			s.sub += str(b)
+		}
+	case mBackEsc:
+		// In `...` a backslash quotes only $ ` \ (and " inside double quotes).
+		s.mode = mBack
+		if b == '$' || b == '`' || b == '\\' || b == '"' && s.ret == mDQ {
+			s.sub += str(b)
+		} else {
+			s.sub += "\\" + str(b)
+		}
+	case mSeek:
+		switch {
+		case s.seek == 'a' && (b == ';' || b == '('):
+			return s.arrayError(out)
+		case s.seek == 'a' && (isPlain(b) || isBlank(b) || b == '\n' || b == '=' || b == '~' || b == '{' || b == '}'):
+		case s.seek != 'a' && b != s.seek && b != '(' && b != ')':
+		default:
+			return s.lose(out)
+		}
+	case mSkipLine:
+		switch b {
+		case '\\':
+			s.esc = true
+		case '\n':
+			s.mode = mBlank
+		}
+	case mComment:
+		if b == '\n' {
+			s.mode = mBlank
+			return s.blank(b, out)
+		}
+	case mTilde:
+		return s.tildeByte(b, out)
+	}
+	return out
+}
+
+var ansiEsc = map[byte]byte{'a': 7, 'b': 8, 'e': 27, 'E': 27, 'f': 12, 'n': '\n', 'r': '\r', 't': '\t',
+	'v': 11, '\\': '\\', '\'': '\'', '"': '"', '?': '?'}
+
+// blank handles a byte between words.
+func (s *state) blank(b byte, out []reader.Event) []reader.Event {
+	switch {
+	case isBlank(b):
+	case b == '\n':
+		s.endSC()
+		out = s.flush(out)
+	case b == '#':
+		s.mode = mComment
+	case b == ';':
+		if !s.scAny {
+			return s.syntax(out)
+		}
+		s.endSC()
+	case b == ')':
+		return s.syntax(out)
+	case b == '(':
+		switch {
+		case !s.scAny:
+			s.mode, s.seek = mSeek, ')' // a subshell
+		case s.scCmd && s.nwords == 1:
+			return s.lose(out) // a function definition
+		default:
+			return s.syntax(out)
+		}
+	case b == '&' || b == '|' || b == '<' || b == '>':
+		return s.lose(out)
+	case b == '\\':
+		s.esc = true // a word starts with an escaped byte, or a continuation
+	default:
+		if s.scSoft != 0 {
+			return s.lose(out) // a word after a vanishing command word
+		}
+		s.startWord()
+		return s.step(b, out)
+	}
+	return out
+}
+
+func (s *state) startWord() {
+	s.scAny = true
+	if s.nwords < 2 {
+		s.nwords++
+	}
+	if s.scCmd {
+		s.wtype, s.mode = wArg, mWord
+	} else {
+		s.wtype, s.mode = wName, mName
+	}
+}
+
+// toCmd turns the word in command position into a command word.
+func (s *state) toCmd() {
+	s.wtype, s.mode, s.cmd = wCmd, mWord, s.name
+	s.lit = s.name != ""
+	s.name = ""
+}
+
+// word handles a byte in the unquoted part of a word.
+func (s *state) word(b byte, out []reader.Event) []reader.Event {
+	if b == '\\' {
+		s.esc, s.cmdQuoted = true, true // tildeOK survives a line continuation
+		return out
+	}
+	tildeOK := s.tildeOK
+	s.tildeOK = false
+	if s.wtype == wAssign && tildeOK && b == '~' {
+		s.mode, s.tilde = mTilde, ""
+		return out
+	}
+	if s.wtype == wAssign && b == '(' && s.val == "" && !s.lit && s.exp == 0 {
+		s.mode, s.seek = mSeek, 'a' // NAME=( is an array
+		return out
+	}
+	if isMeta(b) {
+		if out = s.endWord(out); s.mode == mLost || s.mode == mDead {
+			s.lostStart = b == '\n'
+			return out
+		}
+		if s.mode == mSeek {
+			return s.step(b, out)
+		}
+		s.mode = mBlank
+		return s.blank(b, out)
+	}
+	switch b {
+	case '\\':
+		s.esc = true
+		s.cmdQuoted = true
+	case '\'':
+		s.mode, s.lit, s.cmdQuoted = mSQ, true, true
+	case '"':
+		s.mode, s.lit, s.cmdQuoted = mDQ, true, true
+	case '`':
+		s.mode, s.ret, s.sub, s.cmdQuoted = mBack, mWord, "", true
+	case '$':
+		s.dollar, s.cmdQuoted = true, true
+	default:
+		s.add(b, rAssign)
+		if b == ':' && s.wtype == wAssign {
+			s.tildeOK = true
+		}
+	}
+	return out
+}
+
+// escaped handles the byte after a backslash that is not a newline.
+func (s *state) escaped(b byte, out []reader.Event) []reader.Event {
+	if s.dollar {
+		s.dollar = false
+		s.add('$', rAssign)
+	}
+	switch s.mode {
+	case mBlank:
+		if s.scSoft != 0 {
+			return s.lose(out)
+		}
+		s.startWord()
+		s.toCmdIfName()
+		s.add(b, rBackslash)
+	case mName:
+		s.toCmd()
+		s.cmdQuoted = true
+		s.add(b, rBackslash)
+	case mWord:
+		s.tildeOK = false
+		s.add(b, rBackslash)
+	case mTilde:
+		s.tildeLiteral()
+		s.mode = mWord
+		s.add(b, rBackslash)
+	case mParam:
+		s.mode = s.ret
+		return s.escaped(b, out)
+	case mDQ:
+		if b == '$' || b == '`' || b == '"' || b == '\\' {
+			s.add(b, rDQEscape)
+		} else {
+			s.add('\\', rDQEscape)
+			s.add(b, rDQEscape)
+		}
+	}
+	return out
+}
+
+func (s *state) toCmdIfName() {
+	if s.wtype == wName {
+		s.toCmd()
+		s.cmdQuoted = true
+	}
+}
+
+// dollarByte decides what a $ means from the byte after it.
+func (s *state) dollarByte(b byte, out []reader.Event) []reader.Event {
+	inDQ := s.mode == mDQ
+	switch {
+	case b == '_':
+		s.unknown()
+		s.ret, s.mode = s.mode, mParam
+	case isNameStart(b):
+		s.env(xVar)
+		s.ret, s.mode = s.mode, mParam
+	case b >= '1' && b <= '9' || b == '@' || b == '*':
+		s.env(xVar)
+	case b == '#' || b == '$':
+		s.env(xFull)
+	case b == '0' || b == '?' || b == '!' || b == '-':
+		s.unknown()
+	case b == '{':
+		s.ret, s.mode, s.brace = s.mode, mBrace, bStart
+	case b == '(':
+		s.ret, s.mode, s.sub = s.mode, mParenStart, ""
+	case b == '[':
+		return s.lose(out)
+	case b == '\\':
+		s.esc, s.dollar = true, true // $\<newline> continues the line: the $ is still undecided
+	case b == '\'' && !inDQ:
+		s.mode, s.lit = mAnsi, true
+	case b == '"' && !inDQ:
+		s.mode, s.lit = mDQ, true // $"..." is plain "..." in the C locale
+	default:
+		s.add('$', rAssign)
+		return s.step(b, out)
+	}
+	return out
+}
+
+func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
+	quoteLike := b == '\'' || b == '"' || b == '`' || b == '$' || b == '\\' || b == '{'
+	switch s.brace {
+	case bStart:
+		switch {
+		case b == '}':
+			return s.badSubst(out)
+		case b == '_' || b == '!' || b == '0' || b == '?' || b == '-' || quoteLike:
+			return s.lose(out)
+		case isNameStart(b):
+			s.brace = bName
+		case b == '#':
+			s.brace = bHash
+		case b >= '1' && b <= '9':
+			s.brace = bDigit
+		case b == '@' || b == '*':
+			s.brace = bVar1
+		case b == '$':
+			s.brace = bFull1
+		default:
+			s.brace = bBad
+		}
+	case bName, bHashName:
+		switch {
+		case isNameByte(b):
+		case b == '}':
+			if s.brace == bName {
+				s.env(xVar)
+			} else {
+				s.env(xFull) // ${#NAME} is a length: never empty
+			}
+			s.mode = s.ret
+		case quoteLike || isOperator(b):
+			return s.lose(out)
+		default:
+			s.brace = bBad
+		}
+	case bHash:
+		switch {
+		case b == '}':
+			s.env(xFull)
+			s.mode = s.ret
+		case isNameStart(b) && b != '_':
+			s.brace = bHashName
+		default:
+			return s.lose(out)
+		}
+	case bDigit, bVar1, bFull1:
+		switch {
+		case b == '}':
+			if s.brace == bFull1 {
+				s.env(xFull)
+			} else {
+				s.env(xVar)
+			}
+			s.mode = s.ret
+		case s.brace == bDigit && b >= '0' && b <= '9':
+		default:
+			return s.lose(out)
+		}
+	case bBad:
+		switch {
+		case b == '}':
+			return s.badSubst(out)
+		case quoteLike:
+			return s.lose(out)
+		}
+	}
+	return out
+}
+
+func isOperator(b byte) bool {
+	switch b {
+	case ':', '-', '=', '+', '?', '#', '%', '/', '^', ',', '@', '[', '~':
+		return true
+	}
+	return false
+}
+
+// badSubst: the expansion fails at run time, which discards the rest of the line.
+// Expansion order inside one simple command is only modelled when nothing ran before.
+func (s *state) badSubst(out []reader.Event) []reader.Event {
+	if s.scExec || s.sc != "" || s.scDiscard {
+		return s.lose(out)
+	}
+	s.failed, s.scDiscard, s.discard = true, true, true
+	s.mode = s.ret
+	return out
+}
+
+func (s *state) tildeByte(b byte, out []reader.Event) []reader.Event {
+	switch {
+	case isMeta(b) || b == ':' || b == '/':
+		s.tildeResolve()
+		s.mode = mWord
+		return s.word(b, out)
+	case b == '\\':
+		s.esc = true
+		return out
+	case s.tilde == "" && (b == '+' || b == '-' || b >= '0' && b <= '9'):
+		s.unknown() // ~+ ~- ~N: directory stack
+		s.mode = mWord
+		return s.word(b, out)
+	case userPrefix(s.tilde+str(b), false):
+		s.tilde += str(b)
+		return out
+	}
+	s.tildeLiteral()
+	s.mode = mWord
+	return s.word(b, out)
+}
+
+func (s *state) tildeResolve() {
+	switch {
+	case s.tilde == "":
+		s.env(xFull) // $HOME
+	case userPrefix(s.tilde, true):
+		s.unknown()
+	default:
+		s.tildeLiteral()
+	}
+	s.tilde = ""
+}
+
+func (s *state) tildeLiteral() {
+	s.add('~', rTilde)
+	for i := 0; i < len(s.tilde); i++ {
+		s.add(s.tilde[i], rTilde)
+	}
+	s.tilde = ""
+}
+
+// add appends a literal byte to the current word.
+func (s *state) add(b byte, rule uint8) {
+	s.lit = true
+	switch s.wtype {
+	case wAssign:
+		if s.kind == reader.Value {
+			s.val += str(b)
+			s.vrule += str(rule)
+		}
+	case wCmd:
+		if len(s.cmd) < 25 {
+			s.cmd += str(b)
+		}
+		if b == '/' {
+			s.cmdSlash = true
+		}
+	}
+}
+
+func (s *state) env(class uint8) {
+	s.exp |= class
+	if s.wtype == wAssign && s.kind == reader.Value {
+		s.kind, s.val, s.vrule = reader.Env, "", ""
+	}
+}
+
+func (s *state) unknown() {
+	s.exp |= xUnk
+	if s.wtype == wAssign {
+		s.kind, s.val, s.vrule = reader.Unknown, "", ""
+	}
+}
+
+func (s *state) execNow(rule uint8, out []reader.Event) []reader.Event {
+	if s.scDiscard {
+		return s.lose(out) // would depend on the order bash expands words in
+	}
+	s.scExec = true
+	s.pexecRule = rule
+	return out
+}
+
+// endWord finishes the current word.
+func (s *state) endWord(out []reader.Event) []reader.Event {
+	switch s.wtype {
+	case wName:
+		s.toCmd()
+		fallthrough
+	case wCmd:
+		switch {
+		case !s.cmdQuoted && s.cmd == "}" && s.nwords == 1:
+			return s.syntax(out)
+		case !s.cmdQuoted && s.cmd == "{" && s.nwords == 1:
+			s.mode, s.seek = mSeek, '}' // a group: only a missing } is certain
+			return out
+		case !s.lit && s.exp&xUnk != 0 || s.cmdSlash || !s.cmdQuoted && reserved[s.cmd] && (s.nwords == 1 || s.cmd != "{" && s.cmd != "}"):
+			return s.lose(out) // a path, a keyword, exec or .
+		case !s.lit && s.exp&xFull == 0:
+			// The word expands to nothing (in env0 at least), so no command runs there.
+			s.scSoft = 1
+			if s.exp&xVar != 0 {
+				s.scSoft = 2
+			}
+		default:
+			s.scCmd = true
+			s.pexecRule = rCommand
+		}
+	case wAssign:
+		if !s.failed {
+			s.sc = put(s.sc, s.key, s.kind, s.val, s.vrule)
+		}
+	}
+	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, "", "", "", "", ""
+	s.lit, s.exp, s.failed, s.cmdQuoted, s.cmdSlash, s.tildeOK = false, 0, false, false, false, false
+	return out
+}
+
+// endSC finishes a simple command.
+func (s *state) endSC() {
+	if !s.discard {
+		if s.scSoft == 2 {
+			// env1 runs the command, env0 keeps the assignments: they depend on the environment.
+			s.sc = envAll(s.sc)
+		}
+		if !s.scCmd {
+			s.pend = merge(s.pend, s.sc)
+		}
+		if s.scCmd || s.scExec || s.scSoft == 2 {
+			s.pexec = true
+		}
+	}
+	s.sc, s.scAny, s.scCmd, s.scExec, s.scDiscard, s.scSoft, s.nwords = "", false, false, false, false, 0, 0
+}
+
+// flush runs the finished command line: its assignments and commands take effect.
+func (s *state) flush(out []reader.Event) []reader.Event {
+	each(s.pend, func(key string, kind reader.Kind, val, vrule string) {
+		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rAssign]})
+		for i := 0; i < len(val); i++ {
+			out = append(out, reader.Event{Op: reader.OpByte, B: val[i], Rule: ruleIDs[vrule[i]]})
+		}
+		out = append(out, reader.Event{Op: reader.OpCommit, Kind: kind, Rule: ruleIDs[rUnit]})
+	})
+	if s.pexec {
+		out = append(out, ev(reader.OpExec, s.pexecRule))
+	}
+	s.pend, s.pexec, s.discard = "", false, false
+	s.mode = mBlank
+	return out
+}
+
+func (s *state) syntax(out []reader.Event) []reader.Event {
+	s.mode = mDead
+	return append(out, ev(reader.OpStop, rSyntax))
+}
+
+// lose leaves the fragment: every key the current line may set becomes Unknown.
+func (s *state) lose(out []reader.Event) []reader.Event {
+	unk := func(key string, _ reader.Kind, _, _ string) {
+		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rUnknown]},
+			reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleIDs[rUnknown]})
+	}
+	each(s.pend, unk)
+	each(s.sc, unk)
+	if s.wtype == wAssign {
+		unk(s.key, 0, "", "")
+	}
+	*s = state{mode: mLost, nulSkip: s.nulSkip, nuls: s.nuls}
+	return out
+}
+
+// lostStep keeps reporting later NAME= lines as Unknown.
+func (s *state) lostStep(b byte, out []reader.Event) []reader.Event {
+	switch {
+	case b == '\n':
+		s.lostStart, s.lostName = true, ""
+	case !s.lostStart:
+	case isNameByte(b) && (s.lostName != "" || isNameStart(b)):
+		s.lostName += str(b)
+	case b == '=' && s.lostName != "":
+		out = append(out, reader.Event{Op: reader.OpBegin, Key: s.lostName, Rule: ruleIDs[rUnknown]},
+			reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleIDs[rUnknown]})
+		s.lostStart, s.lostName = false, ""
+	default:
+		s.lostStart, s.lostName = false, ""
+	}
+	return out
+}
+
+// end handles the end of input (or a surviving NUL byte).
+func (s *state) end(out []reader.Event) []reader.Event {
+	if s.mode == mLost {
+		return out
+	}
+	if s.esc {
+		return s.lose(out) // a backslash at end of file
+	}
+	switch s.mode {
+	case mParen:
+		if s.subError() {
+			return s.comsubExit(out)
+		}
+		return s.syntax(out)
+	case mSQ, mDQ, mAnsi, mAnsiEsc, mParenStart, mBack, mBackEsc, mBrace, mSeek:
+		return s.syntax(out) // unexpected EOF while looking for the closing quote
+	case mTilde:
+		s.tildeResolve()
+	}
+	if s.dollar {
+		s.dollar = false
+		s.add('$', rAssign)
+	}
+	s.mode = mWord
+	out = s.word('\n', out)
+	if s.mode == mSeek {
+		return s.syntax(out)
+	}
+	return out
+}
+
+// arrayError: a ; or ( inside NAME=(...) is a syntax error that bash recovers
+// from (parse_compound_assignment discards): the whole line is dropped, the rest
+// of the input line is skipped, and sourcing goes on.
+func (s *state) arrayError(out []reader.Event) []reader.Event {
+	*s = state{mode: mSkipLine, nulSkip: s.nulSkip, nuls: s.nuls}
+	return append(out, ev(reader.OpWarn, rArrayError))
+}
+
+// closeSub finishes $(...) (paren) or `...`: its text runs as a script in a
+// subshell, so we read it with this same model. $(...) is parsed with the
+// line, so its syntax errors are the line's; `...` is parsed only when it runs.
+func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
+	exec, stopped, lost := innerRun(s.sub, true)
+	s.sub, s.mode = "", s.ret
+	s.exp |= xSubst
+	switch {
+	case lost:
+		return s.lose(out)
+	case stopped && paren:
+		return s.comsubExit(out)
+	case exec:
+		return s.execNow(rCmdSubst, out)
+	}
+	return out
+}
+
+// subError reports a syntax error in the $(... text read so far.
+func (s *state) subError() bool {
+	_, stopped, lost := innerRun(s.sub, false)
+	return stopped && !lost
+}
+
+// comsubExit: a syntax error inside $(...) makes bash 5.2 exit, so no
+// environment is dumped and the harness records the file as refused.
+func (s *state) comsubExit(out []reader.Event) []reader.Event {
+	s.mode = mDead
+	return append(out, ev(reader.OpReject, rComsubExit))
+}
+
+// innerRun reads a substitution's text as a script. final: the text is complete,
+// so an error at its end (an open quote or group) counts too.
+func innerRun(src string, final bool) (exec, stopped, lost bool) {
+	s := state{lostStart: true}
+	var evs []reader.Event
+	for i := 0; i < len(src) && s.mode != mDead; i++ {
+		if evs = s.step(src[i], evs); s.mode == mLost {
+			return false, false, true
+		}
+	}
+	if s.mode != mDead && final {
+		if evs = s.end(evs); s.mode == mLost {
+			return false, false, true
+		}
+	}
+	for _, e := range evs {
+		switch {
+		case e.Op == reader.OpExec:
+			exec = true
+		case e.Op == reader.OpStop:
+			stopped = true
+		case e.Op == reader.OpCommit && e.Kind == reader.Unknown:
+			lost = true
+		}
+	}
+	return exec, stopped, lost
+}
+
+// --- encoded assignment lists: kind, key length, key, value length, value, rules ---
+
+func put(list, key string, kind reader.Kind, val, vrule string) string {
+	out := ""
+	each(list, func(k string, kd reader.Kind, v, r string) {
+		if k != key {
+			out += enc(k, kd, v, r)
+		}
+	})
+	return out + enc(key, kind, val, vrule)
+}
+
+func merge(list, add string) string {
+	each(add, func(k string, kd reader.Kind, v, r string) { list = put(list, k, kd, v, r) })
+	return list
+}
+
+func envAll(list string) string {
+	out := ""
+	each(list, func(k string, kd reader.Kind, _, _ string) {
+		if kd == reader.Value {
+			kd = reader.Env
+		}
+		out += enc(k, kd, "", "")
+	})
+	return out
+}
+
+func capList(list string, n int) string {
+	out := ""
+	each(list, func(k string, kd reader.Kind, v, r string) {
+		if len(v) > n {
+			v, r = v[:n], r[:n]
+		}
+		out += enc(k, kd, v, r)
+	})
+	return out
+}
+
+func enc(key string, kind reader.Kind, val, vrule string) string {
+	return string([]byte{byte(kind)}) + u32(len(key)) + key + u32(len(val)) + val + vrule
+}
+
+func u32(n int) string { return string([]byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}) }
+
+func get32(s string) int { return int(s[0])<<24 | int(s[1])<<16 | int(s[2])<<8 | int(s[3]) }
+
+func each(list string, f func(key string, kind reader.Kind, val, vrule string)) {
+	for len(list) > 0 {
+		kind := reader.Kind(list[0])
+		kl := get32(list[1:])
+		key := list[5 : 5+kl]
+		list = list[5+kl:]
+		vl := get32(list)
+		val, vrule := list[4:4+vl], list[4+vl:4+2*vl]
+		list = list[4+2*vl:]
+		f(key, kind, val, vrule)
+	}
+}
+
+// str is one byte as a string (string(b) would UTF-8-encode bytes >= 0x80).
+func str(b byte) string { return string([]byte{b}) }
