@@ -1,0 +1,275 @@
+// Driver tests against testdata/fake-harness, linked in as all seven readers:
+// records, ok:false, null values, env differences becoming Env, quarantine,
+// strict-parse failures, digest stability, and families D and F.
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/reader"
+)
+
+func setup(t *testing.T) config {
+	t.Helper()
+	fake, err := filepath.Abs("testdata/fake-harness")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := t.TempDir()
+	for _, r := range reader.Names {
+		if err := os.Symlink(fake, filepath.Join(h, r)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shm := t.TempDir()
+	out := t.TempDir()
+	return config{harnessDir: h, outDir: out, ledgerDir: filepath.Join(out, "ledger"), shmDir: shm,
+		lockFile: filepath.Join(shm, "lock"), imagesLock: filepath.Join(out, "none"),
+		to: -1, workers: 3, shardSize: 2, readers: reader.Names}
+}
+
+func fam(files ...string) corpus.Family {
+	return corpus.Family{Name: "T", Count: len(files), File: func(i int) []byte { return []byte(files[i]) }}
+}
+
+func records(t *testing.T, c config, f corpus.Family) []string {
+	t.Helper()
+	gzf, err := os.Open(filepath.Join(c.outDir, fmt.Sprintf("T-%07d-%07d.jsonl.gz", 0, f.Count)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gzf.Close()
+	zr, err := gzip.NewReader(gzf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+}
+
+// line builds the expected canonical record when every reader reads the same,
+// except for the readers in other.
+func line(id, same string, other map[string]string) string {
+	var parts []string
+	for _, r := range reader.Names {
+		o, ok := other[r]
+		if !ok {
+			o = same
+		}
+		parts = append(parts, fmt.Sprintf("%q:%s", r, o))
+	}
+	return fmt.Sprintf(`{"case":%q,"r":{%s}}`, id, strings.Join(parts, ","))
+}
+
+func TestRecords(t *testing.T) {
+	c := setup(t)
+	f := fam(
+		"K=abc\nZ=end\n",
+		"!refuse\nK=1\n",
+		"BARE\n",
+		"K=$HOME\nP=@zzz\nQ=$nope_not_set\n", // zzz and nope_not_set are words of the file, so env1 sets them
+		"!exec\nK=1\n",
+		"[bash]K=b\n[npm-dotenv]K=n\n",
+	)
+	if err := drive(c, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		line("T/0000000", `{"ok":1,"x":0,"v":[["Sw==","v","YWJj"],["Wg==","v","ZW5k"]]}`, nil),
+		line("T/0000001", `{"ok":0,"x":0,"v":[]}`, nil),
+		line("T/0000002", `{"ok":1,"x":0,"v":[["QkFSRQ==","n",""]]}`, nil),
+		line("T/0000003", `{"ok":1,"x":0,"v":[["Sw==","e",""],["UA==","e",""],["UQ==","e",""]]}`, nil),
+		line("T/0000004", `{"ok":1,"x":0,"v":[["Sw==","v","MQ=="]]}`, map[string]string{"bash": `{"ok":1,"x":1,"v":[["Sw==","v","MQ=="]]}`}),
+		line("T/0000005", `{"ok":1,"x":0,"v":[]}`, map[string]string{
+			"bash":       `{"ok":1,"x":0,"v":[["Sw==","v","Yg=="]]}`,
+			"npm-dotenv": `{"ok":1,"x":0,"v":[["Sw==","v","bg=="]]}`}),
+	}
+	got := records(t, c, f)
+	if len(got) != len(want) {
+		t.Fatalf("%d records, want %d", len(got), len(want))
+	}
+	var lines [][]byte
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("case %d:\n got %s\nwant %s", i, got[i], want[i])
+		}
+		if _, err := corpus.ParseRecord([]byte(got[i])); err != nil {
+			t.Errorf("case %d: %v", i, err)
+		}
+		lines = append(lines, []byte(got[i]))
+	}
+
+	var ds []corpus.Digest
+	readJSON(t, filepath.Join(c.outDir, "digests-T.json"), &ds)
+	if len(ds) != 1 || ds[0].Chunk != 0 || ds[0].Cases != 6 || ds[0].SHA256 != corpus.DigestLines(lines) {
+		t.Errorf("digests: %+v", ds)
+	}
+	var q []Quarantined
+	readJSON(t, filepath.Join(c.outDir, "quarantine-T.json"), &q)
+	if len(q) != 0 {
+		t.Errorf("quarantine: %+v", q)
+	}
+	var led Ledger
+	readJSON(t, filepath.Join(c.ledgerDir, "T.json"), &led)
+	b := led.Readers["bash"]
+	if led.Cases != 6 || b.Version != "fake-bash 1.0" || b.Refused != 1 || b.Exec != 1 ||
+		b.Kinds["v"] != 4 || b.Kinds["n"] != 1 || b.Kinds["e"] != 3 || led.ImagesLock != nil {
+		t.Errorf("ledger: %+v bash %+v", led, b)
+	}
+}
+
+func TestQuarantineOKDiffers(t *testing.T) {
+	c := setup(t)
+	f := fam("K=1\n", "!refuse-env1\nK=1\n")
+	if err := drive(c, f, nil); !errors.Is(err, errQuarantine) {
+		t.Fatalf("err = %v, want quarantine", err)
+	}
+	var q []Quarantined
+	readJSON(t, filepath.Join(c.outDir, "quarantine-T.json"), &q)
+	if len(q) != len(reader.Names) || q[0].Case != "T/0000001" || q[0].Reader != reader.Names[0] {
+		t.Errorf("quarantine: %+v", q)
+	}
+	// The quarantined readers are left out of the record, never guessed.
+	if got := records(t, c, f); got[1] != `{"case":"T/0000001","r":{}}` {
+		t.Errorf("record: %s", got[1])
+	}
+}
+
+func TestTwice(t *testing.T) {
+	f := fam("K=abc\n", "K=$K\n", "BARE\n", "!refuse\n", "!exec\n")
+	var sums []string
+	for i := 0; i < 2; i++ { // two separate invocations must write the same bytes
+		c := setup(t)
+		c.twice = true
+		if err := drive(c, f, nil); err != nil {
+			t.Fatal(err)
+		}
+		rec, _ := os.ReadFile(filepath.Join(c.outDir, "T-0000000-0000005.jsonl.gz"))
+		dig, _ := os.ReadFile(filepath.Join(c.outDir, "digests-T.json"))
+		sums = append(sums, string(rec)+string(dig))
+	}
+	if sums[0] != sums[1] {
+		t.Error("two invocations wrote different record or digest bytes")
+	}
+
+	c := setup(t)
+	c.twice = true
+	if err := drive(c, fam("K=1\n", "!flaky\n"), nil); !errors.Is(err, errQuarantine) {
+		t.Fatalf("flaky case: err = %v, want quarantine", err)
+	}
+	var q []Quarantined
+	readJSON(t, filepath.Join(c.outDir, "quarantine-T.json"), &q)
+	if len(q) != 1 || q[0].Case != "T/0000001" || q[0].Reason != "the two runs differ" || len(q[0].Detail) != 2 {
+		t.Errorf("quarantine: %+v", q)
+	}
+}
+
+func TestStrictFailures(t *testing.T) {
+	for _, kind := range []string{"b64", "noncanon", "order", "okfalse-vars", "missing-ok",
+		"extra-field", "x", "dupkey", "number", "extra-line", "exit"} {
+		c := setup(t)
+		f := fam("K=1\n", "K=2\n", "!bad="+kind+"\n")
+		err := drive(c, f, nil)
+		t.Logf("%s: %v", kind, err)
+		if err == nil || errors.Is(err, errQuarantine) {
+			t.Errorf("%s: err = %v, want a hard error", kind, err)
+		}
+		if _, statErr := os.Stat(filepath.Join(c.outDir, "T-0000000-0000003.jsonl.gz")); statErr == nil {
+			t.Errorf("%s: a record file was written after a failure", kind)
+		}
+	}
+}
+
+func TestArgs(t *testing.T) {
+	c := setup(t)
+	c.from = 1
+	if err := drive(c, fam("K=1\n", "K=1\n"), nil); err == nil {
+		t.Error("unaligned -from accepted")
+	}
+	c = setup(t)
+	c.readers = []string{"nope"}
+	if err := drive(c, fam("K=1\n"), nil); err == nil {
+		t.Error("unknown reader accepted")
+	}
+	c = setup(t)
+	c.harnessDir = t.TempDir()
+	if err := drive(c, fam("K=1\n"), nil); err == nil {
+		t.Error("missing harness accepted")
+	}
+}
+
+func TestMergeDigests(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "d.json")
+	old := []corpus.Digest{{Family: "T", Chunk: 0, Cases: 4000, SHA256: "a"}, {Family: "T", Chunk: 1, Cases: 4000, SHA256: "b"}}
+	if err := writeJSON(p, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := mergeDigests(p, []corpus.Digest{{Family: "T", Chunk: 1, Cases: 10, SHA256: "c"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got []corpus.Digest
+	readJSON(t, p, &got)
+	if len(got) != 2 || got[0].SHA256 != "a" || got[1].SHA256 != "c" {
+		t.Errorf("merged: %+v", got)
+	}
+}
+
+func TestFamilyF(t *testing.T) {
+	f, err := familyF("../../demo.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, _ := os.ReadFile("../../demo.env")
+	if f.Count != 6 || string(f.File(1)) != "PRIVATE_KEY=\"line1\\nline2\"\n" || !bytes.Equal(f.File(5), whole) {
+		t.Errorf("F: %d cases, case 1 %q", f.Count, f.File(1))
+	}
+	if _, err := familyF(filepath.Join(t.TempDir(), "x")); err == nil {
+		t.Error("missing demo.env accepted")
+	}
+}
+
+func TestFamilyD(t *testing.T) {
+	d := t.TempDir()
+	for _, p := range []string{"a/x.env", "a-b/x.env", "a/y.why", "b.env"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(d, p)), 0o755)
+		os.WriteFile(filepath.Join(d, p), []byte(p), 0o644)
+	}
+	f, paths, err := familyD(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Count != 3 || string(f.File(0)) != "a-b/x.env" || string(f.File(1)) != "a/x.env" || string(f.File(2)) != "b.env" || len(paths) != 3 {
+		t.Errorf("D order: %v", paths)
+	}
+	if f, _, err := familyD(t.TempDir()); err != nil || f.Count != 0 {
+		t.Errorf("empty D: %v %v", f.Count, err)
+	}
+	c := setup(t)
+	if err := drive(c, corpus.Family{Name: "T"}, nil); err != nil {
+		t.Errorf("empty family: %v", err)
+	}
+}
+
+func readJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		t.Fatal(err)
+	}
+}

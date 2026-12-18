@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Fake harness for the driver tests: speaks the harness wire format of
+# docs/PROTOCOL.md but reads a toy .env language, so every driver path can be
+# hit on purpose. The reader name is the basename it is called by (the tests
+# symlink it as all seven readers). It only ever reads the tests' own files.
+#
+# Per line of a case file:
+#   KEY=VALUE      literal value        KEY           key without value (null)
+#   KEY=$NAME      value of NAME in env ("" in env0)
+#   KEY=@NAME      KEY present only when NAME is set in env
+#   [reader]LINE   LINE applies only to that reader
+#   !refuse        ok:false             !refuse-env1  ok:false in env1 only
+#   !exec          x:true (bash only)
+#   !flaky         FLAKY=a, except that the first env1 call per reader in this
+#                  harness dir reads FLAKY=b: so of two runs, exactly one sees
+#                  FLAKY as Env (mkdir is the atomic first-call marker)
+#   !bad=<kind>    malformed output: b64 noncanon order okfalse-vars missing-ok
+#                  extra-field x dupkey number extra-line exit
+set -euo pipefail
+
+name=$(basename "$0")
+if [[ ${1:-} == --version ]]; then
+	printf 'fake-%s 1.0\n' "$name"
+	exit 0
+fi
+shard=$1
+envname=$2
+
+b64() { printf '%s' "$1" | base64 -w0; }
+
+while IFS=$'\t' read -r n id; do
+	declare -A env=()
+	if [[ $envname == env1 ]]; then
+		while IFS= read -r -d '' e || [[ -n $e ]]; do
+			env[${e%%=*}]=${e#*=}
+		done <"$shard/env1/$n.env1"
+	fi
+	ok=true x=false bad="" vars=()
+	while IFS= read -r line || [[ -n $line ]]; do
+		if [[ $line =~ ^\[([a-z-]+)\](.*)$ ]]; then
+			[[ ${BASH_REMATCH[1]} == "$name" ]] || continue
+			line=${BASH_REMATCH[2]}
+		fi
+		case $line in
+		'!refuse') ok=false ;;
+		'!refuse-env1') [[ $envname == env1 ]] && ok=false ;;
+		'!exec') [[ $name == bash ]] && x=true ;;
+		'!flaky')
+			v=a
+			[[ $envname == env1 ]] && mkdir "$(dirname "$0")/.flaky-$name" 2>/dev/null && v=b
+			vars+=("\"$(b64 FLAKY)\":\"$(b64 "$v")\"")
+			;;
+		'!bad='*) bad=${line#!bad=} ;;
+		*=\$*)
+			ref=${line#*=\$}
+			vars+=("\"$(b64 "${line%%=*}")\":\"$(b64 "${env[$ref]:-}")\"")
+			;;
+		*=@*)
+			ref=${line#*=@}
+			[[ -v env[$ref] ]] && vars+=("\"$(b64 "${line%%=*}")\":\"$(b64 x)\"")
+			;;
+		*=*) vars+=("\"$(b64 "${line%%=*}")\":\"$(b64 "${line#*=}")\"") ;;
+		'') ;;
+		*) vars+=("\"$(b64 "$line")\":null") ;;
+		esac
+	done <"$shard/cases/$n.env"
+	[[ $ok == true ]] && body=$(IFS=,; printf '%s' "${vars[*]}") || body=""
+	case $bad in
+	b64) body='"@@@":null' ;;
+	noncanon) body='"Sx==":null' ;;
+	order) n=$((n + 1)) ;;
+	okfalse-vars) ok=false body='"Sw==":null' ;;
+	dupkey) body='"Sw==":null,"Sw==":null' ;;
+	number) body='"Sw==":1' ;;
+	x) x=true ;;
+	exit) exit 3 ;;
+	esac
+	if [[ $bad == missing-ok ]]; then
+		printf '{"n":%s,"x":%s,"vars":{%s}}\n' "$n" "$x" "$body"
+	elif [[ $bad == extra-field ]]; then
+		printf '{"n":%s,"ok":%s,"x":%s,"vars":{%s},"extra":1}\n' "$n" "$ok" "$x" "$body"
+	else
+		printf '{"n":%s,"ok":%s,"x":%s,"vars":{%s},"err":"fake"}\n' "$n" "$ok" "$x" "$body"
+	fi
+	[[ $bad == extra-line ]] && printf '{}\n'
+	unset env
+done <"$shard/manifest.tsv"
+exit 0
