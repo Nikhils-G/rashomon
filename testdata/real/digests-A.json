@@ -14,7 +14,247 @@
   {
     "family": "A",
     "chunk": 2,
+    "cases": 4000,
+    "sha256": "673e622ae4dbd263ecd78477c8e7c2ecb37e0d26da399384e091b66d856574d9"
+  },
+  {
+    "family": "A",
+    "chunk": 3,
+    "cases": 4000,
+    "sha256": "a51ef9a36e887f7dc188c1cdd90e39d5f85aa19946c720b943ae12f16e24c49b"
+  },
+  {
+    "family": "A",
+    "chunk": 4,
+    "cases": 4000,
+    "sha256": "3ba2f3b152d1cb51cb0967f1833a41938b189ae4232d51f0ef548fb67f3925cd"
+  },
+  {
+    "family": "A",
+    "chunk": 5,
+    "cases": 4000,
+    "sha256": "1965190b0e32920435537004bb320bbfb0bc28e0c3a9a51da9a35e57acfca077"
+  },
+  {
+    "family": "A",
+    "chunk": 6,
+    "cases": 4000,
+    "sha256": "46a803f86925342cbd2aa58541f396f094336077e4200dd2138e33426613e45f"
+  },
+  {
+    "family": "A",
+    "chunk": 7,
+    "cases": 4000,
+    "sha256": "06caaeb10f829309b367261b39ed30b7cf6115a6cee972f5d74c09bd6a8620e6"
+  },
+  {
+    "family": "A",
+    "chunk": 8,
+    "cases": 4000,
+    "sha256": "9b08076ec29ca5bce470ce5e756d0cb3fbee98cac246dc79d69ae96ea9a76a73"
+  },
+  {
+    "family": "A",
+    "chunk": 9,
+    "cases": 4000,
+    "sha256": "467427f0d82b83cb1ee09dc0812cd639a4772086c8343e678ee0faaaa4c48e33"
+  },
+  {
+    "family": "A",
+    "chunk": 10,
+    "cases": 4000,
+    "sha256": "b903251b7c3ae98ab150c84f144015a0a3bc8dcde1e4ed0f4a0ce108c384cc84"
+  },
+  {
+    "family": "A",
+    "chunk": 11,
+    "cases": 4000,
+    "sha256": "a02d505fb0f86d51db7630dd4716afd7d2a950193856582bb4ee96d10ec02875"
+  },
+  {
+    "family": "A",
+    "chunk": 12,
+    "cases": 4000,
+    "sha256": "1774b0d5dc36767ef753621fe085b00841b5af3f869ee0814911056abc3c57f8"
+  },
+  {
+    "family": "A",
+    "chunk": 13,
+    "cases": 4000,
+    "sha256": "c931f4ad0649c4a799fa00bbad70efd6b01f3ede2ee5091f258ee9c8346510ba"
+  },
+  {
+    "family": "A",
+    "chunk": 14,
+    "cases": 4000,
+    "sha256": "2a9596f0cc114330fc34cb72f36c9ec60f57e501e063cc961348bc56d29d2de0"
+  },
+  {
+    "family": "A",
+    "chunk": 15,
+    "cases": 4000,
+    "sha256": "fa17545ddbc74e66fe2d51ee71637890c05173df1ce03129b402229b067c1d16"
+  },
+  {
+    "family": "A",
+    "chunk": 16,
+    "cases": 4000,
+    "sha256": "9cedc3c87728ad90497b073dd10e3d369b76c5a62913d7c351373e48e7b78271"
+  },
+  {
+    "family": "A",
+    "chunk": 17,
+    "cases": 4000,
+    "sha256": "7233acb4f9de922d13bb6bf868f9c074907740fc559644dca1dcbd2df69d3406"
+  },
+  {
+    "family": "A",
+    "chunk": 18,
+    "cases": 4000,
+    "sha256": "66d1382930bddc351e7badb32d19469c0be138a211f2886b0d50ba768f162336"
+  },
+  {
+    "family": "A",
+    "chunk": 19,
+    "cases": 4000,
+    "sha256": "36e6d9e613f3ce810dbc49904cafc92d9beeecb8dcb3ccebc9f0e8a8ca5bea38"
+  },
+  {
+    "family": "A",
+    "chunk": 20,
+    "cases": 4000,
+    "sha256": "582240c4717d26d6f7618efc7f93a16fc5943c3f1436590d80ea5a286acb94e8"
+  },
+  {
+    "family": "A",
+    "chunk": 21,
+    "cases": 4000,
+    "sha256": "7a6ab09536dd426e575db8c1345ced425b09e60c73bba9cda33a1be92e4c5b3d"
+  },
+  {
+    "family": "A",
+    "chunk": 22,
+    "cases": 4000,
+    "sha256": "055704f08df10d5f82330a34e9e53dfb7a97572dedcb1cc731450d1462fa6c55"
+  },
+  {
+    "family": "A",
+    "chunk": 23,
+    "cases": 4000,
+    "sha256": "e632ab7b41728ed14575fab8254cb64958f160aeececf007e13985adcf205d30"
+  },
+  {
+    "family": "A",
+    "chunk": 24,
+    "cases": 4000,
+    "sha256": "ed00ed060198ef020cb1d0b4c72d0c1558b5c914a40b534cb7e704236ca12ad9"
+  },
+  {
+    "family": "A",
+    "chunk": 25,
+    "cases": 4000,
+    "sha256": "49a1aa2081db544c075bb5a5bc4a0f4ec45bafad69f48fdc5ff416a1b871c3c7"
+  },
+  {
+    "family": "A",
+    "chunk": 26,
+    "cases": 4000,
+    "sha256": "dc84bb72acae63407558e75cf6f8b564dd55badd7f283c9466ee3972e7ba10fe"
+  },
+  {
+    "family": "A",
+    "chunk": 27,
+    "cases": 4000,
+    "sha256": "82900ebf5a52383c5c15ba4d73ab7111ef1fa75e0758741f5ecbe473a728c405"
+  },
+  {
+    "family": "A",
+    "chunk": 28,
+    "cases": 4000,
+    "sha256": "786b81ed88e06259c949d3afff5baabaa486d0a05714727065a429179c44004c"
+  },
+  {
+    "family": "A",
+    "chunk": 29,
+    "cases": 4000,
+    "sha256": "5a42c719e1b400ac5931fec60628409d63ee11a66cc06c3440bf3b6bc03b6257"
+  },
+  {
+    "family": "A",
+    "chunk": 30,
+    "cases": 4000,
+    "sha256": "2666dd3caef731625562ea62cce8855842aa788aaebe1cbbfa1412e9e5524b01"
+  },
+  {
+    "family": "A",
+    "chunk": 31,
+    "cases": 4000,
+    "sha256": "28928171b66c0450abeb05cc26584abc5804b4e2056fbd8ebec6cda65b472253"
+  },
+  {
+    "family": "A",
+    "chunk": 32,
+    "cases": 4000,
+    "sha256": "5708137bf9f99ab4a45df5c2704b6b0c40e9f5c76d9a7ea0d087ad2e35f8aa32"
+  },
+  {
+    "family": "A",
+    "chunk": 33,
+    "cases": 4000,
+    "sha256": "63fd29f1f7c5b34841da48173eeada93339a1d1ae31d2ce1ec82301f6c54a46a"
+  },
+  {
+    "family": "A",
+    "chunk": 34,
+    "cases": 4000,
+    "sha256": "315e4a11284f60ee4208f0480ca7dacf3c2446bc7fdeb1def707fa0e34914c37"
+  },
+  {
+    "family": "A",
+    "chunk": 35,
+    "cases": 4000,
+    "sha256": "0826f3ca3e433d47917fc891d3c8bcc6acf49fe67fb960d863e968f23f024c12"
+  },
+  {
+    "family": "A",
+    "chunk": 36,
+    "cases": 4000,
+    "sha256": "49926ec8069c5f6afee83c64a0f760bcd524642a948bd4183a790297f1fc27af"
+  },
+  {
+    "family": "A",
+    "chunk": 37,
+    "cases": 4000,
+    "sha256": "4bd35194f2f1380b2c6972fde7b183e05b20e4116b95d4462e0786047f4a3f16"
+  },
+  {
+    "family": "A",
+    "chunk": 38,
+    "cases": 4000,
+    "sha256": "4cf045914e10f6d0cd2c69fb5e0f4a36e2139a110eab11dfbcd67da99f184a7b"
+  },
+  {
+    "family": "A",
+    "chunk": 39,
+    "cases": 4000,
+    "sha256": "de1145b0bc0c18f7e8f2c16ee378a8a46ff1fb1f952e1cc76b9384e4f39fce37"
+  },
+  {
+    "family": "A",
+    "chunk": 40,
+    "cases": 4000,
+    "sha256": "bd9bf732abda27a1e5b73b7c4b9a157c70eb7d6b7c41d66ece22f8b5c0fec6b0"
+  },
+  {
+    "family": "A",
+    "chunk": 41,
+    "cases": 4000,
+    "sha256": "40bad2de5a558c511e16746bad8b80675a47c2c64f208e63c0a6da1d0f71afdc"
+  },
+  {
+    "family": "A",
+    "chunk": 42,
     "cases": 421,
-    "sha256": "53341dd5716a67c70899c2622672e19228b3becfdc08c426d501eef312c07cf3"
+    "sha256": "7c83435c5c91ff8137f44f889a4c5838eaf4a5190a38d6c190dc2aa9051efff7"
   }
 ]
