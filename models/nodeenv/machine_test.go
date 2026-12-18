@@ -68,8 +68,10 @@ func TestTable(t *testing.T) {
 		{"A", kv{}},
 		// spec 1.4 C: empty value is stored before export stripping and the empty-key check
 		{"export FOO=\n", kv{"export FOO": ""}},
-		{"=\n", kv{"": ""}},
-		{"=", kv{"": ""}},
+		// util.parseEnv returns the empty key, but node --env-file cannot set it
+		// (setenv refuses an empty name) and the harness drops it on both paths.
+		{"=\n", kv{}},
+		{"=", kv{}},
 		{"A=", kv{"A": ""}},
 		// spec 1.4 D/E: the value trim eats newlines; an empty key re-parses the value
 		{"A= \nB=2\n", kv{"A": "B=2"}},
@@ -304,7 +306,7 @@ func TestCanon(t *testing.T) {
 	if m.Canon(a, 4) != m.Canon(b, 4) {
 		t.Error("Canon(4) kept bytes beyond room+1 in a single-quote buffer")
 	}
-	if got := len(m.Canon(a, 2).(State).buf); got != 3 {
+	if got := len(m.Canon(a, 2).(State).buf.s); got != 3 {
 		t.Errorf("single-quote buffer after Canon(2) has %d bytes, want 3", got)
 	}
 	// A double-quote buffer keeps 2*(room+1) bytes: "\n" pairs emit one byte each.
@@ -312,7 +314,7 @@ func TestCanon(t *testing.T) {
 	for _, c := range []byte("K=\"\\n\\n\\n\\n") {
 		d, _ = m.Step(d, c, nil)
 	}
-	if got := len(m.Canon(d, 2).(State).buf); got != 6 {
+	if got := len(m.Canon(d, 2).(State).buf.s); got != 6 {
 		t.Errorf("double-quote buffer after Canon(2) has %d bytes, want 6", got)
 	}
 	// Short values read the same with Canon; a capped unclosed quote refuses.

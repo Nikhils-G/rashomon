@@ -7,7 +7,7 @@ package certcheck
 var digests = map[string]string{
 	"python-dotenv": "9dd4c66522f0bb089dfe9936b75089617c2e4aa6436a1db7f73a56de935ffa88",
 	"npm-dotenv":    "4f31978bb4098fe47cd474c5d69a2f435412354529b02cc11fbd1fb45f7f8d51",
-	"node-env-file": "dd1c1f92f32d2c4a54763a4367af3ea77a05505dd8bcf925c57a72e5c54bae1f",
+	"node-env-file": "fb85cd7ceed7c27965230abb92a4cac5fc12e6f64e5a219c489e013abd7fbe5c",
 	"compose":       "311dde2d579a0c74b5e41c85ea59923f6cbe7ed3ac1b53520d1aa70156c35149",
 	"docker-run":    "66c6957de702301985bd211e8b0444211764d1d2babdc65a880125a528eb86c3",
 	"bash":          "d55e99fd7cfe5e1974b62bb0a866d3d74fdfdd656660613eef8bfaf6e60bef2c",

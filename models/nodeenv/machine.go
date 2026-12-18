@@ -68,10 +68,10 @@ const (
 // State is the machine state between two bytes. It is comparable.
 type State struct {
 	mode   mode
-	key    string // mKey: raw key bytes; later the key of the open assignment
+	key    text   // mKey: raw key bytes; later the key of the open assignment
 	ws     string // mUnquoted: trailing spaces and tabs, emitted only if more value follows
 	quote  byte   // mQuote: the opening quote
-	buf    string // mQuote: bytes after the opening quote (CRs removed), all undecided
+	buf    text   // mQuote: bytes after the opening quote (CRs removed), all undecided
 	capped bool   // Canon cut buf: the lines after an unclosed quote are unknown
 
 	vpend seq    // incomplete UTF-8 sequence at the end of the value so far
@@ -86,7 +86,7 @@ type State struct {
 	// file turns out unclean, and a committed key cannot be taken back, so held keys
 	// are committed at End. Clean so far means no NUL, so NUL separates safely.
 	deferred string
-	names    string // every committed environment name, each as tag + name + NUL (see commit)
+	names    text // every committed environment name, each as tag + name + NUL (see commit)
 }
 
 func (Machine) Name() string        { return Name }
@@ -123,6 +123,10 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 	f := strings.Split(st.deferred, "\x00")
 	for i := 0; i+1 < len(f); i += 2 {
 		switch {
+		case f[i] == "":
+			// node --env-file sets variables with setenv(3), which refuses an empty
+			// name, and the harness drops "" on the util.parseEnv path to match.
+			continue
 		case !st.dirty:
 			out = append(out, reader.Event{Op: reader.OpBegin, Key: f[i], Rule: ruleDefer})
 			out = appendBytes(out, f[i+1], ruleDefer)
@@ -145,9 +149,10 @@ func (Machine) Canon(s reader.State, room int) reader.State {
 	if st.quote == '"' {
 		limit = 2 * (room + 1)
 	}
-	if st.mode == mQuote && len(st.buf) > limit {
-		st.buf, st.capped = st.buf[:limit], true
+	if st.mode == mQuote && len(st.buf.s) > limit {
+		st.buf, st.capped = text{s: st.buf.s[:limit]}, true
 	}
+	st.key, st.buf, st.names = st.key.plain(), st.buf.plain(), st.names.plain()
 	return st
 }
 
@@ -161,7 +166,7 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 		case b == '#':
 			st.mode = mSkipLine
 		default:
-			st.mode, st.key = mKey, ""
+			st.mode, st.key = mKey, text{}
 			return st.parse(b, out)
 		}
 	case mSkipLine:
@@ -175,17 +180,17 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 	case mKey:
 		switch b {
 		case '=':
-			st.mode, st.key = mAfterEq, trim(st.key)
+			st.mode, st.key = mAfterEq, text{s: trim(st.key.s)}
 		case '\n':
-			st.mode, st.key = mTrim, ""
+			st.mode, st.key = mTrim, text{}
 		default:
-			st.key += string([]byte{b})
+			st.key = st.key.add(string([]byte{b}))
 		}
 	case mAfterEq:
 		switch b {
 		case '\n':
 			// The '\n' stays in content and is then skipped as a blank line: no re-trim.
-			out = st.begin(out, st.key, ruleEmptyValue)
+			out = st.begin(out, st.key.s, ruleEmptyValue)
 			st, out = st.commit(out, ruleEmptyValue)
 			st.mode = mLine
 		case ' ', '\t':
@@ -216,41 +221,42 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 		}
 	case mQuote:
 		if b != st.quote {
-			st.buf += string([]byte{b})
+			st.buf = st.buf.add(string([]byte{b}))
 			break
 		}
 		rule := ruleQuote
 		if b == '"' {
 			rule = ruleDQuote
 		}
-		for i := 0; i < len(st.buf); i++ {
-			if b == '"' && st.buf[i] == '\\' && i+1 < len(st.buf) && st.buf[i+1] == 'n' {
+		buf := st.buf.s
+		for i := 0; i < len(buf); i++ {
+			if b == '"' && buf[i] == '\\' && i+1 < len(buf) && buf[i+1] == 'n' {
 				st, out = st.value('\n', ruleExpandNewline, out)
 				i++
 				continue
 			}
-			st, out = st.value(st.buf[i], rule, out)
+			st, out = st.value(buf[i], rule, out)
 		}
 		st, out = st.commit(out, rule)
-		st.mode, st.buf, st.quote = mSkipLine, "", 0
+		st.mode, st.buf, st.quote = mSkipLine, text{}, 0
 	}
 	return st, out
 }
 
 // startValue handles the first byte of the value after trim_spaces (L183-L198).
 func (st State) startValue(b byte, out []reader.Event) (State, []reader.Event) {
-	if st.key == "" {
+	if st.key.s == "" {
 		// The value text is not consumed: it is parsed again as a statement (L189).
 		st.mode = mTrim
 		return st.parse(b, out)
 	}
 	rule := ruleKey
-	if strings.HasPrefix(st.key, "export ") {
-		st.key, rule = trim(st.key[len("export "):]), ruleExport
+	if strings.HasPrefix(st.key.s, "export ") {
+		st.key, rule = text{s: trim(st.key.s[len("export "):])}, ruleExport
 	}
-	out = st.begin(out, st.key, rule)
+	out = st.begin(out, st.key.s, rule)
 	if b == '"' || b == '\'' || b == '`' {
-		st.mode, st.quote, st.buf, st.capped = mQuote, b, "", false
+		st.mode, st.quote, st.buf, st.capped = mQuote, b, text{}, false
 		return st, out
 	}
 	st.mode = mUnquoted
@@ -262,7 +268,7 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 	switch st.mode {
 	case mAfterEq, mValueWS:
 		// Nothing but whitespace after '=': the trimmed content is empty (L178).
-		out = st.begin(out, st.key, ruleEmptyValue)
+		out = st.begin(out, st.key.s, ruleEmptyValue)
 		st, out = st.commit(out, ruleEmptyValue)
 	case mUnquoted:
 		st, out = st.commit(out, ruleTrimValue)
@@ -274,13 +280,13 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 				reader.Event{Op: reader.OpReject, Rule: ruleCapped})
 			return st, out
 		}
-		line, rest, found := strings.Cut(strings.TrimRight(st.buf, " \t\n"), "\n")
+		line, rest, found := strings.Cut(strings.TrimRight(st.buf.s, " \t\n"), "\n")
 		st, out = st.value(st.quote, ruleUnclosed, out)
 		for i := 0; i < len(line); i++ {
 			st, out = st.value(line[i], ruleUnclosed, out)
 		}
 		st, out = st.commit(out, ruleUnclosed)
-		st.mode, st.buf, st.quote = mTrim, "", 0
+		st.mode, st.buf, st.quote = mTrim, text{}, 0
 		if found {
 			for i := 0; i < len(rest); i++ {
 				st, out = st.parse(rest[i], out)
@@ -294,7 +300,7 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 // begin opens an assignment. A key with a NUL or invalid UTF-8 is named as the
 // environment would name it, so its Unknown lands on the right record key.
 func (st *State) begin(out []reader.Event, key string, rule reader.RuleID) []reader.Event {
-	st.key, st.vpend, st.vnul, st.ws = key, seq{}, false, ""
+	st.key, st.vpend, st.vnul, st.ws = text{s: key}, seq{}, false, ""
 	name, _ := envName(key)
 	st.hold, st.held = isHeld(name), ""
 	return append(out, reader.Event{Op: reader.OpBegin, Key: name, Rule: rule})
@@ -305,7 +311,7 @@ func (st State) commit(out []reader.Event, rule reader.RuleID) (State, []reader.
 		out = appendBytes(out, fffd, ruleUTF8)
 	}
 	st.vpend, st.ws = seq{}, ""
-	name, exact := envName(st.key)
+	name, exact := envName(st.key.s)
 	// A plain key is its own environment name and no repaired key can name it by
 	// accident; two keys of which one is not plain may meet on one name.
 	plain := exact && !strings.Contains(name, fffd)
@@ -392,11 +398,26 @@ func (st State) collides(name string, plain bool) bool {
 	return hasName(st.names, "d"+name) || (!plain && hasName(st.names, "p"+name))
 }
 
-func hasName(names, entry string) bool {
-	return strings.HasPrefix(names, entry+"\x00") || strings.Contains(names, "\x00"+entry+"\x00")
+// hasName reports whether names holds entry: through the index on the newest
+// view of a spilled list (built on first use), else by a scan.
+func hasName(names text, entry string) bool {
+	if names.tip() {
+		g := names.g
+		if g.idx == nil {
+			g.idx = map[string]int{}
+			for off, rest := 0, names.s; rest != ""; {
+				e, r, _ := strings.Cut(rest, "\x00")
+				g.idx[e] = off
+				off, rest = off+len(e)+1, r
+			}
+		}
+		_, ok := g.idx[entry]
+		return ok
+	}
+	return strings.HasPrefix(names.s, entry+"\x00") || strings.Contains(names.s, "\x00"+entry+"\x00")
 }
 
-func addName(names, name string, plain bool) string {
+func addName(names text, name string, plain bool) text {
 	entry := "d" + name
 	if plain {
 		entry = "p" + name
@@ -404,7 +425,12 @@ func addName(names, name string, plain bool) string {
 	if hasName(names, entry) {
 		return names
 	}
-	return names + entry + "\x00"
+	off, g := len(names.s), names.g
+	names = names.add(entry + "\x00")
+	if names.g == g && g != nil && g.idx != nil { // appended in place: keep the index current
+		g.idx[entry] = off
+	}
+	return names
 }
 
 // isArrayIndex reports whether V8 treats name as an array index: a canonical

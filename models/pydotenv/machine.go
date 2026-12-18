@@ -72,7 +72,7 @@ const (
 // thread is one deterministic run of parse_binding over the input.
 type thread struct {
 	mode     mode
-	key      string
+	key      text
 	exported bool // the export prefix was consumed (it is read once)
 	sawWS    bool // blanks followed '=' (parser.py L164)
 	begun    bool // OpBegin was emitted for this binding
@@ -85,21 +85,41 @@ type thread struct {
 	idef     string
 	p0, p1   string // env0/env1 value bytes not yet matched against the other side
 	div      bool   // env0 and env1 values already differ
-	v0, v1   string // the whole value under env0 and env1, for later ${KEY}
+	v0, v1   text   // the whole value under env0 and env1, for later ${KEY}
 	lost     bool   // Canon dropped v0/v1
 	unk      bool   // the value used a ${KEY} whose value is unknown
-	vars     string // table of keys set so far (see tableSet)
+	vars     text   // table of keys set so far (see tableSet)
 }
 
 // State is the reader state between two bytes. It is comparable.
 type State struct {
-	utf     string // bytes of an incomplete UTF-8 character
-	cr      bool   // the last char was CR: a following LF is part of it
-	started bool   // past the first character (BOM check)
-	dead    bool   // the file was refused
-	n       uint8  // live threads; threads 0..n-2 are in open quotes
-	over    bool   // thread n-1 needed a fallback beyond depth
-	th      [depth]thread
+	utf     string    // bytes of an incomplete UTF-8 character
+	cr      bool      // the last char was CR: a following LF is part of it
+	started bool      // past the first character (BOM check)
+	dead    bool      // the file was refused
+	n       uint8     // live threads; threads 0..n-2 are in open quotes
+	over    bool      // thread n-1 needed a fallback beyond depth
+	th      [1]thread // the main thread
+	// fb holds the fallbacks as a [depth-1]thread while n > 1, else nil. Every
+	// byte boxes a new State, so keeping the rarely live fallbacks behind an
+	// interface makes State about three times smaller; interfaces compare by content.
+	fb any
+}
+
+// threads unpacks every thread; store packs them back.
+func (st *State) threads() (th [depth]thread) {
+	th[0] = st.th[0]
+	if f, ok := st.fb.([depth - 1]thread); ok {
+		copy(th[1:], f[:])
+	}
+	return th
+}
+
+func (st *State) store(th *[depth]thread) {
+	st.th[0], st.fb = th[0], nil
+	if st.n > 1 {
+		st.fb = [depth - 1]thread(th[1:])
+	}
 }
 
 func (Machine) Start() reader.State { return State{n: 1} }
@@ -141,9 +161,11 @@ func (Machine) Step(s reader.State, b byte, out []reader.Event) (reader.State, [
 // events; fallbacks keep their effect in their own table.
 func (st *State) dispatch(c string, out []reader.Event) []reader.Event {
 	var scratch [8]reader.Event
+	th := st.threads()
+	defer st.store(&th)
 	n := int(st.n)
 	for i := 0; i < n; i++ {
-		t := &st.th[i]
+		t := &th[i]
 		wasForked, wasQuote := t.forked, t.inQuote()
 		if i == 0 {
 			out = t.char(c, out)
@@ -153,13 +175,13 @@ func (st *State) dispatch(c string, out []reader.Event) []reader.Event {
 		if wasQuote && !t.inQuote() { // the quote closed: its fallbacks are void
 			st.n, st.over = uint8(i+1), false
 			for j := i + 1; j < depth; j++ {
-				st.th[j] = thread{} // stale threads would make equal states differ
+				th[j] = thread{} // stale threads would make equal states differ
 			}
 			return out
 		}
 		if !wasForked && t.forked { // only the last thread can fork
 			if n < depth {
-				st.th[n] = thread{vars: t.vars}
+				th[n] = thread{vars: t.vars.plain()} // plain: the main thread keeps appending in place
 				st.n++
 			} else {
 				st.over = true
@@ -177,16 +199,17 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 	if st.utf != "" {
 		return append(out, reader.Event{Op: reader.OpReject, Rule: rUTF8})
 	}
-	out = st.th[0].end(out)
+	th := st.threads()
+	out = th[0].end(out)
 	if st.n > 1 { // every open quote failed: the innermost fallback's reading stands
 		var scratch [8]reader.Event
-		last := st.th[st.n-1]
+		last := th[st.n-1]
 		last.end(scratch[:0])
-		out = replay(last.vars, out)
+		out = replay(last.vars.s, out)
 	}
 	if st.over {
 		out = append(out,
-			reader.Event{Op: reader.OpBegin, Key: st.th[st.n-1].key, Rule: rDepth},
+			reader.Event{Op: reader.OpBegin, Key: th[st.n-1].key.s, Rule: rDepth},
 			reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: rDepth})
 	}
 	return out
@@ -197,15 +220,18 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 // such a read then commits Unknown.
 func (Machine) Canon(s reader.State, room int) reader.State {
 	st := s.(State)
+	th := st.threads()
 	for i := 0; i < int(st.n); i++ {
-		t := &st.th[i]
+		t := &th[i]
 		if t.mode == mUnq && t.im == 0 && len(t.ws) > room+1 {
 			t.ws = t.ws[:room+1]
 		}
-		if t.v0 != "" || t.v1 != "" {
-			t.v0, t.v1, t.lost = "", "", true
+		if t.v0.s != "" || t.v1.s != "" {
+			t.v0, t.v1, t.lost = text{}, text{}, true
 		}
+		t.key, t.vars = t.key.plain(), t.vars.plain()
 	}
+	st.store(&th)
 	return st
 }
 
@@ -255,17 +281,17 @@ func (t *thread) char(c string, out []reader.Event) []reader.Event {
 			out = t.bare(out)
 			t.reset()
 			return out
-		case blank(c) && t.key == "export" && !t.exported:
-			t.key, t.exported, t.mode = "", true, mExport
+		case blank(c) && t.key.s == "export" && !t.exported:
+			t.key, t.exported, t.mode = text{}, true, mExport
 		case blank(c):
 			t.mode = mAfterKey
 		default:
-			t.key += c
+			t.key = t.key.add(c)
 		}
 		return out
 	case mSqKey:
 		if c == "'" {
-			if t.key == "" { // '([^']+)' needs one char
+			if t.key.s == "" { // '([^']+)' needs one char
 				return t.fail(c, out)
 			}
 			t.mode = mAfterKey
@@ -274,7 +300,7 @@ func (t *thread) char(c string, out []reader.Event) []reader.Event {
 		if c == "\n" {
 			t.forked = true
 		}
-		t.key += c
+		t.key = t.key.add(c)
 		return out
 	case mAfterKey:
 		switch {
@@ -381,7 +407,7 @@ func (t *thread) keyStart(c string, out []reader.Event) []reader.Event {
 	case "=", "\n":
 		return t.fail(c, out) // _unquoted_key needs one char
 	default:
-		t.mode, t.key = mKey, c
+		t.mode, t.key = mKey, text{s: c}
 	}
 	return out
 }
@@ -397,14 +423,14 @@ func (t *thread) reset() {
 
 func (t *thread) begin(out []reader.Event) []reader.Event {
 	t.mode, t.begun = mEqual, true
-	return append(out, reader.Event{Op: reader.OpBegin, Key: t.key, Rule: rKey})
+	return append(out, reader.Event{Op: reader.OpBegin, Key: t.key.s, Rule: rKey})
 }
 
 // bare commits a key without '=': value None.
 func (t *thread) bare(out []reader.Event) []reader.Event {
-	t.vars = tableSet(t.vars, t.key, 'n', "", "")
+	t.vars = tableSet(t.vars, t.key.s, 'n', "", "")
 	return append(out,
-		reader.Event{Op: reader.OpBegin, Key: t.key, Rule: rBare},
+		reader.Event{Op: reader.OpBegin, Key: t.key.s, Rule: rBare},
 		reader.Event{Op: reader.OpCommit, Kind: reader.NoValue, Rule: rBare})
 }
 
@@ -435,7 +461,7 @@ func (t *thread) commit(out []reader.Event) []reader.Event {
 	if t.lost || t.unk {
 		letter = 'u'
 	}
-	t.vars = tableSet(t.vars, t.key, letter, t.v0, t.v1)
+	t.vars = tableSet(t.vars, t.key.s, letter, t.v0.s, t.v1.s)
 	out = append(out, reader.Event{Op: reader.OpCommit, Kind: kind, Rule: rCommit})
 	if t.unk {
 		t.mode = mDead
@@ -594,8 +620,8 @@ func (t *thread) emit(s0, s1 string, rule reader.RuleID, out []reader.Event) []r
 		out = append(out, reader.Event{Op: reader.OpByte, B: s0[i], Rule: rule})
 	}
 	if !t.lost {
-		t.v0 += s0
-		t.v1 += s1
+		t.v0 = t.v0.add(s0)
+		t.v1 = t.v1.add(s1)
 	}
 	if t.div {
 		return out
@@ -613,10 +639,20 @@ func (t *thread) emit(s0, s1 string, rule reader.RuleID, out []reader.Event) []r
 }
 
 // The table maps key -> kind letter (v, n, e, u) and the env0/env1 values,
-// as length-prefixed fields in one string, so State stays comparable.
-func tableSet(tab, key string, letter byte, v0, v1 string) string {
+// as length-prefixed fields in one text, so State stays comparable. A key set
+// again is moved to the end, so equal histories give equal tables.
+func tableSet(tab text, key string, letter byte, v0, v1 string) text {
+	entry := string(appendEntry(nil, key, letter, v0, v1))
+	if _, _, _, ok := tableGet(tab, key); !ok { // a new key: append, keeping the index current
+		off, g := len(tab.s), tab.g
+		tab = tab.add(entry)
+		if tab.g == g && g != nil && g.idx != nil {
+			g.idx[key] = off
+		}
+		return tab
+	}
 	var b []byte
-	rest := tab
+	rest := tab.s
 	for rest != "" {
 		k, l, a, c, r := tableNext(rest)
 		if k != key {
@@ -624,16 +660,35 @@ func tableSet(tab, key string, letter byte, v0, v1 string) string {
 		}
 		rest = r
 	}
-	return string(appendEntry(b, key, letter, v0, v1))
+	return text{}.add(string(b) + entry)
 }
 
-func tableGet(tab, key string) (byte, string, string, bool) {
-	for tab != "" {
-		k, l, a, c, r := tableNext(tab)
+// tableGet looks key up: through the index on the newest view of a spilled
+// table (built on first use), else by a scan.
+func tableGet(tab text, key string) (byte, string, string, bool) {
+	if tab.tip() {
+		g := tab.g
+		if g.idx == nil {
+			g.idx = map[string]int{}
+			for rest := tab.s; rest != ""; {
+				k, _, _, _, r := tableNext(rest)
+				g.idx[k] = len(tab.s) - len(rest)
+				rest = r
+			}
+		}
+		off, ok := g.idx[key]
+		if !ok {
+			return 0, "", "", false
+		}
+		_, l, a, c, _ := tableNext(tab.s[off:])
+		return l, a, c, true
+	}
+	for rest := tab.s; rest != ""; {
+		k, l, a, c, r := tableNext(rest)
 		if k == key {
 			return l, a, c, true
 		}
-		tab = r
+		rest = r
 	}
 	return 0, "", "", false
 }
