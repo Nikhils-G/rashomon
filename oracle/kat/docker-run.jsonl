@@ -1,0 +1,31 @@
+{"name": "fact-password", "file": "UEFTU1dPUkQ9cEBzcyN3b3JkJDEK", "env": "env0", "want": {"ok": true, "x": false, "vars": {"UEFTU1dPUkQ=": "cEBzcyN3b3JkJDE="}}, "why": "verified fact; value is everything after the first '=' (kvfile.go parseKeyValueFile)"}
+{"name": "fact-private-key", "file": "UFJJVkFURV9LRVk9ImxpbmUxXG5saW5lMiIK", "env": "env0", "want": {"ok": true, "x": false, "vars": {"UFJJVkFURV9LRVk=": "ImxpbmUxXG5saW5lMiI="}}, "why": "verified fact; no quote removal, no escapes: 14 raw bytes"}
+{"name": "fact-quoted", "file": "UVVPVEVEPSJhYmMiCg==", "env": "env0", "want": {"ok": true, "x": false, "vars": {"UVVPVEVE": "ImFiYyI="}}, "why": "verified fact; quotes are part of the value (kvfile.go package doc)"}
+{"name": "fact-cmd", "file": "Q01EPSQoZWNobyByYW4tYS1jb21tYW5kKQo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"Q01E": "JChlY2hvIHJhbi1hLWNvbW1hbmQp"}}, "why": "verified fact; no interpolation (kvfile.go package doc)"}
+{"name": "fact-note", "file": "Tk9URT1oZWxsbyAjIGNvbW1lbnQK", "env": "env0", "want": {"ok": true, "x": false, "vars": {"Tk9URQ==": "aGVsbG8gIyBjb21tZW50"}}, "why": "verified fact; no inline comments, only lines starting with #"}
+{"name": "export", "file": "ZXhwb3J0IEE9MQo=", "env": "env0", "want": {"ok": false, "x": false, "vars": {}}, "why": "key 'export A' contains whitespace -> error, whole file rejected (kvfile.go#L103-L113)"}
+{"name": "space-before-eq", "file": "QSA9MQo=", "env": "env0", "want": {"ok": false, "x": false, "vars": {}}, "why": "key 'A ' contains whitespace -> error"}
+{"name": "tab-in-key", "file": "QQlCPTEK", "env": "env0", "want": {"ok": false, "x": false, "vars": {}}, "why": "tab is in whiteSpaces -> error"}
+{"name": "leading-space", "file": "ICAgQT0xCg==", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ=="}}, "why": "TrimLeftFunc(unicode.IsSpace) on each line"}
+{"name": "leading-vt", "file": "C0E9MQo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ=="}}, "why": "\\v is unicode.IsSpace, trimmed on the left"}
+{"name": "leading-nbsp", "file": "wqBBPTEK", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ=="}}, "why": "U+00A0 is unicode.IsSpace, trimmed on the left"}
+{"name": "trailing-space-kept", "file": "QT0xICAgCg==", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MSAgIA=="}}, "why": "trailing whitespace is part of the value (kvfile.go comment)"}
+{"name": "comment-line", "file": "IyBoaQogICMgaW5kZW50ZWQKQT0xCg==", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ=="}}, "why": "a line whose first char after the left trim is # is skipped"}
+{"name": "bare-key-env0", "file": "SwpaPWVuZAo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"Wg==": "ZW5k"}}, "why": "bare key with lookup not found is omitted (kvfile.go#L121-L127)"}
+{"name": "bare-key-env1", "file": "SwpaPWVuZAo=", "env": "env1", "env1": {"K": "v1_K", "A": "v1_A", "X": "v1_X"}, "want": {"ok": true, "x": false, "vars": {"Sw==": "djFfSw==", "Wg==": "ZW5k"}}, "why": "bare key takes lookupFn(K) (os.LookupEnv in docker run)"}
+{"name": "dollar-literal-env1", "file": "QT0kSwo=", "env": "env1", "env1": {"K": "v1_K", "A": "v1_A", "X": "v1_X"}, "want": {"ok": true, "x": false, "vars": {"QQ==": "JEs="}}, "why": "no interpolation even when K is set"}
+{"name": "crlf", "file": "QT0xDQpaPWVuZA0K", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ==", "Wg==": "ZW5k"}}, "why": "bufio.ScanLines drops one trailing CR"}
+{"name": "lone-cr", "file": "QT0xDUI9Mgo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ1CPTI="}}, "why": "a lone CR is not a line separator for ScanLines"}
+{"name": "bom-line1", "file": "77u/QT0xCg==", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ=="}}, "why": "BOM trimmed on line 1 only (kvfile.go#L91-L93)"}
+{"name": "bom-line2", "file": "QT0xCu+7v0I9Mgo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ==", "77u/Qg==": "Mg=="}}, "why": "BOM kept on later lines; U+FEFF is not unicode.IsSpace"}
+{"name": "invalid-utf8", "file": "QT3/Cg==", "env": "env0", "want": {"ok": false, "x": false, "vars": {}}, "why": "utf8.Valid fails -> 'invalid utf8 bytes', file rejected (kvfile.go#L87-L89)"}
+{"name": "empty-key", "file": "PTEK", "env": "env0", "want": {"ok": false, "x": false, "vars": {}}, "why": "'no variable name on line', file rejected"}
+{"name": "empty-value", "file": "QT0K", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": ""}}, "why": "hasValue with empty value is kept as-is"}
+{"name": "second-eq", "file": "QT1hPWIK", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "YT1i"}}, "why": "strings.Cut at the first '='"}
+{"name": "no-final-newline", "file": "QT0xClo9ZW5k", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ==", "Wg==": "ZW5k"}}, "why": "ScanLines returns a final line without newline"}
+{"name": "nul-in-value", "file": "QT1hAGIK", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "YQBi"}}, "why": "NUL is valid UTF-8 and not rejected by kvfile despite the doc comment (spec 3.2)"}
+{"name": "quote-key", "file": "J0EnPTEK", "env": "env0", "want": {"ok": true, "x": false, "vars": {"J0En": "MQ=="}}, "why": "any non-whitespace character is allowed in a key"}
+{"name": "dollar-key", "file": "JEE9MQo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"JEE=": "MQ=="}}, "why": "any non-whitespace character is allowed in a key"}
+{"name": "braces-literal", "file": "QT0ke0s6LWR9Cg==", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "JHtLOi1kfQ=="}}, "why": "no interpolation"}
+{"name": "duplicate", "file": "QT0xCkE9Mgo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "Mg=="}}, "why": "kvfile returns both lines in order; the daemon keeps the last (real docker 29.1.3, 19 Dec: env holds only FOO=2)"}
+{"name": "blank-lines", "file": "CiAgIAoJCkE9MQo=", "env": "env0", "want": {"ok": true, "x": false, "vars": {"QQ==": "MQ=="}}, "why": "empty lines after the left trim are skipped"}

@@ -1,0 +1,36 @@
+{"name":"fact-password","file":"UEFTU1dPUkQ9cEBzcyN3b3JkJDEK","env":"env0","want":{"ok":true,"x":false,"vars":{"UEFTU1dPUkQ=":"cEBzcw=="}},"why":"verified fact 17 Dec (real program); unquoted alt [^#\\r\\n]+ stops at the first # (B.3 value alt 4)"}
+{"name":"fact-private-key","file":"UFJJVkFURV9LRVk9ImxpbmUxXG5saW5lMiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"UFJJVkFURV9LRVk=":"bGluZTEKbGluZTI="}},"why":"verified fact 17 Dec (real program); q is '\"' so literal \\n becomes LF (B.3 post-processing step 4)"}
+{"name":"fact-quoted","file":"UVVPVEVEPSJhYmMiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"UVVPVEVE":"YWJj"}},"why":"verified fact 17 Dec (real program); one outer quote pair stripped (B.3 step 3)"}
+{"name":"fact-cmd","file":"Q01EPSQoZWNobyByYW4tYS1jb21tYW5kKQo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Q01E":"JChlY2hvIHJhbi1hLWNvbW1hbmQp"}},"why":"verified fact 17 Dec (real program); dotenv does not expand or execute anything (B.1)"}
+{"name":"fact-note","file":"Tk9URT1oZWxsbyAjIGNvbW1lbnQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Tk9URQ==":"aGVsbG8="}},"why":"verified fact 17 Dec (real program); # ends the unquoted value, then value.trim() (B.3)"}
+{"name":"hash-no-space","file":"QT1mb28jYmFyCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"Zm9v"}},"why":"B.3 alt 4: # always ends an unquoted value, even without whitespace"}
+{"name":"cr-normalised","file":"QT0NCkI9MQ1DPTI=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"","Qg==":"MQ==","Qw==":"Mg=="}},"why":"B.2: src.replace(/\\r\\n?/mg,'\\n') turns CRLF and lone CR into LF"}
+{"name":"no-expansion","file":"QT0ke0J9Cg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"JHtCfQ=="}},"why":"B.1: dotenv does not expand variables"}
+{"name":"export-prefix","file":"ZXhwb3J0IEE9MQo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"MQ=="}},"why":"B.3: (?:export\\s+)? prefix is dropped"}
+{"name":"export-newline","file":"ZXhwb3J0CkE9MQo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"MQ=="}},"why":"B.3 keys: export\\s+ can cross newlines"}
+{"name":"export-as-key","file":"ZXhwb3J0PTEK","env":"env0","want":{"ok":true,"x":false,"vars":{"ZXhwb3J0":"MQ=="}},"why":"B.3 keys: export=1 gives key export"}
+{"name":"key-charset","file":"QS5iLWM9MQoxQT0yCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QS5iLWM=":"MQ==","MUE=":"Mg=="}},"why":"B.3 keys: [\\w.-]+, leading digit OK"}
+{"name":"key-newline-eq","file":"QQo9Ygo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"Yg=="}},"why":"B.3 separator: \\s* before = crosses newlines"}
+{"name":"colon-space","file":"QTogYgpDOmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"Yg=="}},"why":"B.3 separator: :\\s+? needs whitespace after the colon"}
+{"name":"colon-newline","file":"QToKQj1jCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"Qj1j"}},"why":"B.3: the colon's whitespace may be a newline, B is lost"}
+{"name":"bad-keys-skipped","file":"QSBCPTEKQQlCPTEKPXgKWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"B.3: lines whose key is not [\\w.-]+ are skipped silently"}
+{"name":"proto-key","file":"X19wcm90b19fPXgKWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"B.3: obj['__proto__']=x hits the prototype setter and vanishes"}
+{"name":"quote-next-line","file":"QT0KIngiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"eA=="}},"why":"B.3: \\s* before the quote crosses newlines"}
+{"name":"junk-after-quote","file":"QT0iZm9vIiBiYXIK","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"ImZvbyIgYmFy"}},"why":"B.3: junk after the closing quote backtracks to the unquoted alt, quotes kept"}
+{"name":"inner-single-quote","file":"QT0nYSdiJwo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"YSdi"}},"why":"B.3: backtracks to the last quote, step 3 strips the outer pair"}
+{"name":"unterminated-dq","file":"QT0ieApCPTIK","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"Ing=","Qg==":"Mg=="}},"why":"B.3: unterminated quote falls back to the unquoted alt for that line"}
+{"name":"escaped-dq-literal","file":"QT0iYVwiYiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"YVwiYg=="}},"why":"B.3 step 4: only \\n and \\r are processed, \\\" stays"}
+{"name":"single-no-escape","file":"QT0nXG4nCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"XG4="}},"why":"B.3 step 4 is only for double quotes"}
+{"name":"backslash-backslash-n","file":"QT0ieFxcbnkiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"eFwKeQ=="}},"why":"B.3 step 4: no backslash escape processing, \\\\n gives \\ + LF"}
+{"name":"non-ascii-key","file":"w4k9MQpaPWVuZAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"B.3 keys: a non-ASCII key line is skipped"}
+{"name":"bom","file":"77u/QT0xCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"MQ=="}},"why":"B.2: leading \\s* matches U+FEFF, so the BOM is ignored"}
+{"name":"duplicate-last-wins","file":"QT0xCkE9Mgo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"Mg=="}},"why":"B.3: within one parse, last wins (L52)"}
+{"name":"trim-value","file":"QT0gIHNwYWNlZCAgCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"c3BhY2Vk"}},"why":"B.3 step 1: value.trim()"}
+{"name":"multiline-single","file":"QT0nbDEKbDInCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"bDEKbDI="}},"why":"B.3: [^'] includes newlines, quoted values can be multi-line"}
+{"name":"invalid-utf8","file":"QT3/Clo9ZW5kCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"77+9","Wg==":"ZW5k"}},"why":"B.2: Buffer.toString() decodes invalid bytes as U+FFFD"}
+{"name":"nul-in-value","file":"QT1hAGIK","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"YQBi"}},"why":"B.2: NUL is kept in values ([^#\\r\\n] includes it)"}
+{"name":"empty-value","file":"QT0KWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"","Wg==":"ZW5k"}},"why":"B.3 alt 4: the value group is optional, A= gives empty"}
+{"name":"comment-line","file":"IyBBPTEKWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"B.3 comments: LINE cannot match at a # line"}
+{"name":"backtick","file":"QT1geGAK","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"eA=="}},"why":"B.3 alt 3 and step 3: backtick quotes are stripped"}
+{"name":"env1-no-expansion","file":"QT0kSwpCPSR7QX0K","env":"env1","env1":{"K":"v1_K","B":"v1_B","A":"v1_A"},"want":{"ok":true,"x":false,"vars":{"QQ==":"JEs=","Qg==":"JHtBfQ=="}},"why":"B.1: no expansion, env1 cannot change the result"}
+{"name":"env1-fact-password","file":"UEFTU1dPUkQ9cEBzcyN3b3JkJDEK","env":"env1","env1":{"K":"v1_K","B":"v1_B","A":"v1_A"},"want":{"ok":true,"x":false,"vars":{"UEFTU1dPUkQ=":"cEBzcw=="}},"why":"verified fact 17 Dec (real program); env1 must not matter"}

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# systemd harness entry point (docs/PROTOCOL.md "Harness wire format").
+# Usage: systemd <shard-dir> env0|env1
+# Runs oracle/systemd/harness.py on the host: it only parses, through the host's
+# real libsystemd-shared-255.so, and never executes anything from the input.
+set -euo pipefail
+
+# --version: the host package that ships the library harness.py loads.
+if [ "${1-}" = --version ]; then
+	echo "libsystemd-shared $(dpkg-query -W -f='${Version}' systemd)"
+	exit 0
+fi
+if [ "$#" -ne 2 ] || { [ "$2" != env0 ] && [ "$2" != env1 ]; }; then
+	echo "usage: $0 <shard-dir> env0|env1" >&2
+	exit 2
+fi
+[ -f "$1/manifest.tsv" ] || { echo "$0: no manifest.tsv in $1" >&2; exit 2; }
+shard="$(realpath -- "$1")"
+here="$(realpath -- "$(dirname -- "$0")/../systemd")"
+
+exec env -i LC_ALL=C /usr/bin/python3 -I "$here/harness.py" "$shard" "$2"

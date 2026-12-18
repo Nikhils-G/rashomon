@@ -1,0 +1,8 @@
+{
+  "name": "rashomon-js-oracle",
+  "private": true,
+  "description": "Pins npm dotenv for the npm-dotenv harness (docs/PROTOCOL.md).",
+  "dependencies": {
+    "dotenv": "18.0.10"
+  }
+}

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# python-dotenv harness entry point (docs/PROTOCOL.md "Harness wire format").
+# Usage: python-dotenv <shard-dir> env0|env1
+# Builds rashomon/py:1 from oracle/py if missing (network only then), then runs
+# oracle/py/harness.py once over the whole shard in a container with no network,
+# as the calling user (no capabilities, so the shard must be readable by its owner).
+set -euo pipefail
+
+# --version: one line for the ledger, read from the image itself.
+if [ "${1-}" = --version ]; then
+	id="$(docker image inspect -f '{{.Id}}' rashomon/py:1)"
+	v="$(docker run --rm --network none rashomon/py:1 python -I -c 'import importlib.metadata as m, sys; print("python-dotenv", m.version("python-dotenv"), "python", sys.version.split()[0])')"
+	echo "$v image $id"
+	exit 0
+fi
+if [ "$#" -ne 2 ] || { [ "$2" != env0 ] && [ "$2" != env1 ]; }; then
+	echo "usage: $0 <shard-dir> env0|env1" >&2
+	exit 2
+fi
+[ -f "$1/manifest.tsv" ] || { echo "$0: no manifest.tsv in $1" >&2; exit 2; }
+shard="$(realpath -- "$1")"
+py="$(realpath -- "$(dirname -- "$0")/../py")"
+image=rashomon/py:1
+
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+	docker build -q -t "$image" "$py" >&2
+fi
+
+exec docker run --rm --network none --read-only --tmpfs /tmp \
+	--cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+	-v "$shard":/shard:ro -v "$py":/h:ro \
+	"$image" python -I /h/harness.py /shard "$2"

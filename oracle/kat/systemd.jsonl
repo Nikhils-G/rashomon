@@ -1,0 +1,43 @@
+{"name":"fact-password","file":"UEFTU1dPUkQ9cEBzcyN3b3JkJDEK","env":"env0","want":{"ok":true,"x":false,"vars":{"UEFTU1dPUkQ=":"cEBzcyN3b3JkJDE="}},"why":"verified 17 Dec; VALUE state appends # and $ literally, no expansion (merge_env_file is not used)"}
+{"name":"fact-private-key","file":"UFJJVkFURV9LRVk9ImxpbmUxXG5saW5lMiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"UFJJVkFURV9LRVk=":"bGluZTFcbmxpbmUy"}},"why":"verified 17 Dec; DOUBLE_QUOTE_VALUE_ESCAPE keeps both bytes for \\ + n (only \"\\`$ and LF are special)"}
+{"name":"fact-quoted","file":"UVVPVEVEPSJhYmMiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"UVVPVEVE":"YWJj"}},"why":"verified 17 Dec; a quote at value start opens DOUBLE_QUOTE_VALUE, the closing quote is dropped"}
+{"name":"fact-cmd","file":"Q01EPSQoZWNobyByYW4tYS1jb21tYW5kKQo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Q01E":"JChlY2hvIHJhbi1hLWNvbW1hbmQp"}},"why":"verified 17 Dec; EnvironmentFile= never expands or executes ($ is an ordinary VALUE byte)"}
+{"name":"fact-note","file":"Tk9URT1oZWxsbyAjIGNvbW1lbnQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Tk9URQ==":"aGVsbG8gIyBjb21tZW50"}},"why":"verified 17 Dec; # starts a comment only in PRE_KEY, so it is part of an unquoted value"}
+{"name":"single-quote-verbatim","file":"Sz0nYVxuYiAkeCcK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YVxuYiAkeA=="}},"why":"SINGLE_QUOTE_VALUE appends everything verbatim until the next '"}
+{"name":"dq-escape-quote","file":"Sz0iYVwiYiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YSJi"}},"why":"DOUBLE_QUOTE_VALUE_ESCAPE: \\\" appends only the quote (SHELL_NEED_ESCAPE)"}
+{"name":"dq-escape-backslash","file":"Sz0iYVxcYiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YVxi"}},"why":"DOUBLE_QUOTE_VALUE_ESCAPE: \\\\ appends one backslash"}
+{"name":"dq-escape-dollar-backtick","file":"Sz0iYVwkYlxgYyIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YSRiYGM="}},"why":"DOUBLE_QUOTE_VALUE_ESCAPE: \\$ and \\` append only the escaped byte"}
+{"name":"dq-escape-other","file":"Sz0iYVx4YiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YVx4Yg=="}},"why":"DOUBLE_QUOTE_VALUE_ESCAPE: any other byte keeps both bytes"}
+{"name":"dq-line-continuation","file":"Sz0iYVwKYiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YWI="}},"why":"DOUBLE_QUOTE_VALUE_ESCAPE: backslash + LF drops both"}
+{"name":"dq-multiline","file":"Sz0iYQpiIgpaPWVuZAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YQpi","Wg==":"ZW5k"}},"why":"DOUBLE_QUOTE_VALUE appends LF literally; quotes may span lines"}
+{"name":"unquoted-escape-letter","file":"Sz1hXG5iCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YW5i"}},"why":"VALUE_ESCAPE appends the escaped byte itself, so \\n becomes n"}
+{"name":"unquoted-escape-backslash","file":"Sz1hXFxiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YVxi"}},"why":"VALUE_ESCAPE: \\\\ becomes one backslash"}
+{"name":"unquoted-continuation","file":"Sz1hXAogIGIKWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YSAgYg==","Wg==":"ZW5k"}},"why":"VALUE_ESCAPE drops the LF; leading blanks of the next line stay in the value"}
+{"name":"comment-hash","file":"IyBjCks9dgo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg=="}},"why":"PRE_KEY: # starts COMMENT until newline"}
+{"name":"comment-semicolon","file":"OyBjCks9dgo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg=="}},"why":"COMMENTS = #; (string-util.h), ; also starts a comment"}
+{"name":"comment-no-continuation","file":"IyBjIFwKSz12Cg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg=="}},"why":"COMMENT: backslash + newline goes back to PRE_KEY, a comment never continues since v254"}
+{"name":"indented-comment","file":"ICAgIyBjCks9dgo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg=="}},"why":"PRE_KEY skips whitespace before deciding on a comment"}
+{"name":"export-dropped","file":"ZXhwb3J0IEs9dgpaPWVuZAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"no export support in env-file.c: key 'export K' fails env_name_is_valid and strv_env_clean drops it"}
+{"name":"invalid-utf8","file":"Sz3/Clo9ZW5kCg==","env":"env0","want":{"ok":false,"x":false,"vars":{}},"why":"check_utf8ness_and_warn returns -EINVAL from the push callback: whole file rejected, unit does not start"}
+{"name":"nul-byte","file":"Sz1hAGIKWj1lbmQK","env":"env0","want":{"ok":false,"x":false,"vars":{}},"why":"read_full_file with ret_size=NULL rejects any NUL with -EBADMSG"}
+{"name":"crlf","file":"Sz12DQpaPWVuZA0K","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg==","Wg==":"ZW5k"}},"why":"NEWLINE = \\n\\r: CR ends the value, the LF is skipped as whitespace in PRE_KEY"}
+{"name":"cr-in-double-quotes","file":"Sz0iYQ0KYiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YQ0KYg=="}},"why":"DOUBLE_QUOTE_VALUE appends CR and LF verbatim"}
+{"name":"adjacent-quotes","file":"Sz0iYSIgImIiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YWI="}},"why":"after a closing quote the state is PRE_VALUE: whitespace skipped, a new quote opens"}
+{"name":"quote-after-text","file":"Sz14InkiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"eCJ5Ig=="}},"why":"VALUE appends quotes literally once a value started"}
+{"name":"space-before-quote","file":"Sz0gJ3gnCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"eA=="}},"why":"PRE_VALUE skips whitespace before the quote"}
+{"name":"trailing-blanks","file":"Sz12ICAJClo9ZW5kCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg==","Wg==":"ZW5k"}},"why":"VALUE trims trailing whitespace at newline"}
+{"name":"key-trailing-space","file":"QSA9MQo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"MQ=="}},"why":"trailing whitespace of the key is stripped (last_key_whitespace)"}
+{"name":"key-inner-space","file":"QSBCPTEKWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"key 'A B' fails env_name_is_valid ([A-Za-z0-9_], no leading digit); dropped by strv_env_clean"}
+{"name":"key-leading-digit","file":"MUs9dgpaPWVuZAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"env_name_is_valid_n: first byte may not be a digit"}
+{"name":"key-dot","file":"YS5iPTEKWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"VALID_BASH_ENV_NAME_CHARS has no dot"}
+{"name":"unterminated-quote","file":"Sz0iYWJjClo9ZW5kCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YWJjClo9ZW5kCg=="}},"why":"EOF in DOUBLE_QUOTE_VALUE pushes everything up to EOF"}
+{"name":"bom","file":"77u/Sz12Clo9ZW5kCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"U+FEFF passes the UTF-8 check, becomes part of the first key, which env_name_is_valid then drops"}
+{"name":"duplicate-last-wins","file":"Sz1hCks9Ygo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"Yg=="}},"why":"strv_env_replace_consume replaces the earlier entry"}
+{"name":"empty-value","file":"Sz0KTD0iIgo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"","TA==":""}},"why":"PRE_VALUE at newline pushes NULL value, strjoin gives K="}
+{"name":"bare-key","file":"SwpaPWVuZAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"KEY state at newline drops the line silently"}
+{"name":"empty-file","file":"","env":"env0","want":{"ok":true,"x":false,"vars":{}},"why":"nothing to push; load_env_file returns 0 with an empty list"}
+{"name":"trailing-backslash-eof","file":"Sz1hXA==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YQ=="}},"why":"EOF in VALUE_ESCAPE pushes the value without the backslash"}
+{"name":"eof-no-newline-trim","file":"Sz12ICA=","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg=="}},"why":"EOF in VALUE strips trailing whitespace like a newline"}
+{"name":"leading-blank-lines","file":"CgogIAlLPXYK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"dg=="}},"why":"PRE_KEY skips whitespace and blank lines"}
+{"name":"value-equals","file":"Sz1hPWIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"YT1i"}},"why":"only the first = ends the key; later ones are value bytes"}
+{"name":"env1-no-expansion","file":"Sz0kSE9NRSAke0sxfQo=","env":"env1","env1":{"HOME":"v1_HOME","K1":"v1_K1"},"want":{"ok":true,"x":false,"vars":{"Sw==":"JEhPTUUgJHtLMX0="}},"why":"EnvironmentFile= does no expansion; PID 1 parses before the unit environment exists"}

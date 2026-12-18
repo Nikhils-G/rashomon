@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Harness for the reader "bash" (bash 5.2.21, `set -a; . ./case.env`).
+#   oracle/harness/bash <shard-dir> env0|env1   -> one JSON line per case on stdout
+# Case bytes are only ever sourced inside ONE sandbox container per call, with the
+# flags of docs/PROTOCOL.md "Sandbox (bash only)". oracle/sh/worker loops over the
+# cases in there (a fresh bash per case); oracle/sh/effect, on the host, only parses
+# the worker's frames into JSON. Exit status non-zero = infrastructure failure.
+set -euo pipefail
+
+# bash:5.2.21, pinned (docs/PROTOCOL.md; the task's pinned image list).
+image='bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e'
+
+# --version: BASH_VERSION of the pinned image (runs no case content).
+if [[ ${1-} == --version ]]; then
+	echo "bash $(docker run --rm --network none "$image" bash -c 'echo "$BASH_VERSION"') image $image"
+	exit 0
+fi
+if [[ $# -ne 2 || ! -f "$1/manifest.tsv" || ($2 != env0 && $2 != env1) ]]; then
+	echo "usage: $0 <shard-dir> env0|env1" >&2
+	exit 2
+fi
+shard=$(cd "$1" && pwd)
+mode=$2
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/d"
+(
+	cd "$root"
+	# Static, so they run in the musl image.
+	CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$tmp/d/" ./oracle/sh/dumpenv ./oracle/sh/worker
+	go build -o "$tmp/effect" ./oracle/sh/effect
+)
+chmod -R a+rX "$tmp/d" # the sandbox user is 65534
+
+docker run --rm --network none --read-only --tmpfs /w:rw,size=16m --cap-drop ALL \
+	--security-opt no-new-privileges --user 65534:65534 --pids-limit 256 --memory 1g \
+	-v "$shard":/shard:ro -v "$tmp/d":/d:ro "$image" \
+	/d/worker "$mode" |
+	"$tmp/effect" json "$shard" "$mode"

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Harness for the compose reader: compose-go v2.9.1 env_file path, in-process.
+# Usage: compose <shard-dir> env0|env1. Wire format: docs/PROTOCOL.md.
+# It only parses (oracle/goreal/main.go); nothing from the shard is executed.
+set -euo pipefail
+mod="$(cd "$(dirname "${BASH_SOURCE[0]}")/../goreal" && pwd)"
+bin="$mod/bin/goreal"
+# Rebuild when missing or older than a source file; build to a temp name and
+# rename, so parallel workers never run a half-written binary.
+if [ ! -x "$bin" ] || [ -n "$(find "$mod" -maxdepth 1 \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -newer "$bin")" ]; then
+  mkdir -p "$mod/bin"
+  tmp="$(mktemp "$mod/bin/.goreal.XXXXXX")"
+  (cd "$mod" && CGO_ENABLED=0 go build -trimpath -o "$tmp" .) >&2
+  mv -f "$tmp" "$bin"
+fi
+# --version: the module versions linked into the binary, as go.sum pinned them.
+if [ "${1-}" = --version ]; then
+  echo "$(go version -m "$bin" | awk '$2 ~ /compose-go/ {printf "%s %s ", $2, $3}')$(go version "$bin" | awk '{print $NF}')"
+  exit 0
+fi
+exec "$bin" -reader compose "$@"
