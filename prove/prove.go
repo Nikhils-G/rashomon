@@ -1,0 +1,427 @@
+// Package prove is the prover (design F5): it searches for the shortest spelling
+// s such that every given reader reads the file "KEY=" + s + "\n" + corpus.Sentinel
+// as exactly KEY=value and Z=end, or shows that no spelling exists.
+//
+// The search is breadth-first over tuples of reader situations ("slots"): one
+// machine state per reader plus what that reader has done with the key so far.
+// From every tuple all 256 next bytes are tried. It mirrors no upstream code; the
+// upstream behaviour lives in the models (reader.Machine) it drives.
+//
+// Fragment. A tuple dies as soon as any reader leaves the clean path: it emits a
+// value byte that is not the next byte of the value, commits the key with another
+// value or kind, commits any other key, or emits Exec, Stop or Reject. So
+// IMPOSSIBLE means: no spelling exists in which every reader reads cleanly, with
+// one line ending at most as the last thing the spelling does for each reader.
+// A spelling where a reader sets the key wrongly and then sets it again on a
+// later line is outside the fragment and never found. An Unknown from a model
+// also kills the tuple, but is recorded: the answer can then be SAT or
+// UNDECIDED, never IMPOSSIBLE.
+package prove
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/reader"
+)
+
+// Status is the answer of a search.
+type Status uint8
+
+const (
+	Undecided  Status = iota // a limit was hit, or a model answered Unknown
+	SAT                      // Result.Spelling works for every reader
+	Impossible               // the reachable set was exhausted: no spelling in the fragment
+)
+
+func (s Status) String() string { return [...]string{"undecided", "sat", "impossible"}[s] }
+
+// Limits bound a search. Zero fields take the defaults.
+type Limits struct {
+	MaxStates int // tuples kept, root included; default 2,000,000
+	MaxValue  int // value bytes; default 64 KiB
+}
+
+const (
+	DefaultMaxStates = 2_000_000
+	DefaultMaxValue  = 64 << 10
+	// MaxReaders is the size of a tuple; the seven readers fit.
+	MaxReaders = 8
+)
+
+// Result is the answer of Search.
+type Result struct {
+	Status   Status
+	Spelling []byte   // SAT: shortest spelling, ties by byte order; the line is key + "=" + Spelling
+	Reason   string   // Undecided: why
+	Unknown  []string // names of the readers that answered Unknown on a tuple that might have lived, in input order
+	Tree     Tree     // the explored tuples, for certificates
+}
+
+// Tree is the explored part of the product automaton, kept so that a later
+// certificate can be emitted and checked without trusting the search.
+//
+// Node 0 is the tuple after the prefix key + "="; node i > 0 was first reached
+// from node Parent[i] by the byte Byte[i] (Parent[0] = -1). Nodes are numbered
+// in breadth-first order with children in byte order, so Spelling(i) is the
+// shortest, then smallest, spelling that reaches node i, and node indexes are
+// non-decreasing in spelling length. No two nodes hold equal tuples. The tree is
+// empty when the prefix itself kills a reader.
+//
+// When the Status is Impossible: every node was expanded on all 256 bytes, every
+// successor is either dead (in the sense of the package comment) or equal to a
+// node of the tree, no node accepts, and no reader answered Unknown. A checker
+// rebuilds each node's tuple by replaying Spelling(i) through the models and
+// checks exactly these facts.
+type Tree struct {
+	Parent []int32
+	Byte   []byte
+}
+
+// Spelling returns the bytes that lead from node 0 to node i.
+func (t Tree) Spelling(i int) []byte {
+	n := 0
+	for j := i; j > 0; j = int(t.Parent[j]) {
+		n++
+	}
+	out := make([]byte, n)
+	for j := i; j > 0; j = int(t.Parent[j]) {
+		n--
+		out[n] = t.Byte[j]
+	}
+	return out
+}
+
+// The sentinel line every case file ends with; the tail of an accepting tuple
+// must commit exactly this assignment.
+var sentKey, sentVal, _ = strings.Cut(strings.TrimSuffix(corpus.Sentinel, "\n"), "=")
+
+// pos says which assignment a reader is inside.
+type pos uint8
+
+const (
+	outside pos = iota // no assignment open: the driver ignores bytes and commits
+	inKey              // an assignment of the key: bytes must spell the value
+	inOther            // an assignment of another key: a commit kills, a drop is harmless
+	inSent             // tail only: the sentinel assignment, bytes must spell sentVal
+)
+
+// slot is one reader's situation. It is comparable because reader states are.
+type slot struct {
+	st       reader.State
+	at       pos
+	n        int  // bytes of the current target matched so far
+	done     bool // the key was committed as exactly the value (later commits may replace it)
+	sentDone bool // tail only: the sentinel was committed as exactly sentVal
+}
+
+type verdict uint8
+
+const (
+	live verdict = iota
+	dead
+	unknown
+)
+
+// lane is one reader of the search: its machine and its interned slots.
+type lane struct {
+	m       reader.Machine
+	bounded reader.Bounded // nil when the machine has no buffers to cap
+	key     string
+	val     string
+	ids     map[slot]int32
+	slots   []slot
+	buf     []reader.Event
+	unknown bool
+}
+
+func (l *lane) id(s slot) int32 {
+	if i, ok := l.ids[s]; ok {
+		return i
+	}
+	i := int32(len(l.slots))
+	l.slots = append(l.slots, s)
+	l.ids[s] = i
+	return i
+}
+
+// feed steps one byte and folds its events. Outside the tail it also canonicalises.
+func (l *lane) feed(s slot, b byte, tail bool) (slot, verdict) {
+	s.st, l.buf = l.m.Step(s.st, b, l.buf[:0])
+	s, v := l.fold(s, l.buf, tail)
+	if v != live || tail || l.bounded == nil {
+		return s, v
+	}
+	room := len(l.val)
+	if s.at == inKey {
+		room -= s.n
+	}
+	// A buffer might also be emitted as the sentinel's value in the tail; a
+	// larger room only loosens the cap, so this is always safe.
+	s.st = l.bounded.Canon(s.st, max(room, len(sentVal)))
+	return s, live
+}
+
+// fold applies events the way reader.Run does, killing the slot when the reading
+// leaves the fragment.
+func (l *lane) fold(s slot, evs []reader.Event, tail bool) (slot, verdict) {
+	for _, e := range evs {
+		switch e.Op {
+		case reader.OpBegin:
+			s.at, s.n = inOther, 0
+			if e.Key == l.key {
+				s.at = inKey
+			} else if tail && e.Key == sentKey {
+				s.at = inSent
+			}
+		case reader.OpByte:
+			if s.at == inKey || s.at == inSent {
+				t := l.target(s.at)
+				if s.n == len(t) || t[s.n] != e.B {
+					return s, dead
+				}
+				s.n++
+			}
+		case reader.OpCommit:
+			switch {
+			case s.at == outside: // reader.Run ignores a commit with no assignment open
+			case e.Kind == reader.Unknown:
+				return s, unknown
+			case s.at == inOther || e.Kind != reader.Value || s.n != len(l.target(s.at)):
+				return s, dead
+			case s.at == inKey:
+				s.done = true
+			default:
+				s.sentDone = true
+			}
+			s.at, s.n = outside, 0
+		case reader.OpDrop:
+			s.at, s.n = outside, 0
+		case reader.OpExec, reader.OpReject, reader.OpStop:
+			// Stop kills too: before the sentinel is read it means Z is never set.
+			return s, dead
+		}
+	}
+	return s, live
+}
+
+func (l *lane) target(at pos) string {
+	if at == inKey {
+		return l.val
+	}
+	return sentVal
+}
+
+// accepts feeds "\n" + corpus.Sentinel and End to a copy of the slot.
+func (l *lane) accepts(s slot) verdict {
+	v := live
+	for _, b := range []byte("\n" + corpus.Sentinel) {
+		if s, v = l.feed(s, b, true); v != live {
+			return v
+		}
+	}
+	if s, v = l.fold(s, l.m.End(s.st, l.buf[:0]), true); v != live {
+		return v
+	}
+	if s.done && s.sentDone {
+		return live
+	}
+	return dead
+}
+
+type tuple [MaxReaders]int32
+
+// Search answers: is there a spelling of value that all readers read as exactly
+// key=value? See the package comment for the fragment and Tree for the data kept.
+func Search(key string, value []byte, readers []reader.Machine, lim Limits) Result {
+	if lim.MaxStates <= 0 {
+		lim.MaxStates = DefaultMaxStates
+	}
+	if lim.MaxValue <= 0 {
+		lim.MaxValue = DefaultMaxValue
+	}
+	switch {
+	case len(readers) == 0:
+		return Result{Reason: "no readers"}
+	case len(readers) > MaxReaders:
+		return Result{Reason: fmt.Sprintf("more than %d readers", MaxReaders)}
+	case len(value) > lim.MaxValue:
+		return Result{Reason: fmt.Sprintf("value longer than %d bytes", lim.MaxValue)}
+	case key == sentKey:
+		return Result{Reason: "the key is the sentinel key " + sentKey}
+	}
+
+	lanes := make([]*lane, len(readers))
+	var root tuple
+	rootDead := false
+	for i, m := range readers {
+		l := &lane{m: m, key: key, val: string(value), ids: map[slot]int32{}}
+		l.bounded, _ = m.(reader.Bounded)
+		lanes[i] = l
+		s, v := slot{st: m.Start()}, live
+		for _, b := range []byte(key + "=") {
+			if s, v = l.feed(s, b, false); v != live {
+				break
+			}
+		}
+		// Every lane is still built, so each one's Unknown is recorded.
+		l.unknown = v == unknown
+		rootDead = rootDead || v != live
+		if v == live {
+			root[i] = l.id(s)
+		}
+	}
+	if rootDead {
+		return finish(lanes, Result{Status: Impossible})
+	}
+
+	res := Result{Tree: Tree{Parent: []int32{-1}, Byte: []byte{0}}}
+	if acceptsAll(lanes, root) {
+		res.Status, res.Spelling = SAT, []byte{}
+		return finish(lanes, res)
+	}
+	tuples := []tuple{root}
+	seen := map[tuple]int32{root: 0}
+	next := make([]slot, len(lanes))
+	for q := 0; q < len(tuples); q++ {
+		cur := tuples[q]
+	bytes:
+		for b := 0; b < 256; b++ {
+			unk := false
+			for i, l := range lanes {
+				s, v := l.feed(l.slots[cur[i]], byte(b), false)
+				if v == dead {
+					continue bytes // an Unknown elsewhere cannot matter here
+				}
+				unk = unk || v == unknown
+				next[i] = s
+			}
+			if unk {
+				markUnknown(lanes, cur, byte(b))
+				continue
+			}
+			var child tuple
+			for i, l := range lanes {
+				child[i] = l.id(next[i])
+			}
+			if _, ok := seen[child]; ok {
+				continue
+			}
+			if len(tuples) >= lim.MaxStates {
+				res.Reason = fmt.Sprintf("state limit %d reached", lim.MaxStates)
+				return finish(lanes, res)
+			}
+			seen[child] = int32(len(tuples))
+			tuples = append(tuples, child)
+			res.Tree.Parent = append(res.Tree.Parent, int32(q))
+			res.Tree.Byte = append(res.Tree.Byte, byte(b))
+			if acceptsAll(lanes, child) {
+				res.Status, res.Spelling = SAT, res.Tree.Spelling(len(tuples)-1)
+				return finish(lanes, res)
+			}
+		}
+	}
+	res.Status = Impossible
+	return finish(lanes, res)
+}
+
+// markUnknown re-steps byte b and records which lanes answered Unknown.
+func markUnknown(lanes []*lane, cur tuple, b byte) {
+	for i, l := range lanes {
+		if _, v := l.feed(l.slots[cur[i]], b, false); v == unknown {
+			l.unknown = true
+		}
+	}
+}
+
+// acceptsAll reports whether every lane accepts. A tuple where every lane
+// accepts or answers Unknown might accept, so those Unknowns are recorded.
+func acceptsAll(lanes []*lane, t tuple) bool {
+	unk := false
+	vs := make([]verdict, len(lanes))
+	for i, l := range lanes {
+		vs[i] = l.accepts(l.slots[t[i]])
+		if vs[i] == dead {
+			return false
+		}
+		unk = unk || vs[i] == unknown
+	}
+	for i, v := range vs {
+		if v == unknown {
+			lanes[i].unknown = true
+		}
+	}
+	return !unk
+}
+
+// finish fills Unknown and turns an Impossible with Unknowns into Undecided.
+func finish(lanes []*lane, res Result) Result {
+	for _, l := range lanes {
+		if l.unknown {
+			res.Unknown = append(res.Unknown, l.m.Name())
+		}
+	}
+	if res.Status == Impossible && len(res.Unknown) > 0 {
+		res.Status = Undecided
+		res.Reason = "a model answered unknown: " + strings.Join(res.Unknown, ", ")
+	}
+	return res
+}
+
+// Conflicts is the answer of MinimalConflicts. Sets are index lists into the
+// readers given, in increasing order; lists are ordered by size, then by bitmask.
+type Conflicts struct {
+	// Minimal holds every reader set that is Impossible while no proper subset
+	// is. When Undecided is not empty this is exact only up to those sets: a set
+	// here that contains an undecided one may not be minimal.
+	Minimal [][]int
+	// Undecided holds the sets whose search was Undecided.
+	Undecided [][]int
+}
+
+// MinimalConflicts searches reader subsets smallest first and lists the minimal
+// Impossible ones. Supersets of a known conflict are skipped: adding a reader
+// can only kill more tuples, so they are Impossible too and not minimal.
+func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Limits) Conflicts {
+	var c Conflicts
+	n := len(readers)
+	if n > MaxReaders {
+		all := make([]int, n)
+		for i := range all {
+			all[i] = i
+		}
+		c.Undecided = [][]int{all}
+		return c
+	}
+	var known []int
+	for size := 1; size <= n; size++ {
+	masks:
+		for mask := 1; mask < 1<<n; mask++ {
+			var idx []int
+			var ms []reader.Machine
+			for i := 0; i < n; i++ {
+				if mask&(1<<i) != 0 {
+					idx = append(idx, i)
+					ms = append(ms, readers[i])
+				}
+			}
+			if len(idx) != size {
+				continue
+			}
+			for _, k := range known {
+				if mask&k == k {
+					continue masks
+				}
+			}
+			switch Search(key, value, ms, lim).Status {
+			case Impossible:
+				known = append(known, mask)
+				c.Minimal = append(c.Minimal, idx)
+			case Undecided:
+				c.Undecided = append(c.Undecided, idx)
+			}
+		}
+	}
+	return c
+}
