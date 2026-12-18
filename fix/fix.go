@@ -1,0 +1,495 @@
+// Package fix rewrites a .env file so that every selected reader reads every
+// key with the value one truth reader reads (design F9). Only values that must
+// change are rewritten, with a spelling from package prove; every other byte
+// (comments, order, blank lines, line endings) is kept. With Split the readers
+// get the fewest files (package split). Every file is read back by the models
+// before the caller may write it. It mirrors no upstream code.
+package fix
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/prove"
+	"github.com/Nikhils-G/rashomon/reader"
+	"github.com/Nikhils-G/rashomon/report"
+	"github.com/Nikhils-G/rashomon/split"
+)
+
+// Status is what fix did with one key in one file.
+type Status uint8
+
+const (
+	Kept       Status = iota // the line already gives every reader of the file the value
+	Rewritten                // the value was respelled; the models read it back
+	Omitted                  // no reader of the file can hold the value: the key is left out
+	Impossible               // the readers of the file have no common spelling
+	Undecided                // the line is left untouched: the prover or the locator could not decide
+	NoIntent                 // the truth reader's reading is not a plain value: left untouched
+)
+
+func (s Status) String() string {
+	return [...]string{"KEPT", "REWRITTEN", "OMITTED", "IMPOSSIBLE", "UNDECIDED", "NO_INTENT"}[s]
+}
+
+// Options say whose reading is the intent and which readers the files are for.
+type Options struct {
+	Truth   reader.Machine
+	Readers []reader.Machine // in reader.Names order
+	Split   bool
+	Limits  prove.Limits
+}
+
+// Key is the outcome for one key in one file.
+type Key struct {
+	Key       string
+	Status    Status
+	Reason    string     // plain words, never value bytes
+	Value     []byte     // the intended value; nil for NoIntent
+	Entry     []byte     // Rewritten, Omitted: the new bytes of the entry (a moved comment included)
+	Old       []byte     // Rewritten, Omitted: the input bytes Entry replaces
+	Conflicts [][]string // Impossible: the minimal conflicting reader sets in this file
+}
+
+// File is one output file.
+type File struct {
+	Readers  []reader.Machine
+	Suffix   string // "" for the first file; "." + reader names joined by "+" for the others
+	Bytes    []byte
+	Keys     []Key    // sorted by key bytes
+	Problems []string // model read-back failures; empty means every reader reads every key as intended
+}
+
+// Result is the answer of Fix.
+type Result struct {
+	Files  []File
+	Facts  split.Facts
+	Layout split.Layout // Split only
+}
+
+// ErrRefused: the truth reader refuses the whole file, so there is no intent.
+var ErrRefused = errors.New("refuses the whole file")
+
+// entry is where one key's assignment sits in the file.
+type entry struct {
+	start, end int    // from the start of its line to before its line ending
+	eol        string // the line ending after end: "\n", "\r\n" or "" at EOF
+	prefix     int    // bytes of "[blanks][export ]KEY[blanks]=" at start
+	comment    int    // offset in the value of an inline comment the truth reader ignores, or -1
+	tail       int    // offset of the blanks before that comment
+	why        string // not located: why; nothing else is set
+}
+
+type fixer struct {
+	src   []byte
+	o     Options
+	ents  map[string]entry
+	keys  map[string]bool // every key the truth reader sets
+	exec  bool            // the truth reader itself runs a command
+	facts map[string]split.Key
+}
+
+// Fix plans the files. It never writes; see WriteFiles.
+func Fix(src []byte, o Options) (Result, error) {
+	if o.Truth == nil || len(o.Readers) == 0 {
+		return Result{}, errors.New("no truth reader or no readers")
+	}
+	out := reader.Run(o.Truth, src)
+	if !out.OK {
+		return Result{}, fmt.Errorf("%s %w", o.Truth.Name(), ErrRefused)
+	}
+	fx := &fixer{src: src, o: o, ents: locate(src, o.Truth), keys: map[string]bool{}, exec: out.Exec, facts: map[string]split.Key{}}
+	rep := report.Build(src, []reader.Machine{o.Truth})
+	var wants []split.Want
+	for _, row := range rep.Keys {
+		fx.keys[row.Key] = true
+		e, ok := fx.ents[row.Key]
+		if rd := row.Groups[0].Reading; rd.Status == report.Value && ok && e.why == "" {
+			fx.findComment(row.Key, []byte(rd.Val))
+			wants = append(wants, split.Want{Key: row.Key, Value: []byte(rd.Val)})
+		}
+	}
+	res := Result{Facts: split.Analyze(wants, o.Readers, o.Limits)}
+	for _, k := range res.Facts.Keys {
+		fx.facts[k.Key] = k
+	}
+	groups := []uint32{1<<len(o.Readers) - 1}
+	if o.Split {
+		res.Layout = split.Minimum(res.Facts)
+		groups = truthFirst(res.Layout.Groups, o)
+	}
+	for i, g := range groups {
+		f := fx.file(rep, g)
+		if i > 0 {
+			f.Suffix = "." + strings.Join(names(f.Readers), "+")
+		}
+		res.Files = append(res.Files, f)
+	}
+	return res, nil
+}
+
+// truthFirst puts the group holding the truth reader (if selected) first.
+func truthFirst(gs []uint32, o Options) []uint32 {
+	for i, m := range o.Readers {
+		if m.Name() != o.Truth.Name() {
+			continue
+		}
+		for j, g := range gs {
+			if g&(1<<i) != 0 {
+				out := append([]uint32{g}, gs[:j]...)
+				return append(out, gs[j+1:]...)
+			}
+		}
+	}
+	return gs
+}
+
+type edit struct {
+	start, end int
+	repl       []byte
+}
+
+// file builds the file for the readers in group g and reads it back.
+func (fx *fixer) file(rep report.Report, g uint32) File {
+	var f File
+	for i, m := range fx.o.Readers {
+		if g&(1<<i) != 0 {
+			f.Readers = append(f.Readers, m)
+		}
+	}
+	var edits []edit
+	for _, row := range rep.Keys {
+		k, ed := fx.key(row, g, f.Readers)
+		f.Keys = append(f.Keys, k)
+		if ed != nil {
+			edits = append(edits, *ed)
+		}
+	}
+	sort.Slice(edits, func(i, j int) bool { return edits[i].start < edits[j].start })
+	var b bytes.Buffer
+	at := 0
+	for _, e := range edits {
+		b.Write(fx.src[at:e.start])
+		b.Write(e.repl)
+		at = e.end
+	}
+	b.Write(fx.src[at:])
+	f.Bytes = b.Bytes()
+	f.Problems = fx.readBack(f)
+	return f
+}
+
+// key decides one key for the readers ms (group mask g) and returns its edit.
+func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit) {
+	rd := row.Groups[0].Reading
+	k := Key{Key: row.Key}
+	if rd.Status != report.Value {
+		k.Status, k.Reason = NoIntent, fx.o.Truth.Name()+" reads it as "+rd.Status.String()
+		return k, nil
+	}
+	k.Value = []byte(rd.Val)
+	e := fx.ents[row.Key]
+	if e.why != "" {
+		k.Status, k.Reason = Undecided, "cannot find its line: "+e.why
+		return k, nil
+	}
+	old := fx.src[e.start:e.end]
+	if readsAlone(old, e.eol, k.Key, k.Value, ms) {
+		k.Status = Kept
+		return k, nil
+	}
+	fk := fx.facts[row.Key]
+	value := fx.src[e.start+e.prefix : e.end]
+	if fk.Omitted(g) {
+		k.Status, k.Reason = Omitted, "no reader of this file can hold the value (a one-reader proof each, certificate checked)"
+		if e.comment >= 0 {
+			k.Entry = append(append(k.Entry, value[e.comment:]...), e.eol...)
+		}
+		k.Old = fx.src[e.start : e.end+len(e.eol)]
+		return k, &edit{e.start, e.end + len(e.eol), k.Entry}
+	}
+	switch fk.Status(g) {
+	case prove.Impossible:
+		k.Status, k.Reason = Impossible, "no spelling works for every reader of this file"
+		for _, s := range fk.C.Minimal {
+			var sm uint32
+			for _, i := range s {
+				sm |= 1 << i
+			}
+			if g&sm == sm {
+				var set []string
+				for _, i := range s {
+					set = append(set, fx.o.Readers[i].Name())
+				}
+				k.Conflicts = append(k.Conflicts, set)
+			}
+		}
+		return k, nil
+	case prove.Undecided:
+		k.Status, k.Reason = Undecided, "the prover reached its limits for these readers"
+		return k, nil
+	}
+	s, ok := spell(k.Key, k.Value, ms, fx.o.Limits)
+	if !ok {
+		k.Status, k.Reason = Undecided, "no spelling found within the limits"
+		return k, nil
+	}
+	nl := e.eol
+	if nl == "" {
+		nl = "\n"
+	}
+	var cands [][]byte
+	for _, p := range uniq(fx.src[e.start:e.start+e.prefix], []byte(k.Key+"=")) {
+		line := append(append([]byte{}, p...), s...)
+		if e.comment < 0 {
+			cands = append(cands, line)
+			continue
+		}
+		inline := append(append([]byte{}, line...), value[e.tail:]...)
+		moved := append(append(append([]byte{}, value[e.comment:]...), nl...), line...)
+		cands = append(cands, inline, moved)
+	}
+	for _, c := range cands {
+		if readsAlone(c, e.eol, k.Key, k.Value, ms) {
+			k.Status, k.Entry, k.Old = Rewritten, c, old
+			return k, &edit{e.start, e.end, c}
+		}
+	}
+	k.Status, k.Reason = Undecided, "the spelling does not survive this line's surroundings (line ending or prefix)"
+	return k, nil
+}
+
+func uniq(a, b []byte) [][]byte {
+	if bytes.Equal(a, b) {
+		return [][]byte{a}
+	}
+	return [][]byte{a, b}
+}
+
+// spell finds a spelling every reader reads back: the value bare, or in single
+// or double quotes (what people write, and cheap to check), else prove.Solve's
+// shortest one. Solve alone can take seconds on readers that hold bytes back.
+func spell(key string, value []byte, ms []reader.Machine, lim prove.Limits) ([]byte, bool) {
+	v := string(value)
+	for _, s := range []string{v, "'" + v + "'", `"` + v + `"`} {
+		if prove.ReadsBack(key, value, []byte(s), ms) {
+			return []byte(s), true
+		}
+	}
+	if r := prove.Solve(key, value, ms, lim); r.Status == prove.SAT && prove.ReadsBack(key, value, r.Spelling, ms) {
+		return r.Spelling, true
+	}
+	return nil, false
+}
+
+// readsAlone: every reader reads block + line ending + corpus.Sentinel as
+// exactly key=value and Z=end.
+func readsAlone(block []byte, eol, key string, value []byte, ms []reader.Machine) bool {
+	want := reader.Outcome{OK: true, Vars: []reader.Var{{Key: key, Kind: reader.Value, Val: string(value)}, sentinel}}
+	reader.SortVars(want.Vars)
+	return readsAs(block, eol, want, ms)
+}
+
+var sentinel = reader.Var{Key: "Z", Kind: reader.Value, Val: "end"}
+
+func readsAs(block []byte, eol string, want reader.Outcome, ms []reader.Machine) bool {
+	if eol == "" {
+		eol = "\n"
+	}
+	file := append(append(append([]byte{}, block...), eol...), corpus.Sentinel...)
+	for _, m := range ms {
+		if !reader.Run(m, file).Equal(want) {
+			return false
+		}
+	}
+	return true
+}
+
+// readBack runs every reader of f on the whole file: each must accept it, run
+// no command (unless the truth reader does too), set no key the truth reader
+// does not, read every kept or rewritten key as the intended value, and leave
+// every omitted key unset. Untouched keys are not checked.
+func (fx *fixer) readBack(f File) []string {
+	var probs []string
+	for _, m := range f.Readers {
+		o := reader.Run(m, f.Bytes)
+		if !o.OK {
+			probs = append(probs, m.Name()+" refuses the whole file")
+			continue
+		}
+		if o.Exec && !fx.exec {
+			probs = append(probs, m.Name()+" runs a command")
+		}
+		got := map[string]reader.Var{}
+		for _, v := range o.Vars {
+			got[v.Key] = v
+			if !fx.keys[v.Key] {
+				probs = append(probs, fmt.Sprintf("%s sets %s, which %s does not", m.Name(), report.KeyText(v.Key), fx.o.Truth.Name()))
+			}
+		}
+		for _, k := range f.Keys {
+			v, set := got[k.Key]
+			switch {
+			case (k.Status == Kept || k.Status == Rewritten) && (!set || v.Kind != reader.Value || v.Val != string(k.Value)):
+				probs = append(probs, fmt.Sprintf("%s does not read %s as intended", m.Name(), report.KeyText(k.Key)))
+			case k.Status == Omitted && set:
+				probs = append(probs, fmt.Sprintf("%s still sets the omitted %s", m.Name(), report.KeyText(k.Key)))
+			}
+		}
+	}
+	return probs
+}
+
+// lineKey matches the start of an assignment line; group 1 is the key.
+var lineKey = regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?([^ \t=\r\n#]+)[ \t]*=`)
+
+// locate finds every key's entry. The truth reader's events give where its
+// one assignment of the key begins and where the value is committed; the line
+// must start with a plain "KEY=" (export and blanks allowed). The entry runs to
+// the end of the line holding the commit, so a value may span lines. A key
+// assigned twice, or sharing its lines with another assignment, is not located.
+func locate(src []byte, m reader.Machine) map[string]entry {
+	type begin struct {
+		key string
+		at  int
+	}
+	var begins []begin
+	commit := map[string]int{}
+	open, isOpen, stopped := "", false, false
+	var evs []reader.Event
+	fold := func(at int) {
+		for _, e := range evs {
+			switch {
+			case stopped:
+			case e.Op == reader.OpBegin:
+				begins = append(begins, begin{e.Key, at})
+				open, isOpen = e.Key, true
+			case e.Op == reader.OpCommit && isOpen:
+				commit[open], isOpen = at, false
+			case e.Op == reader.OpDrop:
+				isOpen = false
+			case e.Op == reader.OpStop:
+				stopped = true
+			}
+		}
+	}
+	st := m.Start()
+	for i, b := range src {
+		st, evs = m.Step(st, b, evs[:0])
+		fold(i)
+	}
+	evs = m.End(st, evs[:0])
+	fold(len(src))
+
+	// Assignment lines by key: line start and prefix length.
+	type line struct{ start, prefix int }
+	lines := map[string][]line{}
+	for ls := 0; ls < len(src); {
+		le := bytes.IndexByte(src[ls:], '\n')
+		if le < 0 {
+			le = len(src) - ls
+		}
+		if mt := lineKey.FindSubmatchIndex(src[ls : ls+le]); mt != nil {
+			k := string(src[ls+mt[2] : ls+mt[3]])
+			lines[k] = append(lines[k], line{ls, mt[1]})
+		}
+		ls += le + 1
+	}
+
+	count := map[string]int{}
+	for _, b := range begins {
+		count[b.key]++
+	}
+	out := map[string]entry{}
+	for _, b := range begins {
+		if count[b.key] != 1 {
+			out[b.key] = entry{why: fmt.Sprintf("%d assignments", count[b.key])}
+			continue
+		}
+		c, ok := commit[b.key]
+		var ln line
+		found := false
+		for _, l := range lines[b.key] {
+			if l.start <= b.at {
+				ln, found = l, true
+			}
+		}
+		if !ok || !found {
+			out[b.key] = entry{why: "no line of the form KEY=... holds it"}
+			continue
+		}
+		// A commit at EOF after a final newline belongs to the line before it.
+		if c == len(src) && c > ln.start && src[c-1] == '\n' {
+			c--
+		}
+		e := entry{start: ln.start, prefix: ln.prefix, comment: -1, end: c}
+		for e.end < len(src) && src[e.end] != '\n' {
+			e.end++
+		}
+		hi := len(src) + 1
+		if e.end < len(src) {
+			e.eol = "\n"
+			if e.end > e.start && src[e.end-1] == '\r' {
+				e.end--
+				e.eol = "\r\n"
+			}
+			hi = e.end + len(e.eol)
+		}
+		if c < e.start || e.end < e.start+e.prefix {
+			out[b.key] = entry{why: "its value does not follow its KEY="}
+			continue
+		}
+		for _, o := range begins {
+			if o != b && o.at >= e.start && o.at < hi {
+				e = entry{why: "it shares its lines with another assignment"}
+				break
+			}
+		}
+		out[b.key] = e
+	}
+	// Two entries whose lines overlap (a reader that commits late) are left alone.
+	for k, e := range out {
+		for k2, e2 := range out {
+			if k != k2 && e.why == "" && e2.why == "" && e.start < e2.end+len(e2.eol) && e2.start < e.end+len(e.eol) {
+				out[k], out[k2] = entry{why: "it shares its lines with another assignment"}, entry{why: "it shares its lines with another assignment"}
+			}
+		}
+	}
+	return out
+}
+
+// findComment looks for an inline comment in the key's value: the first '#'
+// such that the truth reader reads the line cut before it as the same value
+// and the rest of the line, alone, as nothing.
+func (fx *fixer) findComment(key string, value []byte) {
+	e := fx.ents[key]
+	v := fx.src[e.start+e.prefix : e.end]
+	ms := []reader.Machine{fx.o.Truth}
+	for i := range v {
+		if v[i] != '#' || bytes.IndexByte(v[i:], '\n') >= 0 {
+			continue
+		}
+		if readsAlone(fx.src[e.start:e.start+e.prefix+i], e.eol, key, value, ms) &&
+			readsAs(v[i:], e.eol, reader.Outcome{OK: true, Vars: []reader.Var{sentinel}}, ms) {
+			e.comment, e.tail = i, i
+			for e.tail > 0 && (v[e.tail-1] == ' ' || v[e.tail-1] == '\t') {
+				e.tail--
+			}
+			fx.ents[key] = e
+			return
+		}
+	}
+}
+
+func names(ms []reader.Machine) []string {
+	out := []string{}
+	for _, m := range ms {
+		out = append(out, m.Name())
+	}
+	return out
+}

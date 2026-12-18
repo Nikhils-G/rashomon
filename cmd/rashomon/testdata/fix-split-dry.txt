@@ -1,0 +1,38 @@
+fix: ../../demo.env
+as: python-dotenv (its reading is the intended value)
+readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+values: hidden (--show-values prints the new lines)
+layout: 2 file(s), the minimum
+
+file ../../demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
+  CMD          REWRITTEN   line len=27 fp=4bf2e0
+  NOTE         REWRITTEN   line len=20 fp=f6a859
+  PASSWORD     REWRITTEN   line len=22 fp=ef405c
+  PRIVATE_KEY  REWRITTEN   line len=25 fp=0b8037
+  QUOTED       KEPT
+  model read-back: every reader reads every key as intended
+  wire it in:
+    python-dotenv  dotenv.load_dotenv("../../demo.env")
+    npm-dotenv     require("dotenv").config({ path: "../../demo.env" })
+    node-env-file  node --env-file=../../demo.env app.js
+    compose        env_file: ../../demo.env
+    bash           set -a; . ../../demo.env; set +a
+    systemd        EnvironmentFile=$REPO/demo.env
+
+file ../../demo.env.docker-run: docker-run
+  CMD          KEPT
+  NOTE         REWRITTEN   line len=20 fp=f6a859
+  PASSWORD     KEPT
+  PRIVATE_KEY  OMITTED     no reader of this file can hold the value (a one-reader proof each, certificate checked); pass it another way (docker run -e, or base64)
+  QUOTED       REWRITTEN   line len=10 fp=22e102
+  model read-back: every reader reads every key as intended
+  wire it in:
+    docker-run     docker run --env-file ../../demo.env.docker-run IMAGE
+
+why not fewer files: every layout with fewer than 2 puts one of these in one file
+  CMD: {docker-run bash} have no common spelling (certificate checked)
+  PASSWORD: {npm-dotenv docker-run} have no common spelling (certificate checked)
+  PASSWORD: {node-env-file docker-run} have no common spelling (certificate checked)
+  PASSWORD: {docker-run bash} have no common spelling (certificate checked)
+  PRIVATE_KEY: {docker-run} can never hold the value (certificate checked), {python-dotenv npm-dotenv node-env-file compose bash systemd} can
+dry run: nothing written (--write writes ../../demo.env and ../../demo.env.docker-run)

@@ -1,0 +1,15 @@
+split: ../../demo.env
+as: python-dotenv (its reading is the intended value)
+readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+
+minimum: 2 file(s)
+  ../../demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
+  ../../demo.env.docker-run: docker-run
+    omitted (no reader of this file can hold the value): PRIVATE_KEY
+
+why not fewer files: every layout with fewer than 2 puts one of these in one file
+  CMD: {docker-run bash} have no common spelling (certificate checked)
+  PASSWORD: {npm-dotenv docker-run} have no common spelling (certificate checked)
+  PASSWORD: {node-env-file docker-run} have no common spelling (certificate checked)
+  PASSWORD: {docker-run bash} have no common spelling (certificate checked)
+  PRIVATE_KEY: {docker-run} can never hold the value (certificate checked), {python-dotenv npm-dotenv node-env-file compose bash systemd} can
