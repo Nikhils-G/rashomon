@@ -1,0 +1,83 @@
+// Loads dist/rashomon.html in a headless Chromium-family browser over the
+// DevTools protocol and checks: it renders the demo table, the CSP meta tag is
+// there and enforced (a fetch is refused), and the page made exactly one
+// request (itself). Optional: run it only where such a browser is installed.
+// Usage: node web/headless.cjs <browser binary> <page.html or http URL> <scratch dir> [screenshot.png]
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const { spawn } = require("child_process");
+
+const [browser, page, scratch, shot] = process.argv.slice(2);
+const profile = fs.mkdtempSync(path.join(scratch, "profile-"));
+const proc = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const done = (code, msg) => {
+  console.log(msg);
+  proc.kill();
+  process.exit(code);
+};
+setTimeout(() => done(1, "FAIL timeout"), 60000);
+
+(async () => {
+  let port;
+  for (let i = 0; i < 100 && !port; i++) {
+    await sleep(200);
+    try {
+      port = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
+    } catch {}
+  }
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let id = 0;
+  const waiting = {};
+  const requests = [];
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.id && waiting[msg.id]) waiting[msg.id](msg);
+    if (msg.method === "Network.requestWillBeSent") requests.push(msg.params.request.url.slice(0, 80));
+  };
+  const send = (method, params = {}) => new Promise((r) => {
+    waiting[++id] = r;
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expr) => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result.result.value;
+  await send("Network.enable");
+  await send("Page.enable");
+  const t0 = Date.now();
+  await send("Page.navigate", { url: page.startsWith("http") ? page : "file://" + path.resolve(page) });
+  let status = "";
+  for (let i = 0; i < 100 && !/^ready/.test(status); i++) {
+    await sleep(100);
+    status = (await evaluate("document.getElementById('status') && document.getElementById('status').textContent")) || "";
+  }
+  const wall = Date.now() - t0;
+  const rows = await evaluate("document.querySelectorAll('#table tbody tr').length");
+  const csp = await evaluate("(document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]') || {}).content || ''");
+  const loaded = requests.slice(); // before the fetch probe below
+  const blocked = await evaluate("fetch('https://example.com/').then(() => 'fetch allowed', (e) => 'fetch refused')");
+  const banner = await evaluate("document.getElementById('banner').textContent");
+  // Typed input: no value in the DOM until "show values"; then prove and split run.
+  const secret = "zq9x-s3cr3t";
+  await evaluate(`(() => { const t = document.getElementById('src'); t.value = 'TOKEN=${secret}\\nB=x # y\\n'; t.dispatchEvent(new Event('input')); })()`);
+  await sleep(600);
+  const leakBefore = await evaluate(`document.body.innerHTML.includes('${secret}')`);
+  await evaluate("document.getElementById('prove-run').click()");
+  await evaluate("document.getElementById('split-run').click()");
+  await sleep(4000);
+  const proveText = await evaluate("document.getElementById('prove-out').textContent");
+  const splitText = await evaluate("document.getElementById('fix-out').textContent");
+  const leakAfterRuns = await evaluate(`document.body.innerHTML.includes('${secret}')`);
+  await evaluate("document.getElementById('show').click()");
+  const shownAfter = await evaluate(`document.body.innerHTML.includes('${secret}')`);
+  console.log(`typed: value in DOM before show values: ${leakBefore}, after prove+split: ${leakAfterRuns}, after show values: ${shownAfter}`);
+  console.log(`prove: ${proveText.slice(0, 120)}\nsplit: ${splitText.slice(0, 160)}`);
+  const typedOK = !leakBefore && !leakAfterRuns && shownAfter && /SAT|IMPOSSIBLE|UNDECIDED/.test(proveText) && /download/.test(splitText);
+  if (shot) fs.writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot", { captureBeyondViewport: true })).result.data, "base64"));
+  console.log(`status: ${status} (${wall} ms wall from navigate); table rows: ${rows}; banner: ${JSON.stringify(banner)}`);
+  console.log(`csp: ${csp}`);
+  console.log(`${blocked}; requests while loading: ${loaded.length} ${JSON.stringify(loaded)}`);
+  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && typedOK;
+  done(ok ? 0 : 1, ok ? "PASS" : "FAIL");
+})().catch((e) => done(1, "FAIL " + e.message));

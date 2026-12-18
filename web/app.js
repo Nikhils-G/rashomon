@@ -1,0 +1,316 @@
+// Rashomon browser playground (design F17). The Go side (oracle/web, compiled
+// to wasm) answers check / prove / fix / split and runs the REAL compose-go and
+// docker/cli kvfile parsers; dotenvParse (web/vendor/dotenv-parse.js) is the
+// REAL npm dotenv 18.0.10 parse() (a global, set by that script). This file
+// only renders.
+//
+// Masking rule: built-in examples are fake data and their values are shown;
+// once the user types, no value byte reaches the DOM until "show values" is
+// on. Every render function returns an HTML string, so the rule is testable
+// without a browser (web/test.cjs). Downloads are the only way out for values.
+"use strict";
+
+const READERS = ["python-dotenv", "npm-dotenv", "node-env-file", "compose", "docker-run", "bash", "systemd"];
+const LABEL = { "python-dotenv": "python-dotenv", "npm-dotenv": "npm dotenv", "node-env-file": "node --env-file", compose: "compose", "docker-run": "docker run", bash: "bash", systemd: "systemd" };
+const REAL = ["npm-dotenv", "compose", "docker-run"];
+const WORDS = { value: "value", "no-value": "no value", env: "depends on the environment", exec: "runs a command", refused: "refused", unknown: "unknown", "not-set": "not set", read: "read" };
+const KIND = { v: "value", n: "no-value", e: "env", u: "unknown" };
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function b64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function unb64(s) {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const utf8 = (s) => new TextEncoder().encode(s);
+
+// npmReal runs the vendored npm dotenv parse() as the harness does with a
+// Buffer: UTF-8 decoding with U+FFFD, the BOM kept (Buffer.toString keeps it).
+function npmReal(bytes) {
+  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+  const vars = Object.entries(globalThis.dotenvParse(text)).map(([k, v]) => ({ key_b64: b64(utf8(k)), kind: "v", value_b64: b64(utf8(v)) }));
+  return { ok: true, x: false, vars };
+}
+
+function call(fn, bytes, arg) {
+  const out = JSON.parse(fn(bytes, arg === undefined ? "" : arg));
+  if (out.error) throw new Error(out.error);
+  return out;
+}
+
+// analyze: the model report plus, for the three REAL CODE readers, the real
+// reading and its comparison with the model.
+function analyze(api, bytes, name) {
+  const report = call(api.check, bytes, name);
+  const reals = { "npm-dotenv": npmReal(bytes), compose: call(api.realCompose, bytes), "docker-run": call(api.realDockerRun, bytes) };
+  const real = {};
+  for (const r of REAL) real[r] = call(api.compare, bytes, JSON.stringify({ reader: r, real: reals[r] }));
+  return { report, real };
+}
+
+// cells: key_b64 -> reader -> {status, value, value_b64} from the model report.
+function modelCells(report) {
+  const out = {};
+  for (const k of report.keys) {
+    out[k.key_b64] = {};
+    for (const g of k.readings) for (const r of g.readers) out[k.key_b64][r] = { status: g.status, value: g.value, value_b64: g.value_b64 };
+  }
+  return out;
+}
+
+// realCell is the same rule as report.Build: refused > not set > the kind.
+function realCell(doc, keyB64) {
+  if (!doc.ok) return { status: "refused" };
+  if (doc.x) return { status: "exec" };
+  const v = doc.vars.find((x) => x.key_b64 === keyB64);
+  if (!v) return { status: "not-set" };
+  return { status: KIND[v.kind], value: v.value, value_b64: v.value_b64 };
+}
+
+const same = (a, b) => a.status === b.status && (a.value_b64 || "") === (b.value_b64 || "");
+
+// cellText: plain words; a value is shown escaped, or as "value #n, len" when masked.
+function cellText(c, tags, show) {
+  if (c.status !== "value") return esc(WORDS[c.status] || c.status);
+  const n = unb64(c.value_b64).length;
+  if (show) return 'value <code class="val">"' + esc(c.value) + '"</code>';
+  return "value #" + tags.indexOf(c.value_b64) + ", " + n + (n === 1 ? " byte" : " bytes");
+}
+
+// renderBanner: a red banner when real code and model disagree (not when the model abstains).
+function renderBanner(a) {
+  const bad = REAL.filter((r) => !a.real[r].abstain && !a.real[r].agree);
+  if (!bad.length) return "";
+  const items = bad.map((r) => "<li>" + esc(LABEL[r]) + ": " + a.real[r].differ.map((k) => "<code>" + esc(k) + "</code>").join(", ") + "</li>").join("");
+  return '<div class="banner" role="alert"><strong>model and real code disagree: this is a bug in Rashomon</strong><ul>' + items + "</ul></div>";
+}
+
+function renderTable(a, show, ledger) {
+  const cells = modelCells(a.report);
+  let h = '<table><caption>How each reader reads each key</caption><thead><tr><th scope="col">key</th>';
+  for (const r of READERS) {
+    const tag = REAL.includes(r)
+      ? '<span class="tag real">REAL CODE</span>'
+      : '<span class="tag model">MODEL</span><span class="note">' + esc(ledger.modelNote(r)) + "</span>";
+    h += '<th scope="col">' + esc(LABEL[r]) + tag + "</th>";
+  }
+  h += "</tr></thead><tbody>";
+  for (const k of a.report.keys) {
+    const row = READERS.map((r) => (REAL.includes(r) ? realCell(a.real[r].real, k.key_b64) : cells[k.key_b64][r]));
+    const tags = [""];
+    for (const c of row) if (c.status === "value" && !tags.includes(c.value_b64)) tags.push(c.value_b64);
+    const differ = k.verdict === "differs" || row.some((c, i) => REAL.includes(READERS[i]) && !same(c, cells[k.key_b64][READERS[i]]));
+    h += '<tr><th scope="row"><code>' + esc(k.key) + "</code>" + (differ ? ' <span class="differs">readers differ</span>' : "") + "</th>";
+    row.forEach((c, i) => {
+      const r = READERS[i];
+      let t = cellText(c, tags, show);
+      if (REAL.includes(r) && !a.real[r].abstain && !same(c, cells[k.key_b64][r])) {
+        t += '<div class="bug">model: ' + cellText(cells[k.key_b64][r], tags, show) + "</div>";
+      } else if (REAL.includes(r)) {
+        t += '<div class="note">' + (a.real[r].abstain ? "model abstains" : "model agrees") + "</div>";
+      }
+      h += "<td>" + t + "</td>";
+    });
+    h += "</tr>";
+  }
+  if (!a.report.keys.length) h += '<tr><td colspan="8">no reader sets any key</td></tr>';
+  h += '</tbody><tfoot><tr><th scope="row">whole file</th>';
+  for (const r of READERS) {
+    let st;
+    if (REAL.includes(r)) {
+      const d = a.real[r].real;
+      st = !d.ok ? "refused" : d.x ? "exec" : "read";
+    } else {
+      st = a.report.file.readings.find((g) => g.readers.includes(r)).status;
+    }
+    h += "<td>" + esc(WORDS[st]) + "</td>";
+  }
+  return h + "</tr></tfoot></table>";
+}
+
+// commands: how to reproduce one reader's reading on your machine. They read
+// ./case.env; a built-in example is rebuilt from base64 first. Typed values
+// never go on a command line: the user downloads case.env instead.
+const COMMANDS = {
+  "python-dotenv": `python3 -c 'import json, dotenv; print(json.dumps(dotenv.dotenv_values("case.env")))'   # pip install python-dotenv==1.2.4`,
+  "npm-dotenv": `node -e 'console.log(require("dotenv").parse(require("fs").readFileSync("case.env")))'   # npm install dotenv@18.0.10`,
+  "node-env-file": `env -i "$(command -v node)" --env-file=case.env -p 'JSON.stringify(process.env)'   # Node 24.19.0`,
+  compose: `printf 'services:\\n  s:\\n    image: alpine\\n    env_file: ./case.env\\n' | docker compose --project-directory . -f - config   # Compose 2.40.3`,
+  "docker-run": `docker run --rm --network none --env-file case.env alpine:3.20 env   # Docker 29.1.3`,
+  bash: `docker run --rm --network none --cap-drop ALL --read-only -v "$PWD/case.env:/case.env:ro" bash:5.2.21 bash --norc --noprofile -c 'set -a; . /case.env; env'`,
+  systemd: `systemd-run --user --pipe --wait -p EnvironmentFile="$PWD/case.env" /usr/bin/env   # systemd 255`,
+};
+
+function renderReproduce(example) {
+  let h = example
+    ? "<p>In an empty directory, rebuild the example exactly (base64 keeps every byte), then run any line:</p><pre><code>" + esc("printf %s '" + example.b64 + "' | base64 -d > case.env") + "</code></pre>"
+    : "<p>Download your input as <code>case.env</code> (button above), then run any line in that directory. Your values never appear on a command line.</p>";
+  h += '<table class="cmds"><tbody>';
+  for (const r of READERS) h += '<tr><th scope="row">' + esc(LABEL[r]) + "</th><td><code>" + esc(COMMANDS[r]) + "</code></td></tr>";
+  return h + "</tbody></table>";
+}
+
+function renderProve(p, show) {
+  if (p.status === "sat") {
+    const line = show ? '<code class="val">"' + esc(p.line) + '"</code>' : "(hidden, " + unb64(p.line_b64).length + "-byte line: turn on show values)";
+    return "<p><strong>SAT</strong>: every selected reader reads this line as that value: " + line + "</p><p class=note>" +
+      (p.shortest ? "shortest over all 256 bytes" : "found over a restricted alphabet, maybe not the shortest") + "; " + p.states + " states searched; read back by every model.</p>";
+  }
+  if (p.status === "impossible") {
+    let h = "<p><strong>IMPOSSIBLE</strong>: no single line works for all these readers. Minimal conflicting reader sets:</p><ul>";
+    for (const s of p.minimal) h += "<li>" + s.map((r) => esc(LABEL[r])).join(", ") + "</li>";
+    h += "</ul>";
+    if (p.undecided_sets) h += "<p>Undecided sets (the list above is exact only up to these): " + p.undecided_sets.map((s) => "{" + s.map(esc).join(" ") + "}").join(" ") + "</p>";
+    return h + "<p class=note>One certificate per minimal set, each re-verified by certcheck in this page.</p>";
+  }
+  return "<p><strong>UNDECIDED</strong>: " + esc(p.reason) + "</p>";
+}
+
+function renderFix(f, show, base) {
+  let h = f.files.length > 1 ? "<p>" + f.files.length + " files" + (f.minimal ? ", the minimum." : ", maybe not the minimum: some searches were undecided.") + "</p>" : "";
+  if (f.why && f.why.length) h += "<p>Why not fewer files: every layout with fewer puts one of these in one file:</p><ul>" + f.why.map((w) => "<li>" + esc(w) + "</li>").join("") + "</ul>";
+  f.files.forEach((file, i) => {
+    const name = base + file.suffix;
+    h += "<section class=file><h4><code>" + esc(name) + "</code> for " + file.readers.map((r) => esc(LABEL[r])).join(", ") + "</h4>";
+    h += '<button type="button" data-download="' + i + '">download ' + esc(name) + "</button>";
+    h += "<ul>" + file.keys.map((k) => "<li><code>" + esc(k.key) + "</code> " + esc(k.status) + (k.reason ? ": " + esc(k.reason) : "") +
+      (k.conflicts ? " (conflicts: " + k.conflicts.map((s) => "{" + s.map(esc).join(" ") + "}").join(" ") + ")" : "") + "</li>").join("") + "</ul>";
+    h += file.problems.length ? "<p class=bug>model read-back FAILED: " + file.problems.map(esc).join("; ") + "</p>" : "<p class=note>model read-back: every reader reads every key as intended.</p>";
+    h += show ? "<pre><code>" + file.lines.map((l) => esc(l)).join("\n") + "</code></pre>" : "<p class=note>File contents hidden (" + unb64(file.b64).length + " bytes): turn on show values, or download.</p>";
+    h += "</section>";
+  });
+  return h;
+}
+
+// ledgerNotes turns the build-time ledger numbers into the MODEL column notes.
+function ledgerNotes(l) {
+  const n = (x) => Number(x).toLocaleString("en-US");
+  return {
+    modelNote: (r) =>
+      l.matched && l.matched[r] !== undefined
+        ? "matched " + n(l.matched[r]) + " real readings"
+        : n(l.mismatches) + " mismatches on " + n(l.realCases) + " real cases",
+  };
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { READERS, REAL, analyze, npmReal, renderTable, renderBanner, renderProve, renderFix, renderReproduce, ledgerNotes, b64, unb64, utf8 };
+}
+
+// ---- browser wiring below: runs only in the page ----
+if (typeof document !== "undefined") boot();
+
+async function boot() {
+  const $ = (id) => document.getElementById(id);
+  const t0 = performance.now();
+  const gz = unb64(DATA.wasm);
+  const wasm = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const go = new Go();
+  const { instance } = await WebAssembly.instantiate(wasm, go.importObject);
+  go.run(instance); // resolves only when Go exits; main blocks so the API stays live
+  const api = globalThis.rashomon;
+  const ledger = ledgerNotes(DATA.ledger);
+  const st = { bytes: null, name: "", example: null, a: null, prove: null, fix: null };
+  const show = () => !!st.example || $("show").checked;
+
+  const sel = $("example");
+  DATA.examples.forEach((e, i) => sel.add(new Option(e.name + " (" + e.why + ")", String(i))));
+  sel.add(new Option("your own input", "typed"));
+  for (const id of ["prove-as", "fix-as"]) READERS.forEach((r) => $(id).add(new Option(LABEL[r], r)));
+  for (const id of ["prove-for", "fix-for"]) {
+    $(id).insertAdjacentHTML("beforeend", READERS.map((r) => '<label><input type="checkbox" value="' + r + '" checked> ' + esc(LABEL[r]) + "</label>").join(" ")); // keeps the legend
+  }
+
+  function render() {
+    $("show-wrap").hidden = !!st.example;
+    $("banner").innerHTML = renderBanner(st.a);
+    $("table").innerHTML = renderTable(st.a, show(), ledger);
+    $("reproduce").innerHTML = renderReproduce(st.example);
+    $("download-case").hidden = !!st.example;
+    const keySel = $("prove-key");
+    const prev = keySel.value;
+    keySel.innerHTML = st.a.report.keys.map((k) => '<option value="' + esc(k.key_b64) + '">' + esc(k.key) + "</option>").join("");
+    if ([...keySel.options].some((o) => o.value === prev)) keySel.value = prev;
+    $("prove-out").innerHTML = st.prove ? renderProve(st.prove, show()) : "";
+    $("fix-out").innerHTML = st.fix ? renderFix(st.fix, show(), st.name) : "";
+  }
+
+  function load(bytes, name, example) {
+    Object.assign(st, { bytes, name, example, prove: null, fix: null });
+    try {
+      st.a = analyze(api, bytes, name);
+    } catch (e) {
+      $("table").textContent = "error: " + e.message;
+      return;
+    }
+    render();
+  }
+
+  function pickExample() {
+    if (sel.value === "typed") return load(utf8($("src").value), "case.env", null);
+    const e = DATA.examples[Number(sel.value)];
+    // The text area shows the example; st.bytes keeps its exact bytes (a text area turns CRLF into LF).
+    $("src").value = new TextDecoder("utf-8", { ignoreBOM: true }).decode(unb64(e.b64));
+    load(unb64(e.b64), "case.env", e);
+  }
+
+  let timer = 0;
+  $("src").addEventListener("input", () => {
+    sel.value = "typed";
+    clearTimeout(timer);
+    timer = setTimeout(() => load(utf8($("src").value), "case.env", null), 150);
+  });
+  sel.addEventListener("change", pickExample);
+  $("show").addEventListener("change", render);
+
+  const download = (name, bytes) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("download-case").addEventListener("click", () => download("case.env", st.bytes));
+  const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
+  const busy = (out, fn) => {
+    $(out).textContent = "working...";
+    setTimeout(() => {
+      try {
+        fn();
+      } catch (e) {
+        $(out).textContent = "error: " + e.message;
+        return;
+      }
+      render();
+    }, 0);
+  };
+  $("prove-run").addEventListener("click", () =>
+    busy("prove-out", () => {
+      st.prove = call(api.prove, st.bytes, JSON.stringify({ key_b64: $("prove-key").value, as: $("prove-as").value, readers: checked("prove-for"), max_states: Number($("prove-limit").value) }));
+      $("prove-cert").hidden = st.prove.status !== "impossible";
+    }),
+  );
+  $("prove-cert").addEventListener("click", () => download("rashomon.cert.json", utf8(st.prove.certificate)));
+  for (const [id, fn] of [["fix-run", api.fix], ["split-run", api.split]]) {
+    $(id).addEventListener("click", () => busy("fix-out", () => (st.fix = call(fn, st.bytes, JSON.stringify({ as: $("fix-as").value, readers: checked("fix-for") })))));
+  }
+  $("fix-out").addEventListener("click", (ev) => {
+    const i = ev.target.getAttribute("data-download");
+    if (i !== null) download(st.name + st.fix.files[i].suffix, unb64(st.fix.files[i].b64));
+  });
+
+  sel.value = "0";
+  pickExample();
+  $("status").textContent = "ready in " + Math.round(performance.now() - t0) + " ms";
+}
