@@ -36,14 +36,14 @@ Case IDs are `<family>/<index, 7 digits>`, for example `A/0000421`.
 ## Environments
 
 Every case is read twice:
-- **env0:** empty. `LC_ALL=C`; `PATH` is an empty directory; there's no `HOME`.
-- **env1:** every identifier-like word in the input, plus all 363 identifiers over `{a, n, r}` of length 1–5, plus `K`, `Z`, `x`, `K1`, `K2`, `A`, `B`, `HOME`, are each set to a distinct plain token `v1_<name>`. For bash, the positional parameters `$1`…`$9` are also set, and `$0` is `rashomon`.
+- **env0:** empty except `LC_ALL=C`, and there's no `HOME`. Only bash also gets `PATH=/mnt`, an empty directory in its image, so that no external command can run.
+- **env1:** every identifier-like word in the input, plus all 363 identifiers over `{a, n, r}` of length 1–5, plus `K`, `Z`, `x`, `K1`, `K2`, `A`, `B`, `HOME`, are each set to a distinct plain token `v1_<name>`. Identifier words longer than 1024 bytes get no entry, because Linux limits one environment string to 128 KiB. For bash, the positional parameters `$1`…`$9` are also set, and `$0` is `rashomon`.
 
 The **effect** of a file is what the reader returns, or for bash, the exported variables that changed. A key whose effect differs between env0 and env1 (value, or presence) gets kind `e` (Env). Keys that are identical in both get `v` (value) or `n` (present, no value: python-dotenv `None`).
 
 ## Harness wire format
 
-The driver (`oracle/cmd/run`) writes a **shard** directory:
+The driver (`oracle/run`, run as `go run ./oracle/run`) writes a **shard** directory:
 
 ```
 <shard>/manifest.tsv      one line per case: <n>\t<case id>
@@ -62,7 +62,15 @@ A harness is called as `harness <shard-dir> env0|env1`. It writes **one JSON lin
 - A `null` value means the key is present with no value.
 - Keys and values are base64 (standard alphabet), because they may hold any bytes.
 
-The driver merges env0 and env1 into one canonical record per case.
+Every harness also answers `<harness> --version` with one line naming the real program and its version.
+
+The driver merges env0 and env1 into one canonical record per case:
+- A key with the same reading in both is `v` or `n`. A difference in value or presence is `e`.
+- **Refused in one environment only** (compose and bash `${C:?msg}` when C is unset): `ok` is 1, and **every key becomes `e`**, because the file's whole effect depends on the environment. Models signal this with `OpEnvRefuse`.
+- `x` is 1 if either environment ran or tried to run a command.
+- **Run twice** (`-twice`): a key whose reading differs between the two runs is nondeterministic (bash `$$` is the shell's process ID), and becomes `e`. Any other difference between the runs is quarantined and listed.
+
+`-from` must be a multiple of 4000, so digest chunks stay whole.
 
 ## Canonical record
 
@@ -96,3 +104,9 @@ The other harnesses only parse and never execute input.
 ## Determinism
 
 The driver runs every family twice and requires identical digests. A case that differs between the two runs is quarantined and listed. It's never dropped silently.
+
+## Comparing a model with the records
+
+For each case and reader, `reader.Run(model, case bytes)` must equal the recorded Outcome **exactly**: `ok`, `x`, the set of keys, and every key's kind and value bytes.
+
+If the model commits `Unknown` for any key of a case, the whole case is an **abstention** for that reader. It isn't compared, and it's counted and published per reader. Models refuse to guess, so an abstention is honest, but the rate must stay low.

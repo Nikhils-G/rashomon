@@ -123,3 +123,16 @@ func TestDigestLines(t *testing.T) {
 		t.Fatalf("digests: %s %s %s", a, b, c)
 	}
 }
+
+func TestFamilyFMatchesDemoFile(t *testing.T) {
+	f, err := FamilyF("../demo.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Count != 6 || string(f.File(0)) != FactLines[0]+"\n" {
+		t.Fatalf("family F: %d cases, first %q", f.Count, f.File(0))
+	}
+	if _, err := FamilyF("testdata/does-not-exist.env"); err == nil {
+		t.Fatal("missing demo file accepted")
+	}
+}

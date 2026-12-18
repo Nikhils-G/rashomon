@@ -22,6 +22,7 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 		inAssgn bool
 		exec    bool
 		stopped bool
+		envRef  bool
 	)
 	// apply folds a batch of events into the result. It returns false when the
 	// file is refused.
@@ -57,6 +58,8 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 				stopped = true
 			case OpReject:
 				return false
+			case OpEnvRefuse:
+				envRef = true
 			}
 		}
 		return true
@@ -72,6 +75,9 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 	}
 	out := Outcome{OK: true, Exec: exec, Vars: make([]Var, 0, len(vars))}
 	for _, v := range vars {
+		if envRef {
+			v = Var{Key: v.Key, Kind: Env}
+		}
 		out.Vars = append(out.Vars, v)
 	}
 	SortVars(out.Vars)

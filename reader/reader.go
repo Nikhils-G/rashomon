@@ -93,6 +93,10 @@ const (
 	OpStop             // later input has no effect (bash stops sourcing at a syntax error)
 	OpReject           // the reader refuses the whole file: Outcome.OK = false
 	OpWarn             // the reader reported a problem and went on (for explain; not compared)
+	// OpEnvRefuse: the reader refuses the whole file in some environments but
+	// not in others (compose and bash ${C:?msg} with C unset). The file's effect
+	// then depends on the environment, so every key becomes Env (PROTOCOL merge rule).
+	OpEnvRefuse
 )
 
 // RuleID names one rule of one reader, for example "bash/squote". See Rule.

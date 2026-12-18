@@ -26,6 +26,8 @@ func (lineMachine) Step(s State, b byte, out []Event) (State, []Event) {
 		return st, append(out, Event{Op: OpExec, Rule: "t/exec"})
 	case b == '^':
 		return st, append(out, Event{Op: OpStop, Rule: "t/stop"})
+	case b == '?':
+		return st, append(out, Event{Op: OpEnvRefuse, Rule: "t/env-refuse"})
 	case b == '\n':
 		if st.inValue {
 			out = append(out, Event{Op: OpCommit, Kind: Value, Rule: "t/commit"})
@@ -90,6 +92,7 @@ func TestRunFoldsEvents(t *testing.T) {
 		{"reject wins", "A=1\n!\n", Outcome{OK: false}},
 		{"exec recorded", "A=@1\n", Outcome{OK: true, Exec: true, Vars: []Var{{Key: "A", Val: "1"}}}},
 		{"stop keeps earlier keys", "A=1\n^B=2\n", Outcome{OK: true, Vars: []Var{{Key: "A", Val: "1"}}}},
+		{"env refusal makes every key Env", "A=1\nB=?2\n", Outcome{OK: true, Vars: []Var{{Key: "A", Kind: Env}, {Key: "B", Kind: Env}}}},
 	}
 	for _, c := range cases {
 		got := Run(m, []byte(c.src))
