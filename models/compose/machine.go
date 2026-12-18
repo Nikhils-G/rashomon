@@ -15,12 +15,18 @@
 // Unicode trim, both quote kinds across lines, every escape and octal form,
 // unterminated quotes, $$, a literal $, $NAME, ${NAME}, ${NAME-d}, ${NAME:-d},
 // ${NAME+}, ${NAME:+}, ${NAME+alt} before any assignment, and every invalid
-// ${ (all rejects). Unknown (committed for the key, never guessed):
-//   - ${NAME?e} and ${NAME:?e}: env0 refuses the file, env1 accepts it;
+// ${ (all rejects). ${NAME?e} and ${NAME:?e} before any assignment: env0
+// refuses the file and env1 accepts it, so the model emits OpEnvRefuse at the
+// end (every key becomes Env), unless a key was Unknown: then the case stays an
+// abstention. A NAME over wire.MaxEnv1Name bytes is unset in env1 too: a reject.
+// Unknown (committed for the key, never guessed):
+//   - ${NAME?e} and ${NAME:?e} once an earlier assignment exists (it may set NAME);
 //   - '{' inside a default or alternate (brace counting skips a byte);
 //   - ${NAME+alt} with a non-empty alt once an earlier assignment exists;
 //   - U+017F or U+212A where a name could start or go on ((?i) folds them to s, k);
 //   - a bare key that is not [A-Za-z_][A-Za-z0-9_]* (env1 may not set it).
+//
+// A bare identifier key over 1024 bytes is unset in both environments: no key.
 //
 // Not modelled: an env0 value that happens to equal env1's "v1_<name>" text.
 package compose
@@ -87,7 +93,15 @@ type state struct {
 	kind  reader.Kind   // Value, Env or Unknown, for the current value
 	why   reader.RuleID // the rule that set kind
 	def   bool          // an earlier statement assigned a key
+	defs  string        // "\n"-joined keys assigned so far (env0 finds them in the file)
+	name  string        // the ${NAME so far, capped at maxName+1 bytes
+	req   uint8         // tReq: 1 for '?', 2 for ':?'
+	ref   bool          // a ${NAME?e} refuses the file in env0 only
+	unk   bool          // a key was committed Unknown
 }
+
+// maxName is wire.MaxEnv1Name: env1 sets no name longer than this.
+const maxName = 1024
 
 // Machine is the compose model.
 type Machine struct{}
@@ -198,6 +212,10 @@ func (s *state) end(out []reader.Event) []reader.Event {
 	case pQuote:
 		out = s.reject(ruleUnterminated, out)
 	}
+	// reader.Run would turn an Unknown key into Env, so an abstention stays one.
+	if s.ref && !s.unk && s.ph != pDead {
+		out = append(out, reader.Event{Op: reader.OpEnvRefuse, Rule: ruleRequired})
+	}
 	return out
 }
 
@@ -260,7 +278,7 @@ func (s *state) keyRune(r rune, rb string, out []reader.Event) []reader.Event {
 		}
 		if r == '\n' {
 			s.ph = pStart
-			return inherit(key, out)
+			return s.inherit(key, out)
 		}
 		s.ph, s.key = pVal0, key
 		s.ws, s.esc, s.octOn, s.oct, s.fb = "", false, false, "", ""
@@ -275,13 +293,14 @@ func (s *state) keyRune(r rune, rb string, out []reader.Event) []reader.Event {
 }
 
 // inherit handles a bare key. env0 sets nothing and env1 sets every identifier.
-func inherit(key string, out []reader.Event) []reader.Event {
-	if key == "" {
-		return out // nothing sets the empty name
+func (s *state) inherit(key string, out []reader.Event) []reader.Event {
+	if key == "" || isIdent(key) && len(key) > maxName {
+		return out // nothing sets the empty name; env1 sets no name this long
 	}
 	kind, rule := reader.Env, ruleInherit
 	if !isIdent(key) {
 		kind, rule = reader.Unknown, ruleInheritOdd
+		s.unk = true
 	}
 	return append(out,
 		reader.Event{Op: reader.OpBegin, Key: key, Rule: rule},
@@ -333,6 +352,11 @@ func (s *state) finish(out []reader.Event) []reader.Event {
 		rule = ruleCommit
 	}
 	s.def = true
+	if s.defs == "" {
+		s.defs = "\n"
+	}
+	s.defs += s.key + "\n"
+	s.unk = s.unk || s.kind == reader.Unknown
 	return append(out, reader.Event{Op: reader.OpCommit, Kind: s.kind, Rule: rule})
 }
 
@@ -393,11 +417,14 @@ func (s *state) qbyte(b byte, rule reader.RuleID, out []reader.Event) []reader.E
 }
 
 // octal resolves \0 + digits like strconv.UnquoteChar on \ + digits: exactly
-// three octal digits up to 377 give that code point, encoded as UTF-8.
+// three octal digits up to 377 give that code point, encoded as UTF-8. Any
+// other form is \ + digits: expandEscapes returns the match after it dropped
+// the 0 (parser.go#L226-L243).
 func (s *state) octal(out []reader.Event) []reader.Event {
 	d := s.oct
 	s.octOn, s.oct = false, ""
-	text := `\0` + d
+	// An invalid form keeps the rewritten match: "\0" + d minus its "0".
+	text := `\` + d
 	if len(d) == 3 {
 		v, ok := 0, true
 		for i := 0; i < 3; i++ {
@@ -513,13 +540,16 @@ func (s *state) tbyte(b byte, rule reader.RuleID, mayFold bool, out []reader.Eve
 	case tBrace:
 		switch {
 		case nameStart(b):
-			s.t = tBName
+			s.t, s.name = tBName, string([]byte{b})
 		default:
 			return s.reject(ruleInvalid, out)
 		}
 	case tBName, tColon:
 		switch {
 		case s.t == tBName && nameChar(b):
+			if len(s.name) <= maxName {
+				s.name += string([]byte{b})
+			}
 		case s.t == tBName && b == '}':
 			s.setEnv(ruleVar)
 			s.t = t0
@@ -531,6 +561,10 @@ func (s *state) tbyte(b byte, rule reader.RuleID, mayFold bool, out []reader.Eve
 		case b == '+':
 			s.t = tAlt
 		case b == '?':
+			s.req = 1
+			if s.t == tColon {
+				s.req = 2
+			}
 			s.t = tReq
 		default:
 			return s.reject(ruleInvalid, out)
@@ -539,9 +573,21 @@ func (s *state) tbyte(b byte, rule reader.RuleID, mayFold bool, out []reader.Eve
 		switch b {
 		case '}':
 			if s.t == tReq {
-				// env0 refuses the file, env1 passes it: no single reading.
-				s.setUnknown(ruleRequired)
-				return out
+				// The message holds no '{', so substituting it cannot fail.
+				// Lookup order: environment, then earlier keys of the file.
+				switch {
+				case strings.Contains(s.defs, "\n"+s.name+"\n"):
+					if s.req == 2 { // ':?' with an earlier value that may be empty
+						s.setUnknown(ruleRequired)
+						return out
+					}
+					s.setEnv(ruleRequired) // both environments find NAME
+				case len(s.name) > maxName: // unset in env1 too
+					return s.reject(ruleRequired, out)
+				default:
+					s.setEnv(ruleRequired)
+					s.ref = true
+				}
 			}
 			s.t = t0
 		case '{':

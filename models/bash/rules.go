@@ -31,6 +31,8 @@ const (
 	rUnit
 	rComsubExit
 	rArrayError
+	rRequired
+	rArray
 	nRules
 )
 
@@ -39,6 +41,7 @@ var ruleIDs = [nRules]reader.RuleID{
 	"bash/continuation", "bash/ansi-c", "bash/tilde", "bash/param", "bash/cmdsubst",
 	"bash/comment", "bash/command", "bash/prefix-assign", "bash/separator",
 	"bash/syntax-error", "bash/bad-subst", "bash/unknown", "bash/nul", "bash/unit", "bash/comsub-exit", "bash/array-error",
+	"bash/var-required", "bash/array",
 }
 
 func init() {
@@ -63,6 +66,8 @@ func init() {
 		reader.Rule{ID: ruleIDs[rNUL], Text: "NUL bytes are deleted on read, but the byte after a deleted NUL is not checked, so a second NUL in a row survives and cuts the file there; more than 256 deleted NULs refuse the file.", Source: src + "builtins/evalfile.c?h=bash-5.2 (_evalfile, the NUL loop)"},
 		reader.Rule{ID: ruleIDs[rComsubExit], Text: "A syntax error inside $(...) makes bash exit while sourcing, so no environment comes back: the file counts as refused.", Source: src + "parse.y?h=bash-5.2 (parse_comsub)"},
 		reader.Rule{ID: ruleIDs[rArrayError], Text: "A ; or ( inside NAME=(...) is an error bash recovers from: that command line is dropped, the rest of its input line is skipped, and sourcing goes on.", Source: src + "parse.y?h=bash-5.2 (parse_compound_assignment)"},
+		reader.Rule{ID: ruleIDs[rRequired], Text: "${NAME?word} and ${NAME:?word} with NAME unset print word and make the shell exit; env1 sets NAME, so the whole file depends on the environment.", Source: src + "subst.c?h=bash-5.2 (parameter_brace_expand_error)"},
+		reader.Rule{ID: ruleIDs[rArray], Text: "NAME=(...) makes NAME an array; set -a exports only scalars, so NAME leaves the environment, and a later NAME=x only sets NAME[0].", Source: src + "variables.c?h=bash-5.2 (make_env_array_from_var_list, array vars are skipped)"},
 		reader.Rule{ID: ruleIDs[rUnit], Text: "bash parses a whole command line before running it, so assignments and commands of a line take effect together when the line ends.", Source: src + "builtins/evalstring.c?h=bash-5.2 (parse_and_execute)"},
 	)
 }

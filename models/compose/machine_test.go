@@ -7,6 +7,7 @@ package compose
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -95,7 +96,16 @@ var cases = []struct {
 	{"default unset", "K=${a-x}\n", ok(env("K"))},
 	{"alt empty", "K=${a:+}x\n", ok(val("K", "x"))},
 	{"alt", "K=${a+y}\n", ok(env("K"))},
-	{"required abstains", "K=${a:?err}\n", ok(unk("K"))},
+	// ${NAME?e}: env0 refuses, env1 accepts, so every key is Env (PROTOCOL merge rule).
+	{"required env-refuse", "A=1\nB=${C:?missing}\nZ=end\n", ok(env("A"), env("B"), env("Z"))},
+	{"required no colon", "B=${C?missing}\nZ=end\n", ok(env("B"), env("Z"))},
+	{"required empty message", "K=${a?}x\n", ok(env("K"))},
+	{"required colon after own empty key abstains", "a=\nK=${a:?err}\n", ok(val("a", ""), unk("K"))},
+	{"required after own key", "a=\nK=${a?err}\n", ok(val("a", ""), env("K"))},
+	{"required with unknown key abstains", "K=${a?e}\na.b\n", ok(env("K"), unk("a.b"))},
+	{"required then invalid", "K=${a?e}\nZ=${\n", rejected},
+	{"required nested abstains", "K=${a?{}\n", ok(unk("K"))},
+	{"long bare key is unset", strings.Repeat("a", 1025) + "\n", ok()},
 	{"required unclosed", "K=${a?err\n", rejected},
 	{"dollar dollar", "K=$$a\n", ok(val("K", "$a"))},
 	{"dquote backslash dollar", `K="\$a"`, ok(val("K", "$a"))},
@@ -108,10 +118,11 @@ var cases = []struct {
 	{"invalid after var", "K=$a${ b}\n", rejected},
 	{"default across lines", "K=\"${a:-x\n}\"\n", rejected},
 	{"octal dollar", `K="\0044{a}"`, ok(env("K"))},
-	{"two octal digits literal", `K="\044"`, ok(val("K", `\044`))},
+	{"two octal digits lose the 0", `K="\044"`, ok(val("K", `\44`))},
 	{"dollar before backslash dollar", `K="$\${a}"`, ok(env("K"))},
 	{"octal above 177 is utf8", `K="\0377"`, ok(val("K", "\u00ff"))},
-	{"octal too big", `K="\0777"`, ok(val("K", `\0777`))},
+	{"octal too big", `K="\0777"`, ok(val("K", `\777`))},
+	{"bare backslash zero", `K="a\0\08x"`, ok(val("K", `a\\8x`))},
 	{"backslash c", `K="\c"`, ok(val("K", `\c`))},
 	{"nested default abstains", "K=${a:-${b}}\n", ok(unk("K"))},
 	// spec §2.3 and §2.4 quirks
