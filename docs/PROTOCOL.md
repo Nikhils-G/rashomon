@@ -85,7 +85,9 @@ docker run --rm --network none --read-only --tmpfs /w:rw,size=16m --cap-drop ALL
 ```
 
 - Each case runs in a fresh `bash --norc --noprofile` started with `env -i`, with a 2 s timeout.
-- `command_not_found_handle` logs any attempted command to fd 3.
+- **Every command is made unavailable:** `PATH` is an empty directory, and every bash builtin except the few the harness needs itself (`.`, `exec`) is disabled with `enable -n` before the case is sourced.
+  - So any attempt to run a command (a second word, `;`, `|`, `$(...)`, backticks, a function call, a redirection) fails with "not found", and `command_not_found_handle` logs it to fd 3: EXEC.
+  - A command substitution therefore yields empty output, which makes the reading deterministic. The value bash would have computed by really running commands is not modelled, because the status EXEC is what matters.
 - A static helper prints the resulting environment, separated by NUL.
 - Generated input is **never** executed on the host.
 
