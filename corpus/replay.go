@@ -6,8 +6,9 @@
 // records do not fully cover. That needs all seven models, because a digest
 // hashes the readings of all seven readers together.
 //
-// A model's Unknown is an abstention, not a mismatch, but only when every other
-// field (OK, Exec, the key set, the other keys' kinds and values) matches.
+// A case where the model reads any key as Unknown is an abstention for that
+// reader: it is counted, never compared (docs/PROTOCOL.md "Comparing a model
+// with the records"). Every other case must match exactly.
 // Missing or malformed testdata is an error, never a silent skip.
 package corpus
 
@@ -235,24 +236,16 @@ func replayFile(path string, o ReplayOptions, rep *ReplayReport, covered map[str
 	return nil
 }
 
-// compareOutcome: match is false on any difference outside the model's Unknown
-// keys; abstain is true when the model read some key as Unknown.
+// compareOutcome follows the PROTOCOL abstention rule: if the model reads any
+// key as Unknown, the whole case is an abstention (abstain true, not compared);
+// otherwise every field must be identical.
 func compareOutcome(real, model reader.Outcome) (match, abstain bool) {
-	if real.OK != model.OK || real.Exec != model.Exec || len(real.Vars) != len(model.Vars) {
-		return false, false
-	}
-	for i, m := range model.Vars {
-		r := real.Vars[i]
-		if m.Key != r.Key {
-			return false, false
-		}
+	for _, m := range model.Vars {
 		if m.Kind == reader.Unknown {
-			abstain = true
-		} else if m != r {
-			return false, false
+			return true, true
 		}
 	}
-	return true, abstain
+	return real.Equal(model), false
 }
 
 func lessMismatch(a, b Mismatch) bool {

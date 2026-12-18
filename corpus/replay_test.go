@@ -249,33 +249,38 @@ func TestReplayFixture(t *testing.T) {
 }
 
 func TestReplayUnknownIsAbstention(t *testing.T) {
+	// PROTOCOL: a case where the model reads any key as Unknown is an
+	// abstention for that reader, whatever the other fields say; a case
+	// without Unknown must match exactly.
 	dir := t.TempDir()
 	plain := stub{name: "bash"}
 	abst := stub{name: "bash", unknownDollar: true}
-	src := Sources{{Name: "D", Count: 3, File: func(i int) []byte {
-		return [][]byte{[]byte("K=$x\nZ=end\n"), []byte("K=$x\nZ=end\n"), []byte("K=$x\nZ=end\n")}[i]
-	}}}
+	files := [][]byte{[]byte("K=$x\nZ=end\n"), []byte("K=$x\nZ=end\n"), []byte("K=$x\nZ=end\n"), []byte("K=x\nZ=end\n")}
+	src := Sources{{Name: "D", Count: len(files), File: func(i int) []byte { return files[i] }}}
 	good := stubRecord(t, []reader.Machine{plain}, src, "D", 0)
-	// the Unknown key matches, but Z differs: a mismatch, not an abstention
 	badZ := stubRecord(t, []reader.Machine{plain}, src, "D", 1)
 	o := badZ.Out["bash"]
 	o.Vars = []reader.Var{o.Vars[0], {Key: "Z", Val: "END"}}
 	badZ.Out["bash"] = o
-	// the real program refused the file: Unknown does not excuse OK
 	refused := Record{Case: CaseID("D", 2), Out: map[string]reader.Outcome{"bash": {OK: false}}}
-	writeGz(t, filepath.Join(dir, "D-0000000-0000003.jsonl.gz"), []Record{good, badZ, refused})
+	// no Unknown in the model's reading here, so a difference is a mismatch
+	wrong := stubRecord(t, []reader.Machine{plain}, src, "D", 3)
+	o = wrong.Out["bash"]
+	o.Vars = []reader.Var{{Key: "K", Val: "y"}, o.Vars[1]}
+	wrong.Out["bash"] = o
+	writeGz(t, filepath.Join(dir, "D-0000000-0000004.jsonl.gz"), []Record{good, badZ, refused, wrong})
 
 	rep, err := Replay(ReplayOptions{Dir: dir, Models: []reader.Machine{abst}, Source: src})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := *rep.Readers["bash"]; got != (ReaderCounts{Unknown: 1, Mismatched: 2}) {
+	if got := *rep.Readers["bash"]; got != (ReaderCounts{Unknown: 3, Mismatched: 1}) {
 		t.Fatalf("bash: %+v", got)
 	}
 	var out bytes.Buffer
 	rep.WriteReport(&out)
-	if !strings.Contains(out.String(), `"Z": real value "END", model value "end"`) || strings.Contains(out.String(), `"K": real value`) {
-		t.Fatalf("diff should name Z only, not the abstained K:\n%s", out.String())
+	if !strings.Contains(out.String(), `"K": real value "y", model value "x"`) {
+		t.Fatalf("diff should name K of the non-abstained case:\n%s", out.String())
 	}
 }
 

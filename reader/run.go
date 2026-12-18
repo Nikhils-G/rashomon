@@ -75,7 +75,7 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 	}
 	out := Outcome{OK: true, Exec: exec, Vars: make([]Var, 0, len(vars))}
 	for _, v := range vars {
-		if envRef {
+		if envRef && v.Kind != Unknown { // an abstention stays visible
 			v = Var{Key: v.Key, Kind: Env}
 		}
 		out.Vars = append(out.Vars, v)
