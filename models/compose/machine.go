@@ -17,8 +17,7 @@
 // ${NAME+}, ${NAME:+}, ${NAME+alt} before any assignment, and every invalid
 // ${ (all rejects). ${NAME?e} and ${NAME:?e} before any assignment: env0
 // refuses the file and env1 accepts it, so the model emits OpEnvRefuse at the
-// end (every key becomes Env), unless a key was Unknown: then the case stays an
-// abstention. A NAME over wire.MaxEnv1Name bytes is unset in env1 too: a reject.
+// end (every key becomes Env; a key committed Unknown stays Unknown). A NAME over wire.MaxEnv1Name bytes is unset in env1 too: a reject.
 // Unknown (committed for the key, never guessed):
 //   - ${NAME?e} and ${NAME:?e} once an earlier assignment exists (it may set NAME);
 //   - '{' inside a default or alternate (brace counting skips a byte);
@@ -220,8 +219,8 @@ func (s *state) end(out []reader.Event) []reader.Event {
 	case pQuote:
 		out = s.reject(ruleUnterminated, out)
 	}
-	// reader.Run would turn an Unknown key into Env, so an abstention stays one.
-	if s.ref && !s.unk && s.ph != pDead {
+	// Every key becomes Env; reader.Run keeps a key committed Unknown Unknown.
+	if s.ref && s.ph != pDead {
 		out = append(out, reader.Event{Op: reader.OpEnvRefuse, Rule: ruleRequired})
 	}
 	return out

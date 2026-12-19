@@ -84,6 +84,7 @@ func refBuild(src []byte, ms []reader.Machine) Report {
 		}
 		rep.Keys = append(rep.Keys, group(k, rep.Readers, per))
 	}
+	markInValue(rep.Keys) // a pure step over the rows, the same in both builders
 	return rep
 }
 

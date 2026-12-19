@@ -85,6 +85,11 @@ type Row struct {
 	Key     string
 	Verdict Verdict
 	Groups  []Group
+	// InValue: some reader that read the file does not have this key, and its
+	// name occurs inside another key's value. Such a name may be bytes of a
+	// secret (the continuation lines of a multi-line value, which docker run
+	// reads as keys), so the outputs mask it like a value.
+	InValue bool
 }
 
 // Report is the whole check result. Path is for display only; Build leaves it empty.
@@ -237,7 +242,67 @@ func Build(src []byte, ms []reader.Machine) Report {
 		}
 		rep.Keys = append(rep.Keys, group(keys[n], rep.Readers, per))
 	}
+	markInValue(rep.Keys)
 	return rep
+}
+
+// markInValue sets Row.InValue. Only keys some reader does not have are
+// looked at, so an ordinary file costs nothing.
+func markInValue(rows []Row) {
+	var cand []int
+	for i, r := range rows {
+		for _, g := range r.Groups {
+			if g.Status == NotSet {
+				cand = append(cand, i)
+				break
+			}
+		}
+	}
+	if len(cand) == 0 {
+		return
+	}
+	type val struct {
+		row int
+		v   string
+	}
+	var vals []val
+	total := 0
+	for i, r := range rows {
+		for _, g := range r.Groups {
+			if g.Status == Value && g.Val != "" {
+				vals = append(vals, val{i, g.Val})
+				total += len(g.Val)
+			}
+		}
+	}
+	// shortcut: past about 64 MB of comparisons every candidate is masked (the
+	// safe side) instead of searched.
+	if len(cand)*total > 64<<20 {
+		for _, i := range cand {
+			rows[i].InValue = true
+		}
+		return
+	}
+	for _, i := range cand {
+		for _, v := range vals {
+			if v.row != i && rows[i].Key != "" && strings.Contains(v.v, rows[i].Key) {
+				rows[i].InValue = true
+				break
+			}
+		}
+	}
+}
+
+// InValueKeys returns the names Build marked InValue (fix and split mask them
+// in their key lists too).
+func (r Report) InValueKeys() map[string]bool {
+	m := map[string]bool{}
+	for _, k := range r.Keys {
+		if k.InValue {
+			m[k.Key] = true
+		}
+	}
+	return m
 }
 
 // keyReading ranks a command run first: it is the most important fact about a

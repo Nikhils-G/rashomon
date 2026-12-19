@@ -54,9 +54,9 @@ func runSplit(args []string, stdout, stderr io.Writer) int {
 		for _, k := range f.Keys {
 			switch k.Status {
 			case fix.Omitted:
-				omitted = append(omitted, report.KeyText(k.Key))
+				omitted = append(omitted, in.keyName(k.Key))
 			case fix.Undecided:
-				undecided = append(undecided, report.KeyText(k.Key))
+				undecided = append(undecided, in.keyName(k.Key))
 				exit = exitUndecided
 			}
 		}
@@ -72,7 +72,7 @@ func runSplit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if !failed && l.Minimal && len(l.Groups) > 1 {
-		writeBlocks(&b, in.res.Facts, l)
+		writeBlocks(&b, in, l)
 	}
 	if _, err := io.WriteString(stdout, b.String()); err != nil {
 		return exitInput

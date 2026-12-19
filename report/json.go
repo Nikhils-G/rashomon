@@ -26,8 +26,13 @@ type jsonRow struct {
 }
 
 type jsonKey struct {
-	Key    string `json:"key"` // escaped
-	KeyB64 string `json:"key_b64"`
+	Key    *string `json:"key,omitempty"` // escaped; left out for a masked InValue name
+	KeyB64 *string `json:"key_b64,omitempty"`
+	// InValue rows: the name may be bytes of a secret (report.Row.InValue);
+	// with values hidden only its length and fingerprint are written.
+	InValue bool   `json:"key_in_value,omitempty"`
+	KeyLen  *int   `json:"key_len,omitempty"`
+	KeyFP   string `json:"key_fp,omitempty"`
 	jsonRow
 }
 
@@ -58,7 +63,15 @@ func WriteJSON(w io.Writer, r Report, o Options) error {
 		doc.Values = "shown"
 	}
 	for _, k := range r.Keys {
-		doc.Keys = append(doc.Keys, jsonKey{Key: Escape(k.Key), KeyB64: base64.StdEncoding.EncodeToString([]byte(k.Key)), jsonRow: toJSONRow(k, &o)})
+		jk := jsonKey{InValue: k.InValue, jsonRow: toJSONRow(k, &o)}
+		if k.InValue && !o.ShowValues {
+			n := len(k.Key)
+			jk.KeyLen, jk.KeyFP = &n, o.fp(k.Key)
+		} else {
+			e, b := Escape(k.Key), base64.StdEncoding.EncodeToString([]byte(k.Key))
+			jk.Key, jk.KeyB64 = &e, &b
+		}
+		doc.Keys = append(doc.Keys, jk)
 		switch k.Verdict {
 		case Match:
 			doc.Summary.Match++

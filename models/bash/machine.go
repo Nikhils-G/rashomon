@@ -42,7 +42,7 @@
 //     was exported earlier (reader.Run cannot delete a key) or ")" is followed by a word byte.
 //
 //   - ${NAME?w} and ${NAME:?w}: env0 exits there, env1 goes on, so every key is Env
-//     (OpEnvRefuse, emitted only when no key is Unknown, so an abstention stays one).
+//     (OpEnvRefuse; a key committed Unknown stays Unknown, so an abstention stays one).
 //
 //   - A name set earlier in the file expands, inside an assignment, to the file's value
 //     when that value is exact (Value); otherwise Unknown. ~ uses the file's own HOME,
@@ -294,10 +294,10 @@ func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
 	return s.envRefuse(s.end(out))
 }
 
-// envRefuse emits OpEnvRefuse for a pending ${NAME?w}, unless a key was
-// Unknown: reader.Run would turn that key into Env and hide the abstention.
+// envRefuse emits OpEnvRefuse for a pending ${NAME?w}: env0 exits there, so
+// every key is Env. A key committed Unknown stays Unknown (reader.Run keeps it).
 func (s *state) envRefuse(out []reader.Event) []reader.Event {
-	if s.ref && !s.unk && s.mode != mLost {
+	if s.ref && s.mode != mLost {
 		s.ref = false
 		out = append(out, ev(reader.OpEnvRefuse, rRequired))
 	}

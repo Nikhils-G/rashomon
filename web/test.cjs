@@ -102,8 +102,10 @@ function hostileFixtures(dir, rel = "") {
   if (realPkg) console.log(`vendored parse() equals the dotenv package's parse(Buffer) on ${pkgSame}/${files.length} fixtures`);
 
   // 3. typed input: no value in the rendered HTML until show values
-  const secrets = ["hunter2-zz9-ab", "q7 w8#x9", "multi\nline-s3cr3t", "<b>tag-v4l</b>", "zq9x"];
-  const typed = "S1=" + secrets[0] + "\nS2=\"" + secrets[1] + "\"\nS3=\"" + secrets[2] + "\"\nexport S4='" + secrets[3] + "'\nS5=$(echo hidden-cmd-v5l)\nS6=" + secrets[4] + "\n";
+  // S7: docker run reads the continuation line of a multi-line value as a key
+  // of its own, so that key's name is bytes of the secret.
+  const secrets = ["hunter2-zz9-ab", "q7 w8#x9", "multi\nline-s3cr3t", "<b>tag-v4l</b>", "zq9x", "v7-ghp\nghpSecretPartZ7"];
+  const typed = "S1=" + secrets[0] + "\nS2=\"" + secrets[1] + "\"\nS3=\"" + secrets[2] + "\"\nexport S4='" + secrets[3] + "'\nS5=$(echo hidden-cmd-v5l)\nS6=" + secrets[4] + "\nS7=\"" + secrets[5] + "\n\"\n";
   const tb = app.utf8(typed);
   const ta = app.analyze(api, tb, "case.env");
   const ledger = app.ledgerNotes({ realCases: 8631, mismatches: 0 });
@@ -132,6 +134,7 @@ function hostileFixtures(dir, rel = "") {
     }
   }
   if (!shown.includes("hunter2-zz9")) fail("show values does not show the value (the leak test would be vacuous)");
+  if (!shown.includes("ghpSecretPartZ7")) fail("show values does not show the key docker run reads from S7's second line (the S7 check would be vacuous)");
   console.log(`typed input: ${leaks} value leaks in the masked render`);
   const fake = { real: { "npm-dotenv": { agree: true }, compose: { agree: false, abstain: false, differ: ["K<x>"] }, "docker-run": { agree: false, abstain: true } } };
   const banner = app.renderBanner(fake);

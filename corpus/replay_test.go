@@ -269,8 +269,9 @@ func TestReplayFixture(t *testing.T) {
 
 func TestReplayUnknownIsAbstention(t *testing.T) {
 	// PROTOCOL: a case where the model reads any key as Unknown is an
-	// abstention for that reader, whatever the other fields say; a case
-	// without Unknown must match exactly.
+	// abstention for that reader, but the keys it is sure of must still match
+	// (unless the real program refused the file); a case without Unknown must
+	// match exactly.
 	dir := t.TempDir()
 	plain := stub{name: "bash"}
 	abst := stub{name: "bash", unknownDollar: true}
@@ -293,13 +294,17 @@ func TestReplayUnknownIsAbstention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := *rep.Readers["bash"]; got != (ReaderCounts{Unknown: 3, Mismatched: 1}) {
+	// good and refused abstain; badZ (Z sure but wrong next to an Unknown K)
+	// and wrong (no Unknown) are mismatches.
+	if got := *rep.Readers["bash"]; got != (ReaderCounts{Unknown: 2, Mismatched: 2}) {
 		t.Fatalf("bash: %+v", got)
 	}
 	var out bytes.Buffer
 	rep.WriteReport(&out)
-	if !strings.Contains(out.String(), `"K": real value "y", model value "x"`) {
-		t.Fatalf("diff should name K of the non-abstained case:\n%s", out.String())
+	for _, want := range []string{`"K": real value "y", model value "x"`, `"Z": real value "END", model value "end"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("diff should hold %s:\n%s", want, out.String())
+		}
 	}
 }
 

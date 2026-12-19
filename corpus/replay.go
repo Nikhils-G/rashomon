@@ -254,13 +254,32 @@ func compareInto(c *ReaderCounts, real, model reader.Outcome) bool {
 
 // CompareOutcome follows the PROTOCOL abstention rule: if the model reads any
 // key as Unknown, or could not follow the whole file (Outcome.Unknown), the
-// case is an abstention (abstain true, not compared); otherwise every field
-// must be identical.
+// case is an abstention (abstain true); otherwise every field must be
+// identical. An abstention with Unknown keys is still checked where the model
+// is sure: every key it reads as something other than Unknown must be in the
+// real reading with the same kind and value, unless the real program refused
+// the file. OK, Exec and real keys the model does not name are not compared
+// then (the unknown construct may refuse, run a command or name another key).
 func CompareOutcome(real, model reader.Outcome) (match, abstain bool) {
-	if Abstains(model) {
+	if model.Unknown {
 		return true, true
 	}
-	return real.Equal(model), false
+	if !Abstains(model) {
+		return real.Equal(model), false
+	}
+	if !real.OK {
+		return true, true
+	}
+	got := make(map[string]reader.Var, len(real.Vars))
+	for _, v := range real.Vars {
+		got[v.Key] = v
+	}
+	for _, v := range model.Vars {
+		if r, ok := got[v.Key]; v.Kind != reader.Unknown && (!ok || r != v) {
+			return false, true
+		}
+	}
+	return true, true
 }
 
 // Abstains reports whether a model's reading is an abstention.

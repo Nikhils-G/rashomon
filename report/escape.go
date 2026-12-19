@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -90,6 +91,16 @@ type Options struct {
 }
 
 // fp is Fingerprint(o.key(), v).
+// KeyLabel is how a key name is printed: KeyText, or, for a name that may be
+// bytes of a secret (Row.InValue) while values are hidden, its length and
+// fingerprint like a value.
+func (o *Options) KeyLabel(key string, inValue bool) string {
+	if inValue && !o.ShowValues {
+		return "key len=" + strconv.Itoa(len(key)) + " fp=" + o.fp(key)
+	}
+	return KeyText(key)
+}
+
 func (o *Options) fp(v string) string {
 	if o.mac == nil {
 		o.mac = hmac.New(sha256.New, o.key())

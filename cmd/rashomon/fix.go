@@ -49,6 +49,20 @@ type fixInput struct {
 	ms      []reader.Machine
 	res     fix.Result
 	timeout time.Duration
+	// keyName prints a key name as check does: masked like a value when it
+	// may be bytes of a secret and values are hidden (see keyNamer); fpKey is
+	// the one fingerprint key of this run's output.
+	keyName func(string) string
+	fpKey   []byte
+}
+
+// keyNamer returns fixInput.keyName. Which names may be bytes of a secret
+// (report.Row.InValue) is decided over every registered reader, whatever
+// --for says, so leaving a reader out cannot unmask one.
+func keyNamer(src []byte, show bool, fpKey []byte) func(string) string {
+	hidden := report.Build(src, reader.All()).InValueKeys()
+	o := &report.Options{ShowValues: show, FPKey: fpKey}
+	return func(k string) string { return o.KeyLabel(k, hidden[k]) }
 }
 
 // loadFix parses FILE --as --for --timeout --max-bytes (plus the flags already defined
@@ -95,10 +109,16 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 	if in.src, code, err = readInput(in.path, *maxBytes); err != nil {
 		return fail(code, "%s: %v", report.Escape(in.path), err)
 	}
+	show := false // split has no --show-values: its names are always masked
+	if f := fl.Lookup("show-values"); f != nil {
+		show = f.Value.String() == "true"
+	}
+	in.fpKey = newFPKey()
+	in.keyName = keyNamer(in.src, show, in.fpKey)
 	lim := fixLimits
 	lim.Deadline, in.timeout = time.Now().Add(*timeout), *timeout
 	stop := progress(stderr, name, *timeout)
-	in.res, err = fixPlan(in.src, fix.Options{Truth: in.as, Readers: in.ms, Split: *splitFiles, Limits: lim})
+	in.res, err = fixPlan(in.src, fix.Options{Truth: in.as, Readers: in.ms, Split: *splitFiles, Limits: lim, KeyName: in.keyName})
 	stop()
 	if err != nil {
 		return fail(exitInput, "%s: %v", report.Escape(in.path), err)
@@ -147,7 +167,7 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 		rep = stderr
 	}
 	var b strings.Builder
-	exit := writeFixReport(&b, in, *splitFiles, *show, newFPKey())
+	exit := writeFixReport(&b, in, *splitFiles, *show, in.fpKey)
 	unverified := false // --real could not run some selected reader's real program
 	if *real && (exit == exitAgree || exit == exitUndecided) {
 		switch realReadBack(&b, in, *harness, *show) {
@@ -280,13 +300,13 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 	}
 	width := 0
 	for _, k := range in.res.Files[0].Keys {
-		width = max(width, len(report.KeyText(k.Key)))
+		width = max(width, len(in.keyName(k.Key)))
 	}
 	for _, f := range in.res.Files {
 		fmt.Fprintf(b, "\nfile %s: %s\n", report.Escape(filePath(in, f)), strings.Join(names(f.Readers), " "))
 		impossible := false
 		for _, k := range f.Keys {
-			line := fmt.Sprintf("  %-*s  %-10s  %s", width, report.KeyText(k.Key), k.Status, keyDetail(k, show, fpKey))
+			line := fmt.Sprintf("  %-*s  %-10s  %s", width, in.keyName(k.Key), k.Status, keyDetail(k, show, fpKey))
 			b.WriteString(strings.TrimRight(line, " ") + "\n")
 			switch k.Status {
 			case fix.Impossible:
@@ -309,13 +329,13 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 			}
 			continue
 		}
-		b.WriteString("  " + readBackLine(f) + "\n  wire it in:\n")
+		b.WriteString("  " + readBackLine(f, in.keyName) + "\n  wire it in:\n")
 		for _, m := range f.Readers {
 			fmt.Fprintf(b, "    %-13s  %s\n", m.Name(), wiring(m.Name(), filePath(in, f)))
 		}
 	}
 	if splitFiles && !failed && len(in.res.Layout.Groups) > 1 && in.res.Layout.Minimal {
-		writeBlocks(b, in.res.Facts, in.res.Layout)
+		writeBlocks(b, in, in.res.Layout)
 	}
 	return exit
 }
@@ -340,11 +360,11 @@ func expanded(k fix.Key) string {
 // readBackLine says exactly what the model read-back checked (fix.readBack):
 // every kept, rewritten or omitted key. A key left untouched (UNDECIDED,
 // NO_INTENT) is not checked, so it is named rather than claimed.
-func readBackLine(f fix.File) string {
+func readBackLine(f fix.File, keyName func(string) string) string {
 	var open []string
 	for _, k := range f.Keys {
 		if k.Status != fix.Kept && k.Status != fix.Rewritten && k.Status != fix.Omitted {
-			open = append(open, report.KeyText(k.Key))
+			open = append(open, keyName(k.Key))
 		}
 	}
 	if len(open) == 0 {
@@ -378,7 +398,7 @@ func writeTrouble(b *strings.Builder, in fixInput) bool {
 	for _, k := range in.res.Facts.Keys {
 		timed = timed || slices.Contains(k.C.Stops, prove.TimeLimit)
 		for i, set := range k.Unproved {
-			fmt.Fprintf(b, "internal error: %s {%s}: certificate check failed: %s\n", report.KeyText(k.Key), strings.Join(names(pick(in.res.Facts.Readers, set)), " "), report.Escape(k.Errs[i].Error()))
+			fmt.Fprintf(b, "internal error: %s {%s}: certificate check failed: %s\n", in.keyName(k.Key), strings.Join(names(pick(in.res.Facts.Readers, set)), " "), report.Escape(k.Errs[i].Error()))
 			failed = true
 		}
 	}
@@ -395,7 +415,8 @@ func writeTrouble(b *strings.Builder, in fixInput) bool {
 
 // writeBlocks prints the minimality certificate: every layout with fewer
 // files puts one of these inside one file.
-func writeBlocks(b *strings.Builder, f split.Facts, l split.Layout) {
+func writeBlocks(b *strings.Builder, in fixInput, l split.Layout) {
+	f := in.res.Facts
 	pick := func(set []int) string {
 		var out []string
 		for _, i := range set {
@@ -415,9 +436,9 @@ func writeBlocks(b *strings.Builder, f split.Facts, l split.Layout) {
 		case bl.Group != 0:
 			fmt.Fprintf(b, "  {%s}: their one file fails the model read-back: %s\n", pick(group), strings.Join(bl.Problems, "; "))
 		case bl.Set != nil:
-			fmt.Fprintf(b, "  %s: %s (certificate checked)\n", report.KeyText(bl.Key), conflictText(strings.Fields(pick(bl.Set))))
+			fmt.Fprintf(b, "  %s: %s (certificate checked)\n", in.keyName(bl.Key), conflictText(strings.Fields(pick(bl.Set))))
 		default:
-			fmt.Fprintf(b, "  %s: {%s} can never hold the value (certificate checked), {%s} can\n", report.KeyText(bl.Key), pick(bl.Cannot), pick(bl.Can))
+			fmt.Fprintf(b, "  %s: {%s} can never hold the value (certificate checked), {%s} can\n", in.keyName(bl.Key), pick(bl.Cannot), pick(bl.Can))
 		}
 	}
 }
@@ -458,6 +479,16 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(e, "'", `'\''`) + "'"
 }
 
+// yamlWord quotes s for a YAML line: plain when shellWord would leave it
+// plain, else a single-quoted scalar, where a quote is doubled.
+func yamlWord(s string) string {
+	e := report.Escape(s)
+	if plainWord.MatchString(e) {
+		return e
+	}
+	return "'" + strings.ReplaceAll(e, "'", "''") + "'"
+}
+
 // wiring is how one reader is pointed at path.
 func wiring(name, path string) string {
 	switch name {
@@ -476,7 +507,7 @@ func wiring(name, path string) string {
 	case "node-env-file":
 		return "node --env-file=" + shellWord(path) + " app.js"
 	case "compose":
-		return "env_file: " + shellWord(path)
+		return "env_file: " + yamlWord(path)
 	case "docker-run":
 		return "docker run --env-file " + shellWord(path) + " IMAGE"
 	case "bash":

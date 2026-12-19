@@ -31,7 +31,7 @@ func WriteText(w io.Writer, r Report, o Options) error {
 	var n [3]int
 	loose := 0 // keys every reader reads alike, but not as a fixed value
 	for _, k := range r.Keys {
-		writeRow(bw, KeyText(k.Key), k, &o)
+		writeRow(bw, o.KeyLabel(k.Key, k.InValue), k, &o)
 		if k.Verdict == Match && !k.Groups[0].Fixed() {
 			loose++
 			continue

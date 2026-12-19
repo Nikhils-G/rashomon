@@ -331,12 +331,19 @@ func fixFile(src []byte, optsJSON string, splitFiles bool) string {
 	if err != nil {
 		return errJSON(err)
 	}
-	res, err := fix.Fix(src, fix.Options{Truth: asM, Readers: ms, Split: splitFiles, Limits: prove.Limits{MaxStates: fixMaxStates}})
+	// A key name that may be bytes of a secret (report.Row.InValue) is masked
+	// in the problem and reason texts; the page masks it in its key lists.
+	hidden := report.Build(src, reader.All()).InValueKeys()
+	mask := &report.Options{}
+	keyName := func(k string) string { return mask.KeyLabel(k, hidden[k]) }
+	res, err := fix.Fix(src, fix.Options{Truth: asM, Readers: ms, Split: splitFiles, Limits: prove.Limits{MaxStates: fixMaxStates}, KeyName: keyName})
 	if err != nil {
 		return errJSON(err)
 	}
 	type key struct {
 		Key       string     `json:"key"`
+		KeyLen    int        `json:"key_len"`
+		InValue   bool       `json:"key_in_value,omitempty"`
 		Status    string     `json:"status"`
 		Reason    string     `json:"reason,omitempty"`
 		Conflicts [][]string `json:"conflicts,omitempty"`
@@ -365,7 +372,7 @@ func fixFile(src []byte, optsJSON string, splitFiles bool) string {
 			}
 		}
 		for _, k := range f.Keys {
-			ff.Keys = append(ff.Keys, key{Key: report.Escape(k.Key), Status: k.Status.String(), Reason: k.Reason, Conflicts: k.Conflicts})
+			ff.Keys = append(ff.Keys, key{Key: report.Escape(k.Key), KeyLen: len(k.Key), InValue: hidden[k.Key], Status: k.Status.String(), Reason: k.Reason, Conflicts: k.Conflicts})
 		}
 		doc.Files = append(doc.Files, ff)
 	}
@@ -373,9 +380,9 @@ func fixFile(src []byte, optsJSON string, splitFiles bool) string {
 		set := func(idx []int) string { return strings.Join(names(pick(res.Facts.Readers, idx)), " ") }
 		for _, bl := range res.Layout.Blocks {
 			if bl.Set != nil {
-				doc.Why = append(doc.Why, fmt.Sprintf("%s: {%s} have no common spelling (certificate checked)", report.KeyText(bl.Key), set(bl.Set)))
+				doc.Why = append(doc.Why, fmt.Sprintf("%s: {%s} have no common spelling (certificate checked)", keyName(bl.Key), set(bl.Set)))
 			} else {
-				doc.Why = append(doc.Why, fmt.Sprintf("%s: {%s} can never hold the value (certificate checked), {%s} can", report.KeyText(bl.Key), set(bl.Cannot), set(bl.Can)))
+				doc.Why = append(doc.Why, fmt.Sprintf("%s: {%s} can never hold the value (certificate checked), {%s} can", keyName(bl.Key), set(bl.Cannot), set(bl.Can)))
 			}
 		}
 	}

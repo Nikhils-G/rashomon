@@ -125,6 +125,14 @@ function renderBanner(a) {
   return '<div class="banner" role="alert">' + ICON.bad + "<div><strong>model and real code disagree: this is a bug in Rashomon</strong><ul>" + items + "</ul></div></div>";
 }
 
+// keyText: a key name as the page prints it. A name the report marks
+// key_in_value may be bytes of a secret (a continuation line of a multi-line
+// value that docker run reads as a key): it is masked like a value.
+function keyText(k, show) {
+  if (!k.key_in_value || show) return k.key;
+  return "key, " + (k.key_b64 !== undefined ? unb64(k.key_b64).length : k.key_len) + " bytes";
+}
+
 function renderTable(a, show, ledger) {
   const cells = modelCells(a.report);
   let h = '<table><caption>How each reader reads each key</caption><thead><tr><th scope="col">key</th>';
@@ -140,7 +148,7 @@ function renderTable(a, show, ledger) {
     const tags = [""];
     for (const c of row) if (c.status === "value" && !tags.includes(c.value_b64)) tags.push(c.value_b64);
     const differ = k.verdict === "differs" || row.some((c, i) => REAL.includes(READERS[i]) && !same(c, cells[k.key_b64][READERS[i]]));
-    h += '<tr><th scope="row"><code>' + esc(k.key) + "</code>" + (differ ? ' <span class="differs">readers differ</span>' : "") + "</th>";
+    h += '<tr><th scope="row"><code>' + esc(keyText(k, show)) + "</code>" + (differ ? ' <span class="differs">readers differ</span>' : "") + "</th>";
     row.forEach((c, i) => {
       const r = READERS[i];
       let t = chip(c, tags, show);
@@ -220,14 +228,15 @@ function sourceLink(s) {
 
 // renderExplain: the document of `rashomon explain --json --show-values`
 // (wasm explain), masked unless show. A rule's text and link come once per reader.
-function renderExplain(d, show) {
+function renderExplain(d, show, masked) {
+  const name = masked && !show ? "the selected key" : d.key;
   const tags = [""];
   for (const r of d.readings) if (r.status === "value" && !tags.includes(r.value_b64)) tags.push(r.value_b64);
-  let h = "<table><caption>Why each reader reads <code>" + esc(d.key) + "</code> as it does</caption><tbody>";
+  let h = "<table><caption>Why each reader reads <code>" + esc(name) + "</code> as it does</caption><tbody>";
   for (const r of d.readings) {
     const tag = REAL.includes(r.reader) ? '<span class="tag real">real code (rules: our model)</span>' : '<span class="tag model">model</span>';
     h += '<tr><th scope="row">' + esc(LABEL[r.reader] || r.reader) + tag + "</th><td>" + chip(r, tags, show) + '<ul class="causes">';
-    if (!r.causes.length) h += "<li>no line of the file assigns <code>" + esc(d.key) + "</code></li>";
+    if (!r.causes.length) h += "<li>no line of the file assigns <code>" + esc(name) + "</code></li>";
     const told = {};
     for (const c of r.causes) {
       let what = WHAT[c.event] || c.event;
@@ -242,7 +251,7 @@ function renderExplain(d, show) {
     if (r.more_skipped) h += "<li>and " + r.more_skipped + " more skipped lines</li>";
     h += "</ul></td></tr>";
   }
-  return h + "</tbody></table><p><strong><code>" + esc(d.key) + "</code>: " + esc(d.verdict) + "</strong></p>";
+  return h + "</tbody></table><p><strong><code>" + esc(name) + "</code>: " + esc(d.verdict) + "</strong></p>";
 }
 
 function renderFix(f, show, base) {
@@ -252,7 +261,7 @@ function renderFix(f, show, base) {
     const name = base + file.suffix;
     h += "<section class=file><h4><code>" + esc(name) + "</code> for " + file.readers.map((r) => esc(LABEL[r])).join(", ") + "</h4>";
     h += '<button type="button" data-download="' + i + '">download ' + esc(name) + "</button>";
-    h += "<ul>" + file.keys.map((k) => "<li><code>" + esc(k.key) + "</code> " + esc(k.status) + (k.reason ? ": " + esc(k.reason) : "") +
+    h += "<ul>" + file.keys.map((k) => "<li><code>" + esc(keyText(k, show)) + "</code> " + esc(k.status) + (k.reason ? ": " + esc(k.reason) : "") +
       (k.conflicts ? " (conflicts: " + k.conflicts.map((s) => "{" + s.map(esc).join(" ") + "}").join(" ") + ")" : "") + "</li>").join("") + "</ul>";
     h += file.problems.length ? "<p class=bug>model read-back FAILED: " + file.problems.map(esc).join("; ") + "</p>" : "<p class=note>model read-back: every reader reads every key as intended.</p>";
     h += show ? "<pre><code>" + file.lines.map((l) => esc(l)).join("\n") + "</code></pre>" : "<p class=note>File contents hidden (" + unb64(file.b64).length + " bytes): turn on show values, or download.</p>";
@@ -325,7 +334,7 @@ async function boot() {
     $("table").innerHTML = renderTable(st.a, show(), ledger);
     $("reproduce").innerHTML = renderReproduce(st.example);
     $("download-case").hidden = !!st.example;
-    $("explain-out").innerHTML = st.explain ? renderExplain(st.explain, show()) : "";
+    $("explain-out").innerHTML = st.explain ? renderExplain(st.explain, show(), st.a.report.keys.some((k) => k.key_in_value && k.key_b64 === $("explain-key").value)) : "";
     $("prove-out").innerHTML = st.prove ? renderProve(st.prove, show()) : "";
     $("prove-cert").hidden = !(st.prove && st.prove.status === "impossible");
     $("fix-out").innerHTML = st.fix ? renderFix(st.fix, show(), st.name) : "";
@@ -337,7 +346,7 @@ async function boot() {
       st.a = analyze(api, bytes, name);
       // Both key menus list the file's keys; explain starts on the key with the most different readings.
       const most = st.a.report.keys.reduce((best, k) => (!best || k.readings.length > best.readings.length ? k : best), null);
-      const opts = st.a.report.keys.map((k) => '<option value="' + esc(k.key_b64) + '">' + esc(k.key) + "</option>").join("");
+      const opts = st.a.report.keys.map((k) => '<option value="' + esc(k.key_b64) + '">' + esc(keyText(k, !!st.example)) + "</option>").join("");
       for (const id of ["prove-key", "explain-key"]) {
         const keySel = $(id);
         const prev = keySel.value;

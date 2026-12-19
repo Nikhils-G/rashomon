@@ -42,6 +42,9 @@ type Options struct {
 	Readers []reader.Machine // in reader.Names order
 	Split   bool
 	Limits  prove.Limits
+	// KeyName names a key in File.Problems (nil: report.KeyText). The CLI
+	// passes check's rule, which masks a name that may be bytes of a secret.
+	KeyName func(string) string
 }
 
 // Key is the outcome for one key in one file.
@@ -83,6 +86,14 @@ type entry struct {
 	comment    int    // offset in the value of an inline comment the truth reader ignores, or -1
 	tail       int    // offset of the blanks before that comment
 	why        string // not located: why; nothing else is set
+}
+
+// keyName is Options.KeyName, or report.KeyText.
+func (fx *fixer) keyName(k string) string {
+	if fx.o.KeyName != nil {
+		return fx.o.KeyName(k)
+	}
+	return report.KeyText(k)
 }
 
 type fixer struct {
@@ -426,19 +437,19 @@ func (fx *fixer) readBack(f File) []string {
 		for _, v := range o.Vars {
 			got[v.Key] = v
 			if v.Kind == reader.Unknown {
-				probs = append(probs, fmt.Sprintf("%s cannot read %s (the model abstains)", m.Name(), report.KeyText(v.Key)))
+				probs = append(probs, fmt.Sprintf("%s cannot read %s (the model abstains)", m.Name(), fx.keyName(v.Key)))
 			}
 			if !fx.keys[v.Key] {
-				probs = append(probs, fmt.Sprintf("%s sets %s, which %s does not", m.Name(), report.KeyText(v.Key), fx.o.Truth.Name()))
+				probs = append(probs, fmt.Sprintf("%s sets %s, which %s does not", m.Name(), fx.keyName(v.Key), fx.o.Truth.Name()))
 			}
 		}
 		for _, k := range f.Keys {
 			v, set := got[k.Key]
 			switch {
 			case (k.Status == Kept || k.Status == Rewritten) && (!set || v.Kind != reader.Value || v.Val != string(k.Value)):
-				probs = append(probs, fmt.Sprintf("%s does not read %s as intended", m.Name(), report.KeyText(k.Key)))
+				probs = append(probs, fmt.Sprintf("%s does not read %s as intended", m.Name(), fx.keyName(k.Key)))
 			case k.Status == Omitted && set:
-				probs = append(probs, fmt.Sprintf("%s still sets the omitted %s", m.Name(), report.KeyText(k.Key)))
+				probs = append(probs, fmt.Sprintf("%s still sets the omitted %s", m.Name(), fx.keyName(k.Key)))
 			}
 		}
 	}
