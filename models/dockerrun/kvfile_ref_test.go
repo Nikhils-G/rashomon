@@ -19,6 +19,12 @@ import (
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-SnippetCopyrightText: Docker, Inc.
+// whiteSpaces and parseKeyValueFile: docker/cli v29.1.3 pkg/kvfile/kvfile.go,
+// unmodified. See THIRD_PARTY_NOTICES.
+
 const whiteSpaces = " \t"
 
 func parseKeyValueFile(r io.Reader, lookupFn func(string) (string, bool)) ([]string, error) {
@@ -71,6 +77,8 @@ func parseKeyValueFile(r io.Reader, lookupFn func(string) (string, bool)) ([]str
 	}
 	return lines, scanner.Err()
 }
+
+// SPDX-SnippetEnd
 
 var identWord = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 
