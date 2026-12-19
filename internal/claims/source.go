@@ -6,6 +6,7 @@ package claims
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -24,6 +25,9 @@ var sourceDirs = []string{"reader", "models", "prove", "certcheck", "split", "fi
 func SourceHash(root string) (string, error) {
 	var paths []string
 	for _, d := range sourceDirs {
+		if _, err := os.Stat(filepath.Join(root, d)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		err := filepath.WalkDir(filepath.Join(root, d), func(p string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return err
