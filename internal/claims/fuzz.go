@@ -27,6 +27,7 @@ type FuzzFragment struct {
 	SeedsAfter     int    `json:"testdata_corpus_after"`
 	Command        string `json:"command"`
 	Finished       string `json:"finished_utc"`
+	SourceSHA256   string `json:"source_sha256,omitempty"` // SourceHash of the code fuzzed
 }
 
 // FuzzFragments reads every ledger/fuzz/*.json in name order. None is no

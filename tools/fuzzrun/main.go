@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Nikhils-G/rashomon/internal/claims"
 )
 
 const module = "github.com/Nikhils-G/rashomon"
@@ -43,6 +45,7 @@ type Fragment struct {
 	SeedsAfter     int    `json:"testdata_corpus_after"`
 	Command        string `json:"command"`
 	Finished       string `json:"finished_utc"`
+	SourceSHA256   string `json:"source_sha256,omitempty"` // claims.SourceHash of the code fuzzed
 }
 
 // Target is one fuzz function in one package (import path).
@@ -91,6 +94,9 @@ func run(t Target, d time.Duration, gover, cache string) Fragment {
 	cacheDir := filepath.Join(cache, "fuzz", t.Pkg, t.Name)
 	seedDir := filepath.Join(t.rel(), "testdata", "fuzz", t.Name)
 	f := Fragment{Package: t.rel(), Target: t.Name, GoVersion: gover, CacheBefore: count(cacheDir), SeedsBefore: count(seedDir)}
+	if h, err := claims.SourceHash("."); err == nil {
+		f.SourceSHA256 = h
+	}
 	args := []string{"-n", "10", "go", "test", "./" + t.rel(), "-run", "^$", "-fuzz", "^" + t.Name + "$", "-fuzztime", d.String(), "-parallel", "2"}
 	f.Command = "GOMAXPROCS=2 nice " + strings.Join(args, " ")
 	cmd := exec.Command("nice", args...)

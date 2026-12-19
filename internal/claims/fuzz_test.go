@@ -17,8 +17,15 @@ func TestFuzzCampaign(t *testing.T) {
 	if len(frags) == 0 {
 		t.Skip("no fragment in ledger/fuzz yet")
 	}
+	src, err := SourceHash(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ran := map[string]bool{}
 	for _, f := range frags {
+		if f.SourceSHA256 != "" && f.SourceSHA256 != src {
+			t.Errorf("%s.%s was fuzzed on other code (source %s, now %s): run go run ./tools/fuzzrun again", f.Package, f.Target, f.SourceSHA256[:12], src[:12])
+		}
 		ran[f.Package+"."+f.Target] = true
 		if f.Crashers != 0 || f.Failure != "" || f.SeedsAfter != f.SeedsBefore {
 			t.Errorf("%s.%s: %d crashers (%s)", f.Package, f.Target, f.Crashers, f.Failure)

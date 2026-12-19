@@ -50,6 +50,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Nikhils-G/rashomon/internal/claims"
 )
 
 // Site is one mutant as a fragment lists it.
@@ -90,6 +92,9 @@ type Fragment struct {
 	Finished  string   `json:"finished_utc"`
 	TimedOut  []string `json:"timed_out"`
 	Survivors []Site   `json:"survivors"`
+	// SourceSHA256 is claims.SourceHash of the code mutated, tests included
+	// (a -rerun after adding tests records the new one).
+	SourceSHA256 string `json:"source_sha256,omitempty"`
 }
 
 func main() {
@@ -148,6 +153,9 @@ func main() {
 		f.TimeoutS = int(timeout.Seconds())
 		f.Seconds += int(time.Since(start).Seconds())
 		f.Finished = time.Now().UTC().Format(time.RFC3339)
+		if h, err := claims.SourceHash("."); err == nil {
+			f.SourceSHA256 = h
+		}
 		tally(&f, ms, results, *rerun)
 		mergeWhys(&f, filepath.Join(*out, "survivors.json"))
 		check(os.MkdirAll(*out, 0o755))

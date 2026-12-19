@@ -41,6 +41,8 @@ type MutationFragment struct {
 	Finished  string         `json:"finished_utc"`
 	TimedOut  []string       `json:"timed_out"`
 	Survivors []MutationSite `json:"survivors"`
+	// SourceSHA256 is SourceHash of the code mutated (absent in older fragments).
+	SourceSHA256 string `json:"source_sha256,omitempty"`
 }
 
 // MutationFragments reads every ledger/mutation/*.json in name order, except
