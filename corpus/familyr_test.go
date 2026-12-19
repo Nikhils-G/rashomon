@@ -30,7 +30,7 @@ func TestFamilyR(t *testing.T) {
 	}
 	count := map[string]int{}
 	for i := 0; i < f.Count; i++ {
-		b, feats := realisticFile(i)
+		b, feats := realisticFile(seedR, i)
 		if !bytes.Equal(b, f.File(i)) || !bytes.Equal(b, FamilyR().File(i)) {
 			t.Fatalf("R/%d is not deterministic", i)
 		}

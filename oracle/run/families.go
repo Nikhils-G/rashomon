@@ -21,5 +21,5 @@ func family(c config) (corpus.Family, []string, error) {
 	if f, ok := corpus.FamilyByName(c.family); ok {
 		return f, nil, nil
 	}
-	return corpus.Family{}, nil, fmt.Errorf("unknown family %q (want A, A2, B, C, E, R, D or F)", c.family)
+	return corpus.Family{}, nil, fmt.Errorf("unknown family %q (want A, A2, B, C, E, R, S, D or F)", c.family)
 }

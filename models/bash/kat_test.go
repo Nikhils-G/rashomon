@@ -15,7 +15,7 @@ import (
 // bash readings under sandbox v2 (every program start refused, so a command
 // named by a path is attempted and marked, like a bare name). An env0 known
 // answer pins Exec, the keys set, and every value the model reads as exact.
-// Only the constructs outside the fragment (pipes, subshells, &, exec,
+// Only the constructs outside the fragment (pipes, subshells, && and &>, exec,
 // process substitution, function definitions, quotes and redirections inside
 // $(...)) may abstain.
 //
@@ -26,7 +26,7 @@ func TestKATv2Extra(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mayAbstain := map[string]bool{"subshell": true, "background": true, "exec-builtin": true,
+	mayAbstain := map[string]bool{"subshell": true, "exec-builtin": true,
 		"forged-dump": true, "exec-function": true, "pipeline": true, "process-subst": true,
 		"bash-by-path-subst": true, "no-exec-no-mark": true,
 		// bash's own variables the model reads as unknown (models/bash/special.go)
@@ -40,7 +40,17 @@ func TestKATv2Extra(t *testing.T) {
 		"pol-read": true, "pol-trap": true, "pol-source": true, "pol-eval": true, "pol-set-a-off": true,
 		"p-func-quote-closed": true, "p-cont-word": true, "p-subshell-brace-word": true, "echo-cmd": true,
 		"backticks-builtins-v2": true, "temp-for-builtin-v2": true, "timeout-v2": true, "builtin-set-v2": true,
-		"echo-options": true, "echo-lines": true, "export-alone-subst": true}
+		"echo-options": true, "echo-lines": true, "export-alone-subst": true,
+		// & and ${NAME-w} forms outside the fragment (&&, &>, & after an error; words with
+		// other bytes, two parts that depend on the environment, other operators)
+		"amp-badsubst": true, "amp-cont-amp": true, "amp-cont-gt": true, "amp-double": true, "amp-pipe": true,
+		"amp-readonly": true, "amp-readonly-then": true, "amp-redir": true, "amp-required": true, "amp-uid": true,
+		"def-amp-in": true, "def-array": true, "def-colon-only": true, "def-dollar-word": true, "def-equals-op": true,
+		"def-export-same": true, "def-glob": true, "def-hash-name": true, "def-in-cmd": true, "def-in-subst": true,
+		"def-nested": true, "def-plus-env-then": true, "def-pos": true, "def-same-twice": true, "def-semi": true,
+		"def-set-env": true, "def-space": true, "def-then-ref": true, "def-tilde": true, "def-two": true,
+		"def-uid": true, "def-unclosed": true,
+		"def-crafted-equal": true} // two such parts give the same text in both envs: Unknown, not Env
 	type katCase struct {
 		Name, File, Env string
 		Want            struct {

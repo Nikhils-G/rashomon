@@ -14,12 +14,22 @@ import (
 	"strings"
 )
 
-const seedR = 0x7261736872 // "rashr"
+const (
+	seedR = 0x7261736872 // "rashr"
+	seedS = 0x7261736873 // "rashs"
+)
 
 // FamilyR: 2,000 realistic .env files of 3 to 15 lines (a multi-line quoted
 // PEM value counts as one line).
 func FamilyR() Family {
-	return Family{Name: "R", Count: 2000, File: func(i int) []byte { b, _ := realisticFile(i); return b }}
+	return Family{Name: "R", Count: 2000, File: func(i int) []byte { b, _ := realisticFile(seedR, i); return b }}
+}
+
+// FamilyS is family R's generator with another seed: a second realistic
+// sample, recorded after a model change that looked at family R, so it is
+// out of sample for that change.
+func FamilyS() Family {
+	return Family{Name: "S", Count: 2000, File: func(i int) []byte { b, _ := realisticFile(seedS, i); return b }}
 }
 
 var (
@@ -182,9 +192,10 @@ func (f *rfile) value() (string, bool) {
 	return string(rune('0'+r.IntN(10))) + string(rune('0'+r.IntN(10))), false
 }
 
-// realisticFile builds case i of family R and returns the features it holds.
-func realisticFile(i int) ([]byte, map[string]bool) {
-	f := &rfile{r: rand.New(rand.NewPCG(seedR, uint64(i))), feats: map[string]bool{}}
+// realisticFile builds case i of the realistic family with this seed and
+// returns the features it holds.
+func realisticFile(seed uint64, i int) ([]byte, map[string]bool) {
+	f := &rfile{r: rand.New(rand.NewPCG(seed, uint64(i))), feats: map[string]bool{}}
 	r := f.r
 	used := map[string]bool{}
 	var b strings.Builder

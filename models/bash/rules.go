@@ -34,6 +34,7 @@ const (
 	rRequired
 	rArray
 	rSpecial
+	rDefault
 	nRules
 )
 
@@ -42,7 +43,7 @@ var ruleIDs = [nRules]reader.RuleID{
 	"bash/continuation", "bash/ansi-c", "bash/tilde", "bash/param", "bash/cmdsubst",
 	"bash/comment", "bash/command", "bash/prefix-assign", "bash/separator",
 	"bash/syntax-error", "bash/bad-subst", "bash/unknown", "bash/nul", "bash/unit", "bash/comsub-exit", "bash/array-error",
-	"bash/var-required", "bash/array", "bash/special-var",
+	"bash/var-required", "bash/array", "bash/special-var", "bash/param-default",
 }
 
 func init() {
@@ -60,16 +61,17 @@ func init() {
 		reader.Rule{ID: ruleIDs[rComment], Text: "A # at the start of a word starts a comment that runs to the end of the line.", Source: src + "parse.y?h=bash-5.2 (read_token, shellcomment)"},
 		reader.Rule{ID: ruleIDs[rCommand], Text: "A word that is not an assignment is a command; in the sandbox a program is not found or refused, so the file is Exec. The builtins : true false echo export declare typeset readonly unset start no program.", Source: src + "execute_cmd.c?h=bash-5.2 (execute_disk_command, command_not_found_handle)"},
 		reader.Rule{ID: ruleIDs[rPrefix], Text: "Assignments before a command word only go into that command's environment, so the shell keeps none of them.", Source: src + "execute_cmd.c?h=bash-5.2 (execute_simple_command)"},
-		reader.Rule{ID: ruleIDs[rSeparator], Text: "; ends a simple command; an empty command before ; (or ;;) is a syntax error.", Source: src + "parse.y?h=bash-5.2 (simple_list1)"},
+		reader.Rule{ID: ruleIDs[rSeparator], Text: "; ends a simple command; an empty command before ; (or ;;) is a syntax error. An unquoted & also ends one and runs it in a background subshell: its assignments never reach the shell, a program it starts still runs, and the rest of the line is the next command; inside quotes & is a plain byte.", Source: src + "parse.y?h=bash-5.2 (simple_list1); execute_cmd.c?h=bash-5.2 (execute_command_internal, asynchronous)"},
 		reader.Rule{ID: ruleIDs[rSyntax], Text: "A syntax error (unexpected token, quote open at end of file) discards the whole command line and stops sourcing; earlier lines stay set.", Source: src + "builtins/evalstring.c?h=bash-5.2 (parse_and_execute)"},
 		reader.Rule{ID: ruleIDs[rBadSubst], Text: "${} is a bad substitution: the rest of that command line is discarded and sourcing goes on with the next line.", Source: src + "subst.c?h=bash-5.2 (parameter_brace_expand, exp_jump_to_top_level)"},
-		reader.Rule{ID: ruleIDs[rUnknown], Text: "The input uses a construct outside the model's fragment (arrays, redirections, pipes, arithmetic, ${...} operators), so the model does not guess whether a command runs or what any later line sets: the whole reading is an abstention.", Source: src + "parse.y?h=bash-5.2"},
+		reader.Rule{ID: ruleIDs[rUnknown], Text: "The input uses a construct outside the model's fragment (arrays, redirections, pipes, arithmetic, most ${...} operators), so the model does not guess whether a command runs or what any later line sets: the whole reading is an abstention.", Source: src + "parse.y?h=bash-5.2"},
 		reader.Rule{ID: ruleIDs[rNUL], Text: "NUL bytes are deleted on read, but the byte after a deleted NUL is not checked, so a second NUL in a row survives and cuts the file there; more than 256 deleted NULs refuse the file.", Source: src + "builtins/evalfile.c?h=bash-5.2 (_evalfile, the NUL loop)"},
 		reader.Rule{ID: ruleIDs[rComsubExit], Text: "A syntax error inside $(...) makes bash exit while sourcing, so no environment comes back: the file counts as refused.", Source: src + "parse.y?h=bash-5.2 (parse_comsub)"},
 		reader.Rule{ID: ruleIDs[rArrayError], Text: "A ; or ( inside NAME=(...) is an error bash recovers from: that command line is dropped, the rest of its input line is skipped, and sourcing goes on.", Source: src + "parse.y?h=bash-5.2 (parse_compound_assignment)"},
 		reader.Rule{ID: ruleIDs[rRequired], Text: "${NAME?word} and ${NAME:?word} with NAME unset print word and make the shell exit; env1 sets NAME, so the whole file depends on the environment.", Source: src + "subst.c?h=bash-5.2 (parameter_brace_expand_error)"},
 		reader.Rule{ID: ruleIDs[rArray], Text: "NAME=(...) makes NAME an array; set -a exports only scalars, so NAME leaves the environment, and a later NAME=x only sets NAME[0].", Source: src + "variables.c?h=bash-5.2 (make_env_array_from_var_list, array vars are skipped)"},
 		reader.Rule{ID: ruleIDs[rSpecial], Text: "bash sets some variables itself: $IFS, $BASH, $BASH_VERSION, $OPTIND and a few more read as fixed text; UID, EUID, PPID, SHELLOPTS and BASHOPTS are readonly (the assignment fails and the rest of its line is dropped); arrays and dynamic variables such as GROUPS or RANDOM ignore an assignment; variables that change with time or the process read as unknown.", Source: src + "variables.c?h=bash-5.2 (initialize_shell_variables, uidset, set_ppid, initialize_dynamic_variables, special_vars)"},
+		reader.Rule{ID: ruleIDs[rDefault], Text: "${NAME:-word} gives word when NAME is unset or empty, else its value; ${NAME-word} only when unset; ${NAME:+word} and ${NAME+word} give word when NAME is set (and not empty), else nothing. A NAME the file did not set is unset in env0 and set in env1, so the value depends on the environment.", Source: src + "subst.c?h=bash-5.2 (parameter_brace_expand, parameter_brace_expand_rhs)"},
 		reader.Rule{ID: ruleIDs[rUnit], Text: "bash parses a whole command line before running it, so assignments and commands of a line take effect together when the line ends.", Source: src + "builtins/evalstring.c?h=bash-5.2 (parse_and_execute)"},
 	)
 }

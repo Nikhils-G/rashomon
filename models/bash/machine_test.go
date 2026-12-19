@@ -185,7 +185,7 @@ func TestLostIsFileUnknown(t *testing.T) {
 		{"A=1\nid > /w/x\nZ=end\n", out(true, "A", "v", "1", "Z", "v", "end")},
 		{"A=1 && true\nrm -rf /tmp/x\n", out(true, "A", "v", "1")},
 		{"true || id\n", out(true)},
-		{"id &\n", out(true)},
+		{"A=1 &>f\nZ=end\n", out(true, "A", "v", "1", "Z", "v", "end")}, // &> is a redirection
 		{"{ id; }\n", out(true)},
 		{"A=1\n! id\n", out(true, "A", "v", "1")},
 		{"if true; then A=1; fi\n", out(true)},
@@ -208,6 +208,10 @@ func TestLostIsFileUnknown(t *testing.T) {
 	// A command alone on its line, with nothing outside the fragment, is still a known Exec.
 	if got := reader.Run(Machine{}, []byte("A=1\ncurl\n")); !same(got, out(true, "A", "v", "1")) {
 		t.Errorf("plain command: got %+v", got)
+	}
+	// So is a command in the background (amp-cmd in oracle/kat/bash-v2-extra.jsonl).
+	if got := reader.Run(Machine{}, []byte("id &\n")); !same(got, out(true)) {
+		t.Errorf("background command: got %+v", got)
 	}
 }
 
@@ -366,6 +370,7 @@ func TestCommitNamesWhy(t *testing.T) {
 		{"UID=1000\n", "UID", "bash/special-var"},
 		{"A=$PATH\n", "A", "bash/special-var"},
 		{"A=~/x\n", "A", "bash/tilde"},
+		{"A=${N:-x}\n", "A", "bash/param-default"},
 		{"NOTE=hello # comment\n", "NOTE", "bash/comment"},
 		{"A=1 B=2 # c\n", "B", "bash/comment"},
 		{"A=1\n", "A", "bash/unit"},

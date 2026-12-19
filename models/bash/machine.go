@@ -13,6 +13,10 @@
 //     assignments; ";" separates simple commands; "#" at a word start is a comment.
 //     A command named by a path (/usr/bin/id, ./x) is the same: the sandbox refuses
 //     every program start, so bash reports it not found or not executable (Exec).
+//     An unquoted "&" also ends one and runs it in a background subshell: none of
+//     its assignments reach the shell (NAME=v&k=1 sets only k), a command there still
+//     tries to run a program (Exec), and the rest of the line is the next command;
+//     "&" with no command before it is a syntax error.
 //
 //   - Builtins (no Exec): export, declare and typeset with NAME=value and NAME words
 //     (NAME=value values expand as assignments, plus brace expansion: unknown);
@@ -44,6 +48,14 @@
 //   - ${NAME?w} and ${NAME:?w}: env0 exits there, env1 goes on, so every key is Env
 //     (OpEnvRefuse; a key committed Unknown stays Unknown, so an abstention stays one).
 //
+//   - ${NAME-w}, ${NAME:-w}, ${NAME+w}, ${NAME:+w} in a value, w plain bytes (name
+//     bytes, UTF-8, . : / - , @ % + = #): a NAME the file set gives its value or w
+//     (the colon forms treat empty as unset), one it unset gives w or nothing, bash's
+//     fixed text (IFS, BASH_VERSION, OPTIND...) likewise; any other NAME is unset in
+//     env0 and v1_NAME in env1, so the value is Env (Unknown when another part of
+//     it also depends on the environment). As a command argument the text does not
+//     matter; in a command word with literal bytes it is an unknown part.
+//
 //   - A name set earlier in the file expands, inside an assignment, to the file's value
 //     when that value is exact (Value); otherwise Unknown. ~ uses the file's own HOME,
 //     ~root is /root (the image's /etc/passwd).
@@ -64,8 +76,11 @@
 // OUTSIDE (Unknown): bash's variables that vary or change the reader (SHLVL, LINENO,
 // EPOCHSECONDS assigned; IFS, POSIXLY_CORRECT, BASH_COMPAT assigned; $RANDOM, $LINENO,
 // $PPID, $BASH and the like read; POSIXLY_CORRECT, POSIX_PEDANTIC, EPOCHREALTIME or
-// EPOCHSECONDS anywhere in the file, which env1 imports), NAME[...]=, +=, redirections, pipes, &, &&, ||, subshells
-// and groups, arithmetic, ${...} operators, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
+// EPOCHSECONDS anywhere in the file, which env1 imports), NAME[...]=, +=, redirections, pipes,
+// && and &>, || , subshells and groups, arithmetic, the other ${...} operators and a
+// ${NAME-w} word with any other byte (quotes, $, \, ~, braces, blanks) or of bash's
+// other variables, & after a bad substitution, ${NAME?w}, a readonly error, readonly or
+// unset, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
 // $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
 // and ., command words that may expand to nothing, substitutions holding anything
 // else, more than 256 NUL bytes; every other builtin, and builtins with options,
@@ -154,6 +169,15 @@ const (
 	bReq   // the word of ${NAME?w} or ${NAME:?w}
 	bReqSQ // a single-quoted part of that word
 	bReqDQ // a double-quoted part of that word
+	bDef   // the word of ${NAME-w}, ${NAME:-w}, ${NAME+w} or ${NAME:+w} (dact says what its bytes do)
+)
+
+// What the bytes of a ${NAME-w} family word do (defaultOp decides at the operator).
+const (
+	dUse      uint8 = iota + 1 // the word is the expansion in both envs
+	dSkip                      // the word is discarded in both envs
+	dEnvMinus                  // env0 gives the word, env1 gives v1_NAME
+	dEnvPlus                   // env0 gives nothing, env1 gives the word
 )
 
 // state is comparable: buffers are strings. sc and pend hold encoded assignments.
@@ -200,6 +224,10 @@ type state struct {
 	subSeek                 bool   // mSeek is inside $(...): a syntax error there makes bash exit
 	inner, innerBI          bool   // innerRun: the text of a substitution / a builtin that may print ran there
 	commentLine             bool   // only inside one Step: the line being flushed ended in a comment
+	ampJust                 bool   // the last byte was an & that ended a command (see step)
+	dact                    uint8  // inside a ${NAME-w} family word: what its bytes do
+	dword                   string // that word while it is a prefix of v1_NAME, else "\xff" (bounded by pname)
+	dflt                    bool   // a ${NAME-w} that depends on the environment made this value Env
 }
 
 // Builtins bash runs without starting a program (sandbox v2 leaves them
@@ -393,6 +421,16 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			// it decides, as if the continuation were not there
 		default:
 			s.pidJust = false
+		}
+	}
+	if s.ampJust {
+		switch {
+		case b == '&' || b == '>':
+			return s.lose(out) // && (an AND list) and &> (a redirection): not modelled
+		case b == '\\' && !s.esc, b == '\n' && s.esc:
+			// a line continuation: the byte after it decides
+		default:
+			s.ampJust = false
 		}
 	}
 	if s.esc {
@@ -678,7 +716,9 @@ func (s *state) blank(b byte, out []reader.Event) []reader.Event {
 		default:
 			return s.syntax(out)
 		}
-	case b == '&' || b == '|' || b == '<' || b == '>':
+	case b == '&':
+		return s.background(out)
+	case b == '|' || b == '<' || b == '>':
 		return s.lose(out)
 	case b == '\\':
 		s.esc = true // a word starts with an escaped byte, or a continuation
@@ -902,6 +942,8 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 			s.brace = bReq
 		case s.brace == bName && b == ':':
 			s.brace = bColon
+		case s.brace == bName && (b == '-' || b == '+'):
+			return s.defaultOp(b == '+', false, out)
 		case quoteLike || isOperator(b):
 			return s.lose(out)
 		default:
@@ -944,10 +986,29 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 			return s.lose(out)
 		}
 	case bColon:
-		if b != '?' {
+		switch b {
+		case '?':
+			s.brace = bReq
+		case '-', '+':
+			return s.defaultOp(b == '+', true, out)
+		default:
 			return s.lose(out)
 		}
-		s.brace = bReq
+	case bDef:
+		switch {
+		case b == '}':
+			s.defaultEnd()
+		case !isDefaultByte(b):
+			return s.lose(out) // quotes, expansions, ~, blanks, braces, operators: not modelled
+		case s.dact == dUse:
+			s.add(b, rDefault)
+		case s.dact == dEnvMinus || s.dact == dEnvPlus:
+			if w := s.dword + str(b); s.dword != idOther && strings.HasPrefix("v1_"+s.pname, w) {
+				s.dword = w
+			} else {
+				s.dword = idOther
+			}
+		}
 	case bReq:
 		switch {
 		case b == '}':
@@ -989,6 +1050,89 @@ func (s *state) required(out []reader.Event) []reader.Event {
 	s.envWhy(xFull, rRequired) // env1: a value, never empty
 	s.ref, s.mode = true, s.ret
 	return out
+}
+
+// defaultOp starts the word of ${NAME-w} (plus false) or ${NAME+w}; the colon
+// forms treat an empty value as unset (subst.c parameter_brace_expand_rhs).
+// Only a value word is modelled. NAME's state decides here what the word's
+// bytes do: a name the file set gives its value; one it unset, or bash's fixed
+// text (refExact), is the same in both envs; any other is unset in env0 and
+// v1_NAME in env1 (defaultEnd). Other variables bash sets itself: outside.
+func (s *state) defaultOp(plus, colon bool, out []reader.Event) []reader.Event {
+	n := s.pname
+	s.brace, s.dact = bDef, dSkip
+	switch {
+	case special(n) && !s.isSet(n) && refExact[n] == "" || len(n) > maxName:
+		return s.lose(out)
+	case s.wtype == wArg:
+		return out // an argument of a command or of echo: its text does not matter
+	case s.wtype == wCmd && s.lit:
+		s.unknown() // a command word with literal bytes runs whatever its text (endWord)
+		return out
+	case s.wtype != wAssign:
+		return s.lose(out)
+	case s.isSet(n):
+		v, ok := s.fileVal(n)
+		if !ok || s.bi != biNone && holds(s.sc.s, n) {
+			s.unknown() // not exact, or a builtin's word, expanded before its assignments
+			return out
+		}
+		s.useOrValue(plus, !colon || v != "", v, rParam)
+	case inSet(s.unsets, n):
+		s.useOrValue(plus, false, "", rParam) // unset in env1 too
+	case refExact[n] != "":
+		s.useOrValue(plus, true, refExact[n], rSpecial) // set in both, never empty
+	case plus:
+		s.dact = dEnvPlus
+	default:
+		s.dact = dEnvMinus
+	}
+	return out
+}
+
+// useOrValue: + gives the word when NAME counts as set, else nothing; - gives
+// NAME's value v when it counts as set, else the word.
+func (s *state) useOrValue(plus, set bool, v string, rule uint8) {
+	s.dact = dSkip
+	if plus == set {
+		s.dact = dUse
+	}
+	if !plus && set {
+		for i := 0; i < len(v); i++ {
+			s.add(v[i], rule)
+		}
+	}
+}
+
+// defaultEnd closes a ${NAME-w} family expansion. For a NAME the file did not
+// set, the two envs give different text unless the word is exactly v1_NAME (-)
+// or empty (+). The value is then Env only while no other part of it depends
+// on the environment (dflt, envWhy): two such parts could spell the same text
+// in both envs (${N-v1_Nx}${N+x}), so a second one makes it Unknown.
+func (s *state) defaultEnd() {
+	same := s.dact == dEnvMinus && s.dword == "v1_"+s.pname || s.dact == dEnvPlus && s.dword == ""
+	switch {
+	case s.dact == dUse || s.dact == dSkip:
+	case same:
+		for i := 0; i < len(s.dword); i++ {
+			s.add(s.dword[i], rDefault)
+		}
+	case s.kind == reader.Env:
+		s.unknown()
+	default:
+		// self: env1's text may spell v1_<key>, so the key is unchanged there (endWord).
+		self := s.dact == dEnvPlus || strings.HasPrefix("v1_"+s.key, s.val.s+"v1_"+s.pname)
+		s.envWhy(xVar, rDefault)
+		s.dflt, s.self = true, s.self || self
+	}
+	s.exp |= xFull
+	s.mode, s.pname, s.dact, s.dword = s.ret, "", 0, ""
+}
+
+// isDefaultByte reports the bytes a ${NAME-w} word may hold in the model:
+// literal there, never expanded, split or opening a nested construct.
+func isDefaultByte(b byte) bool {
+	return isNameByte(b) || b >= 0x80 || strings.IndexByte(".:/-,@%+=#", b) >= 0
 }
 
 // named finishes the expansion of s.pname ($NAME, ${NAME}; ${#NAME} when
@@ -1223,6 +1367,10 @@ func (s *state) env(class uint8) { s.envWhy(class, rParam) }
 // so the commit names why (flush).
 func (s *state) envWhy(class, rule uint8) {
 	s.exp |= class
+	if s.dflt && s.wtype == wAssign {
+		s.unknown() // a second part that depends on the environment (defaultEnd)
+		return
+	}
 	if s.wtype == wAssign && s.kind == reader.Value {
 		s.kind, s.val, s.vrule = reader.Env, text{}, text{s: str(rule)}
 	}
@@ -1319,7 +1467,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		}
 	}
 	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, text{}, "", text{}, text{}, ""
-	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK = false, 0, false, false, false
+	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK, s.dflt = false, 0, false, false, false, false
 	return out
 }
 
@@ -1439,6 +1587,25 @@ func (s *state) endSC() {
 		}
 	}
 	s.sc, s.scAny, s.scCmd, s.scExec, s.scDiscard, s.scSoft, s.nwords, s.bi = text{}, false, false, false, false, 0, 0, biNone
+}
+
+// background ends a simple command at an unquoted & (parse.y simple_list1):
+// bash runs it in a forked subshell, so none of its assignments reach this
+// shell, while a program it starts still counts (the worker waits for the job).
+// The rest of the line is the next command. & with no command before it is a
+// syntax error. Outside: a bad substitution, ${NAME?w}, a readonly error and
+// readonly or unset, whose effects the model applies before the line ends.
+func (s *state) background(out []reader.Event) []reader.Event {
+	switch {
+	case !s.scAny:
+		return s.syntax(out)
+	case s.scDiscard || s.ref || s.roLine || s.bi == biReadonly || s.bi == biUnset:
+		return s.lose(out)
+	}
+	s.sc = text{}
+	s.endSC()
+	s.ampJust = true
+	return out
 }
 
 // flush runs the finished command line: its assignments and commands take effect.
