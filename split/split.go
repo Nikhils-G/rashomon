@@ -18,6 +18,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
 	"github.com/Nikhils-G/rashomon/prove"
@@ -63,12 +64,38 @@ var checkCert = certcheck.Check
 
 // Analyze runs prove.MinimalConflicts for every key and checks every proof.
 // Keys are independent, so they run side by side on GOMAXPROCS goroutines.
+// With a deadline, every key first gets a fair slice of the time (the time
+// left over the rounds the workers need), so a key whose search does not close
+// cannot use up the time the other keys need; keys that the slice cut short are
+// searched again with whatever time is left.
 func Analyze(wants []Want, readers []reader.Machine, lim prove.Limits) Facts {
 	f := Facts{Readers: readers}
 	if len(wants) > 0 {
 		f.Keys = make([]Key, len(wants))
 	}
-	Each(len(wants), func(i int) { f.Keys[i] = analyze(wants[i], readers, lim) })
+	if lim.Deadline.IsZero() {
+		Each(len(wants), func(i int) { f.Keys[i] = analyze(wants[i], readers, lim) })
+		return f
+	}
+	workers := min(len(wants), runtime.GOMAXPROCS(0))
+	rounds := (len(wants) + workers - 1) / max(workers, 1)
+	slice := time.Until(lim.Deadline) / time.Duration(max(rounds, 1))
+	Each(len(wants), func(i int) {
+		first := lim
+		if d := time.Now().Add(slice); d.Before(lim.Deadline) {
+			first.Deadline = d
+		}
+		f.Keys[i] = analyze(wants[i], readers, first)
+	})
+	var again []int
+	for i, k := range f.Keys {
+		if slices.Contains(k.C.Stops, prove.TimeLimit) {
+			again = append(again, i)
+		}
+	}
+	if time.Now().Before(lim.Deadline) {
+		Each(len(again), func(j int) { f.Keys[again[j]] = analyze(wants[again[j]], readers, lim) })
+	}
 	return f
 }
 
