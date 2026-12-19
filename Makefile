@@ -5,6 +5,7 @@
 #   make slice    family A up to length 3 (8,421 cases), D and F, each run twice
 #   make certify  every family, each run twice (hours: bash dominates)
 #   make len5     A values of length 5: digests, quarantine and ledger only (hours)
+#   make release  static rashomon binaries for five platforms in dist/, with SHA256SUMS
 #
 # Machine budget: GOMAXPROCS=2, 4 harness processes at once under nice, and
 # each bulk container capped at half a CPU (RASHOMON_CPUS, read by the
@@ -15,7 +16,7 @@ GO ?= go
 export GOMAXPROCS = 2
 RUN = nice -n 15 $(GO) run "./oracle/run" -workers 4
 
-.PHONY: kat slice certify len5
+.PHONY: kat slice certify len5 release
 
 kat:
 	$(GO) test -p 2 -tags real -count=1 -v "./oracle/katrun"
@@ -60,3 +61,17 @@ len5:
 		echo "len5: $$name exit $$rc $$(date -u +%FT%TZ)"; \
 		if [ $$rc -ne 0 ] && [ $$rc -ne 2 ]; then exit $$rc; fi; \
 	done
+
+# Static binaries for people without Go (selftest, check, explain, prove, split
+# and fix need nothing else; spot and fix --real need the checkout, see README).
+# -trimpath: a binary built this way finds no checkout by itself (--repo).
+RELEASE = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
+release:
+	mkdir -p dist
+	@for t in $(RELEASE); do \
+		os=$${t%/*}; arch=$${t#*/}; ext=; [ $$os = windows ] && ext=.exe; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build -trimpath -ldflags='-s -w' -o "dist/rashomon-$$os-$$arch$$ext" "./cmd/rashomon" || exit 1; \
+		echo "dist/rashomon-$$os-$$arch$$ext"; \
+	done
+	cd dist && sha256sum rashomon-* > SHA256SUMS
+	./dist/rashomon-linux-amd64 selftest
