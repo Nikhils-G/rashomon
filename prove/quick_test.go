@@ -137,8 +137,7 @@ func TestCanonKeepsReadings(t *testing.T) {
 
 // pathAccepts follows one spelling through a lane exactly as Search does.
 func pathAccepts(m reader.Machine, key string, value, s []byte) verdict {
-	l := &lane{m: m, key: key, val: string(value), ids: map[slot]int32{}}
-	l.bounded, _ = m.(reader.Bounded)
+	l := newLane(m, key, value)
 	st, v := slot{st: m.Start()}, live
 	for _, b := range append([]byte(key+"="), s...) {
 		if st, v = l.feed(st, b, false); v != live {
@@ -146,4 +145,22 @@ func pathAccepts(m reader.Machine, key string, value, s []byte) verdict {
 		}
 	}
 	return l.accepts(st)
+}
+
+// TestEscapedFallback: a value with a CR whose search runs out of states gets
+// the \r-escaped double-quoted spelling, marked as maybe not the shortest; the
+// fallback never answers for no readers.
+func TestEscapedFallback(t *testing.T) {
+	py, _ := reader.Get("python-dotenv")
+	v := []byte(" #\r")
+	r := Solve("K", v, []reader.Machine{py}, Limits{MaxStates: 2000})
+	if r.Status != SAT || string(r.Spelling) != `" #\r"` || r.Shortest || !strings.HasPrefix(r.Reason, "maybe not the shortest") {
+		t.Errorf("got %v %q shortest %v reason %q", r.Status, r.Spelling, r.Shortest, r.Reason)
+	}
+	if r := Solve("K", v, nil, Limits{}); r.Status != Undecided {
+		t.Errorf("no readers: got %v", r.Status)
+	}
+	if got := string(escaped([]byte("a\"\\$`\r\n\tb"))); got != `"a\"\\\$\`+"`"+`\r\n`+"\t"+`b"` {
+		t.Errorf("escaped: %q", got)
+	}
 }

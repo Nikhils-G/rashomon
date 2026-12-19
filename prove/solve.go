@@ -24,11 +24,30 @@ func Restricted(value []byte) []byte { return append([]byte(Syntax), value...) }
 // add a SAT answer (Result.Alphabet is then set); otherwise the exact answer is
 // returned, with the restricted search's reason appended. IMPOSSIBLE therefore
 // only ever comes from the exhaustive search, with its Tree for a certificate.
+//
+// A value holding a CR or LF gets one more spelling, tried only when every
+// search was undecided: in double quotes with \r and \n escapes (python-dotenv
+// and npm-dotenv decode them there). When it reads back it is the answer, SAT
+// with Shortest false; so it never changes an answer the searches give.
 func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Result {
 	lim.Alphabet, lim.maxLen = nil, 0
 	if r, ok := quick(key, value, readers, lim); ok {
 		return r
 	}
+	r := solveSearch(key, value, readers, lim)
+	if r.Status != Undecided || len(readers) == 0 || len(readers) > MaxReaders {
+		return r
+	}
+	if esc := escaped(value); esc != nil && ReadsBack(key, value, esc, readers) {
+		return Result{Status: SAT, Spelling: esc, Stop: r.Stop, Unknown: r.Unknown,
+			Reason: "maybe not the shortest: the search for a shorter spelling stopped: " + r.Reason}
+	}
+	return r
+}
+
+// solveSearch is Search over all 256 bytes, then, after a state limit, over
+// Restricted(value).
+func solveSearch(key string, value []byte, readers []reader.Machine, lim Limits) Result {
 	r := Search(key, value, readers, lim)
 	if r.Status != Undecided || r.Stop != StateLimit {
 		return r
@@ -43,6 +62,29 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 	r.Reason += "; then, over the restricted alphabet: " + r2.Reason
 	r.Stop = r2.Stop
 	return r
+}
+
+// escaped is the value in double quotes with a backslash before each \ " $ and
+// `, and CR and LF written \r and \n; nil when the value has neither
+// (Candidates then already holds that spelling).
+func escaped(value []byte) []byte {
+	if !strings.ContainsAny(string(value), "\r\n") {
+		return nil
+	}
+	out := []byte{'"'}
+	for _, c := range value {
+		switch c {
+		case '\r':
+			out = append(out, '\\', 'r')
+		case '\n':
+			out = append(out, '\\', 'n')
+		case '\\', '"', '$', '`':
+			out = append(out, '\\', c)
+		default:
+			out = append(out, c)
+		}
+	}
+	return append(out, '"')
 }
 
 // shortStates bounds the shortness check after a quick witness, so that a

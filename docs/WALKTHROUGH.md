@@ -16,9 +16,9 @@ For each file: what it is for, the pieces in reading order, the invariant each o
 4. [`Event`](../reader/reader.go#L122): one op plus the rule that produced it.
 5. [`State`](../reader/reader.go#L133) and [`Machine`](../reader/reader.go#L139): `Start`, `Step`, `End`. The one hard rule is in the `State` comment: a state must be a comparable value (no slices, maps or pointers), because the prover uses states as map keys.
 6. [`Bounded`](../reader/reader.go#L156): `Canon(s, room)`, the one hook the prover adds to a model. When at most `room` more value bytes can still be emitted, a buffer longer than `room+1` can only be dropped, never emitted, so the model may cut it to `room+1` bytes. This is what keeps the set of reachable states finite.
-7. [`Batcher`](../reader/reader.go#L164): an optional fast path for whole-file reads. It must emit exactly what `Step` byte by byte emits; the prover never uses it.
-8. [`Rule`](../reader/reader.go#L171), [`AddRules`](../reader/reader.go#L204), [`RuleFor`](../reader/reader.go#L211): a registry of one sentence and one upstream permalink per rule. It is documentation the model tests check; no command prints it.
-9. [`Names`](../reader/reader.go#L183), [`Register`](../reader/reader.go#L186), [`Get`](../reader/reader.go#L189), [`All`](../reader/reader.go#L192): the seven readers in their fixed order, and the registry `models/all` fills from each model's `init`.
+7. [`Batcher`](../reader/reader.go#L198): an optional fast path for whole-file reads. It must emit exactly what `Step` byte by byte emits; the prover never uses it.
+8. [`Rule`](../reader/reader.go#L205), [`AddRules`](../reader/reader.go#L238), [`RuleFor`](../reader/reader.go#L245): a registry of one sentence and one upstream permalink per rule. It is documentation the model tests check; no command prints it.
+9. [`Names`](../reader/reader.go#L217), [`Register`](../reader/reader.go#L220), [`Get`](../reader/reader.go#L223), [`All`](../reader/reader.go#L226): the seven readers in their fixed order, and the registry `models/all` fills from each model's `init`.
 
 **Invariants and the tests that pin them.**
 
@@ -54,21 +54,21 @@ For each file: what it is for, the pieces in reading order, the invariant each o
 
 ## 3. `prove/prove.go`: the search
 
-**What it is for.** Given a key `K`, a value `V` and up to eight models, [`Search`](../prove/prove.go#L308) looks for the shortest spelling `s` such that every model reads `K=` `s` LF `Z=end` LF as exactly `K=V` and `Z=end` (`Z0=end` when `K` is `Z`), or shows that none exists in the fragment. Read the package comment first: it defines the fragment, and everything below implements it.
+**What it is for.** Given a key `K`, a value `V` and up to eight models, [`Search`](../prove/prove.go#L327) looks for the shortest spelling `s` such that every model reads `K=` `s` LF `Z=end` LF as exactly `K=V` and `Z=end` (`Z0=end` when `K` is `Z`), or shows that none exists in the fragment. Read the package comment first: it defines the fragment, and everything below implements it.
 
 **Reading order.**
 
-1. [`Status`](../prove/prove.go#L40), [`Limits`](../prove/prove.go#L63), [`Result`](../prove/prove.go#L91): the answer is SAT, IMPOSSIBLE or UNDECIDED. UNDECIDED carries a `Reason` in words and a [`Stop`](../prove/prove.go#L51) (state limit, time limit, length bound, alphabet exhausted, a model answered unknown); code branches on `Stop`, never on the words.
-2. [`Tree`](../prove/prove.go#L117) and [`Spelling`](../prove/prove.go#L123): the explored states as a breadth-first tree of (parent, byte). This is what becomes a certificate; its comment lists exactly what a checker must verify when the status is IMPOSSIBLE.
-3. [`Sentinel`](../prove/prove.go#L143) and [`tailOf`](../prove/prove.go#L152): what follows the spelling, LF `Z=end` LF, or `Z0=end` when the key itself is `Z`, so a user key never collides with the sentinel. `certcheck` derives the same rule on its own.
-4. [`slot`](../prove/prove.go#L168): one reader's situation: its model state, which assignment it is inside ([`pos`](../prove/prove.go#L158): outside, the key, another key, the sentinel), how many target bytes match so far, and whether the key and the sentinel were committed correctly. A slot is comparable because model states are.
-5. [`lane`](../prove/prove.go#L185): one reader of the search, with its slots interned to `int32` ids by [`id`](../prove/prove.go#L198), so a tuple of eight readers is eight ints.
-6. [`feed`](../prove/prove.go#L209): step one byte, fold its events, then call `Canon` with `room` = the value bytes still to come (at least `len("end")`, because a held buffer could still become the sentinel's value).
-7. [`fold`](../prove/prove.go#L227): the fragment in code. Any wrong value byte, a commit of the key with another value or kind, a commit of any other key, `Exec`, `Stop`, `Reject` or `EnvRefuse` returns `dead`; an `Unknown` commit or `OpUnknown` returns `unknown`. Compare it line by line with `reader.run`: the difference is that a wrong byte kills the path at once instead of being forgotten by a later `OpDrop`.
-8. [`accepts`](../prove/prove.go#L288): feed the tail and `End` to a copy of the slot; live only if the key and the sentinel were both committed exactly.
-9. [`Search`](../prove/prove.go#L308) itself: build the root by feeding `K=` to every lane; if that already kills a reader ([`rootDead`](../prove/prove.go#L344)), the answer is IMPOSSIBLE with an empty tree. Then breadth-first over [`tuple`](../prove/prove.go#L304)s: for each tuple, all bytes of the alphabet in order; a byte that kills any lane is skipped at once ((`continue` [`bytes`](../prove/prove.go#L389))), one where a lane answers unknown is recorded by [`markUnknown`](../prove/prove.go#L433), a tuple already [`seen`](../prove/prove.go#L371) is skipped, and the first new tuple where [`acceptsAll`](../prove/prove.go#L443) holds is SAT. The deadline is checked every 64 tuples ([`Deadline`](../prove/prove.go#L378)). An exhausted queue over all 256 bytes is IMPOSSIBLE.
-10. [`finish`](../prove/prove.go#L462): an IMPOSSIBLE with any recorded Unknown becomes UNDECIDED. This one line is why an Unknown can never produce an IMPOSSIBLE.
-11. [`Conflicts`](../prove/prove.go#L478) and [`MinimalConflicts`](../prove/prove.go#L497): every reader subset, smallest first; a superset of a known conflict is skipped (adding a reader only kills more tuples), a subset that reads back a spelling already known is SAT without a search, the rest go to `Solve`.
+1. [`Status`](../prove/prove.go#L44), [`Limits`](../prove/prove.go#L67), [`Result`](../prove/prove.go#L95): the answer is SAT, IMPOSSIBLE or UNDECIDED. UNDECIDED carries a `Reason` in words and a [`Stop`](../prove/prove.go#L55) (state limit, time limit, length bound, alphabet exhausted, a model answered unknown); code branches on `Stop`, never on the words.
+2. [`Tree`](../prove/prove.go#L121) and [`Spelling`](../prove/prove.go#L127): the explored states as a breadth-first tree of (parent, byte). This is what becomes a certificate; its comment lists exactly what a checker must verify when the status is IMPOSSIBLE.
+3. [`Sentinel`](../prove/prove.go#L147) and [`tailOf`](../prove/prove.go#L156): what follows the spelling, LF `Z=end` LF, or `Z0=end` when the key itself is `Z`, so a user key never collides with the sentinel. `certcheck` derives the same rule on its own.
+4. [`slot`](../prove/prove.go#L172): one reader's situation: its model state, which assignment it is inside ([`pos`](../prove/prove.go#L162): outside, the key, another key, the sentinel), how many target bytes match so far, and whether the key and the sentinel were committed correctly. A slot is comparable because model states are.
+5. [`lane`](../prove/prove.go#L189): one reader of the search, with its slots interned to `int32` ids by [`id`](../prove/prove.go#L204), so a tuple of eight readers is eight ints.
+6. [`feed`](../prove/prove.go#L215): step one byte, fold its events, then call `Canon` with `room` = the value bytes still to come (at least `len("end")`, because a held buffer could still become the sentinel's value).
+7. [`fold`](../prove/prove.go#L238): the fragment in code. Any wrong value byte, a commit of the key with another value or kind, a commit of any other key, `Exec`, `Stop`, `Reject` or `EnvRefuse` returns `dead`; an `Unknown` commit or `OpUnknown` returns `unknown`. Compare it line by line with `reader.run`: the difference is that a wrong byte kills the path at once instead of being forgotten by a later `OpDrop`.
+8. [`accepts`](../prove/prove.go#L307): feed the tail and `End` to a copy of the slot; live only if the key and the sentinel were both committed exactly.
+9. [`Search`](../prove/prove.go#L327) itself: build the root by feeding `K=` to every lane; if that already kills a reader ([`rootDead`](../prove/prove.go#L345)), the answer is IMPOSSIBLE with an empty tree. Then breadth-first over [`tuple`](../prove/prove.go#L323)s: for each tuple, all bytes of the alphabet in order; a byte that kills any lane is skipped at once ((`continue` [`bytes`](../prove/prove.go#L400))), one where a lane answers unknown is recorded by [`markUnknown`](../prove/prove.go#L461), a tuple already [`seen`](../prove/prove.go#L388) is skipped, and the first new tuple where [`acceptsAll`](../prove/prove.go#L471) holds is SAT. The deadline is checked every 64 tuples ([`Deadline`](../prove/prove.go#L395)). An exhausted queue over all 256 bytes is IMPOSSIBLE.
+10. [`finish`](../prove/prove.go#L493): an IMPOSSIBLE with any recorded Unknown becomes UNDECIDED. This one line is why an Unknown can never produce an IMPOSSIBLE.
+11. [`Conflicts`](../prove/prove.go#L512) and [`MinimalConflicts`](../prove/prove.go#L531): every reader subset, smallest first; a superset of a known conflict is skipped (adding a reader only kills more tuples), a subset that reads back a spelling already known is SAT without a search, the rest go to `Solve`.
 
 **Invariants.**
 
@@ -89,15 +89,15 @@ For each file: what it is for, the pieces in reading order, the invariant each o
 
 ## 4. `prove/solve.go`: the quick path and the certificate
 
-**What it is for.** The layer the CLI calls: [`Solve`](../prove/solve.go#L27) tries a few spellings people write before searching, falls back to a [`Restricted`](../prove/solve.go#L19) alphabet when the full search hits the state limit, and [`Certificate`](../prove/solve.go#L160) turns an IMPOSSIBLE into a certificate.
+**What it is for.** The layer the CLI calls: [`Solve`](../prove/solve.go#L32) tries a few spellings people write before searching, falls back to a [`Restricted`](../prove/solve.go#L19) alphabet when the full search hits the state limit, and [`Certificate`](../prove/solve.go#L202) turns an IMPOSSIBLE into a certificate.
 
 **Reading order.**
 
-1. [`Solve`](../prove/solve.go#L27): quick, then `Search` over 256 bytes, then (only on a state limit) a restricted search. A restricted search can only add a SAT; IMPOSSIBLE only ever comes from the full search.
-2. [`Candidates`](../prove/solve.go#L56): the spellings people write, which `quick`, `MinimalConflicts`, `split` and `fix` all try before any search: the value bare, in double quotes, in single quotes, and in double quotes with `\ " $` and the backtick escaped.
-3. [`quick`](../prove/solve.go#L95): the first candidate every reader reads back is a witness. The long comment above it is the lower-bound argument: no model emits more value bytes than the spelling has, except through self-reference (outside the fragment) and UTF-8 repair (one byte becomes the three bytes of U+FFFD). So a bare value that reads back ([`Shortest`](../prove/solve.go#L107)) with no U+FFFD is the shortest. Otherwise a short breadth-first search over shorter spellings decides, and an unfinished one is reported as "maybe not the shortest".
-4. [`ReadsBack`](../prove/solve.go#L142): the ground truth: the whole file through `reader.Run`, compared with `Outcome.Equal`. Every SAT the CLI prints passes it, whatever found it.
-5. [`Certificate`](../prove/solve.go#L160): the tree, the key, the readers with their model digests, a fresh 32-byte salt and HMAC-SHA256(salt, value). The value itself is never stored.
+1. [`Solve`](../prove/solve.go#L32): quick, then `Search` over 256 bytes, then (only on a state limit) a restricted search. A restricted search can only add a SAT; IMPOSSIBLE only ever comes from the full search.
+2. [`Candidates`](../prove/solve.go#L98): the spellings people write, which `quick`, `MinimalConflicts`, `split` and `fix` all try before any search: the value bare, in double quotes, in single quotes, and in double quotes with `\ " $` and the backtick escaped.
+3. [`quick`](../prove/solve.go#L137): the first candidate every reader reads back is a witness. The long comment above it is the lower-bound argument: no model emits more value bytes than the spelling has, except through self-reference (outside the fragment) and UTF-8 repair (one byte becomes the three bytes of U+FFFD). So a bare value that reads back ([`Shortest`](../prove/solve.go#L149)) with no U+FFFD is the shortest. Otherwise a short breadth-first search over shorter spellings decides, and an unfinished one is reported as "maybe not the shortest".
+4. [`ReadsBack`](../prove/solve.go#L184): the ground truth: the whole file through `reader.Run`, compared with `Outcome.Equal`. Every SAT the CLI prints passes it, whatever found it.
+5. [`Certificate`](../prove/solve.go#L202): the tree, the key, the readers with their model digests, a fresh 32-byte salt and HMAC-SHA256(salt, value). The value itself is never stored.
 
 **Invariants.** The lower bound: `prove TestLowerBound` on random spellings of every model. The quick path: `prove TestQuick`, and `prove TestShortnessCheckNeverImpossible` (a shortness check that runs out of spellings is never turned into IMPOSSIBLE).
 
@@ -115,11 +115,11 @@ For each file: what it is for, the pieces in reading order, the invariant each o
 **Reading order.**
 
 1. [`Cert`](../certcheck/certcheck.go#L49) and [`Reader`](../certcheck/certcheck.go#L40): the format. [`ValueMAC`](../certcheck/certcheck.go#L60) binds the value.
-2. [`Check`](../certcheck/certcheck.go#L75), top to bottom: the version, the salt, the HMAC against the value read from the user's file, the reader count, and each reader's digest ([`digests`](../certcheck/certcheck.go#L95)) against the one compiled in; then the start tuple ([`startTuple`](../certcheck/certcheck.go#L103)) (a prefix that kills a reader proves the claim by itself; one that answers unknown fails).
-3. Every node is rebuilt from its parent with [`next`](../certcheck/certcheck.go#L309): a parent must be an earlier node, and every node must be live. Nodes go into an index keyed by the full tuple ([`tuple`](../certcheck/certcheck.go#L222) holds the slots themselves, not ids).
-4. No node accepts ([`acceptsAny`](../certcheck/certcheck.go#L133)): [`acceptsAny`](../certcheck/certcheck.go#L326) feeds the tail and `End`; live or unknown both fail.
-5. Closure: every node on every one of the 256 bytes is dead, or a tuple already in the index ([`index`](../certcheck/certcheck.go#L146)); an unknown fails.
-6. [`step`](../certcheck/certcheck.go#L235) and [`apply`](../certcheck/certcheck.go#L248): the same fragment as `prove`'s `feed` and `fold`, including the same `Canon` room.
+2. [`Check`](../certcheck/certcheck.go#L75), top to bottom: the version, the salt, the HMAC against the value read from the user's file, the reader count, and each reader's digest ([`digests`](../certcheck/certcheck.go#L95)) against the one compiled in; then the start tuple ([`startTuple`](../certcheck/certcheck.go#L154)) (a prefix that kills a reader proves the claim by itself; one that answers unknown fails).
+3. Every node is rebuilt from its parent with [`next`](../certcheck/certcheck.go#L325): a parent must be an earlier node, and every node must be live. Nodes go into an index keyed by the full tuple ([`tuple`](../certcheck/certcheck.go#L221) holds the slots themselves, not ids).
+4. No node accepts ([`acceptsAny`](../certcheck/certcheck.go#L342)): [`acceptsAny`](../certcheck/certcheck.go#L342) feeds the tail and `End`; live or unknown both fail.
+5. Closure: every node on every one of the 256 bytes is dead, or a tuple already in the index ([`index`](../certcheck/certcheck.go#L115)); an unknown fails.
+6. [`step`](../certcheck/certcheck.go#L246) and [`apply`](../certcheck/certcheck.go#L248): the same fragment as `prove`'s `feed` and `fold`, including the same `Canon` room.
 
 **Why closure proves IMPOSSIBLE.** Take any spelling `s`. Its prefixes walk from the start tuple through successors. Each step either dies (then `s` is not a clean reading for some reader) or lands on a listed tuple, because the set is closed. So every live prefix of `s`, including `s` itself, is a listed tuple, and no listed tuple accepts. Hence no `s` makes every reader accept. The argument needs only the models' step function and `Canon`, never the search that produced the list.
 

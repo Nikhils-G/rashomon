@@ -198,6 +198,90 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	return s
 }
 
+// CanonKeys implements reader.KeyBounded: Canon, then three collapses.
+//
+//   - A key that is no prefix of any of keys becomes reader.StandIn, with a
+//     '-' in front when it is not an identifier. Such a key only ever begins
+//     another key's assignment (whose commit kills the prover's reading) or,
+//     at the end of its line, commits Env (an identifier) or nothing (not
+//     one); a key byte keeps an identifier one only if it is [A-Za-z0-9_],
+//     whatever came before. So only its identifier class matters.
+//   - An unfinished rune at a line start (Pend) that is no prefix of a
+//     multi-byte space, of the BOM on line 1, or of any of keys becomes a
+//     fixed lead byte with the same continuation ranges (Need, Lo, Hi). Every
+//     valid end of either is a non-space rune that starts a key of the first
+//     kind, so both reach the same state.
+//   - N = 0 outside a value. This forgets how close the line is to MaxLine,
+//     an over-approximation (see reader.KeyBounded).
+func (m Machine) CanonKeys(st reader.State, room int, keys []string) reader.State {
+	s := m.Canon(st, room).(State)
+	switch s.Phase {
+	case phValue:
+		return s
+	case phKey:
+		if stand, ok := reader.StandIn(s.Key.s, keys); ok {
+			if !isIdent(s.Key.s) {
+				stand = "-" + stand
+			}
+			s.Key = text{s: stand}
+		}
+	case phLead:
+		if s.Need > 0 && !prefixOfSpace(s.Pend, s.Line1) {
+			lead := standLead(s.Need, s.Lo, s.Hi)
+			if _, ok := reader.StandIn(lead, keys); ok && !prefixOfSpace(lead, s.Line1) {
+				if _, ok := reader.StandIn(s.Pend, keys); ok {
+					s.Pend = lead
+				}
+			}
+		}
+	}
+	s.N = 0
+	return s
+}
+
+// spaces holds the UTF-8 forms of the multi-byte runes unicode.IsSpace accepts.
+var spaces = func() (out []string) {
+	for r := rune(0x80); r <= 0x3000; r++ {
+		if unicode.IsSpace(r) {
+			out = append(out, string(r))
+		}
+	}
+	return out
+}()
+
+// prefixOfSpace reports whether p begins a multi-byte space, or the BOM on line 1.
+func prefixOfSpace(p string, line1 bool) bool {
+	if line1 && len(p) <= 3 && p == "\uFEFF"[:len(p)] {
+		return true
+	}
+	for _, sp := range spaces {
+		if len(p) <= len(sp) && sp[:len(p)] == p {
+			return true
+		}
+	}
+	return false
+}
+
+// standLead is a one-byte rune prefix that expects need more bytes, the next
+// in [lo, hi]; none of them begins a space (U+00xx, U+1xxx to U+3xxx).
+func standLead(need, lo, hi byte) string {
+	switch {
+	case need == 1:
+		return "\xc4"
+	case need == 2 && lo == 0xA0:
+		return "\xe0"
+	case need == 2 && hi == 0x9F:
+		return "\xed"
+	case need == 2:
+		return "\xe4"
+	case lo == 0x90:
+		return "\xf0"
+	case hi == 0x8F:
+		return "\xf4"
+	}
+	return "\xf1"
+}
+
 // utf8Step advances the per-line UTF-8 check (the acceptRanges of utf8.Valid).
 func (s *State) utf8Step(b byte) bool {
 	if s.Need > 0 {

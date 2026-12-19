@@ -263,6 +263,27 @@ func (Machine) Canon(s reader.State, room int) reader.State {
 	return st
 }
 
+// CanonKeys implements reader.KeyBounded: Canon, and an unquoted key (mKey)
+// of the main thread with no fallback alive that is no prefix of any of keys
+// (nor of "export" before the prefix was read) becomes reader.StandIn. Such a
+// key is only ever compared with "export", committed as another key (bare,
+// or after '=': the commit kills the prover's reading or is Unknown, the same
+// for the stand-in), or forgotten by fail; ${...} looks up only committed keys.
+func (m Machine) CanonKeys(s reader.State, room int, keys []string) reader.State {
+	st := m.Canon(s, room).(State)
+	t := &st.th[0]
+	if st.n != 1 || t.mode != mKey {
+		return st
+	}
+	if !t.exported {
+		keys = append(keys[:len(keys):len(keys)], "export")
+	}
+	if stand, ok := reader.StandIn(t.key.s, keys); ok {
+		t.key = text{s: stand}
+	}
+	return st
+}
+
 // fork starts a fallback for t. The fallback reads t's table as its base and
 // keeps the keys it sets itself in vars, so a fork copies no table: t is in an
 // open quote and sets no key while the fallback lives, and base is never

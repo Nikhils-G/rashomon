@@ -23,8 +23,12 @@
 // this sense, and SAT's "shortest" means shortest within the fragment. An Unknown
 // from a model (an Unknown commit, or OpUnknown, the model losing track of the
 // whole file) also kills the tuple, but is recorded: the answer can then be SAT
-// or UNDECIDED, never IMPOSSIBLE. Both answers also trust each model's Canon
-// (reader.Bounded); TestCanonDifferential checks it exhaustively on short spellings.
+// or UNDECIDED, never IMPOSSIBLE. IMPOSSIBLE also trusts each model's Canon
+// (reader.Bounded) and CanonKeys (reader.KeyBounded, which may merge a key
+// that can no longer become the key or the sentinel's with others of its
+// class); TestCanonDifferential and TestCanonKeysDifferential check them
+// exhaustively on short spellings. A SAT spelling is read back with
+// reader.Run before it is reported.
 package prove
 
 import (
@@ -184,7 +188,9 @@ const (
 // lane is one reader of the search: its machine and its interned slots.
 type lane struct {
 	m       reader.Machine
-	bounded reader.Bounded // nil when the machine has no buffers to cap
+	bounded reader.Bounded    // nil when the machine has no buffers to cap
+	keyed   reader.KeyBounded // nil when the machine has no CanonKeys; used in place of bounded
+	keys    []string          // the keys the search tells apart: key and the sentinel's key
 	key     string
 	val     string
 	sent    string // the sentinel's key
@@ -209,7 +215,7 @@ func (l *lane) id(s slot) int32 {
 func (l *lane) feed(s slot, b byte, tail bool) (slot, verdict) {
 	s.st, l.buf = l.m.Step(s.st, b, l.buf[:0])
 	s, v := l.fold(s, l.buf, tail)
-	if v != live || tail || l.bounded == nil {
+	if v != live || tail || l.bounded == nil && l.keyed == nil {
 		return s, v
 	}
 	room := len(l.val)
@@ -218,7 +224,12 @@ func (l *lane) feed(s slot, b byte, tail bool) (slot, verdict) {
 	}
 	// A buffer might also be emitted as the sentinel's value in the tail; a
 	// larger room only loosens the cap, so this is always safe.
-	s.st = l.bounded.Canon(s.st, max(room, len(sentVal)))
+	room = max(room, len(sentVal))
+	if l.keyed != nil {
+		s.st = l.keyed.CanonKeys(s.st, room, l.keys)
+	} else {
+		s.st = l.bounded.Canon(s.st, room)
+	}
 	return s, live
 }
 
@@ -284,6 +295,14 @@ func (l *lane) target(at pos) string {
 	return sentVal
 }
 
+func newLane(m reader.Machine, key string, value []byte) *lane {
+	sent := Sentinel(key).Key
+	l := &lane{m: m, key: key, val: string(value), sent: sent, tail: tailOf(key), keys: []string{key, sent}, ids: map[slot]int32{}}
+	l.bounded, _ = m.(reader.Bounded)
+	l.keyed, _ = m.(reader.KeyBounded)
+	return l
+}
+
 // accepts feeds l.tail and End to a copy of the slot.
 func (l *lane) accepts(s slot) verdict {
 	v := live
@@ -325,8 +344,7 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	var root tuple
 	rootDead := false
 	for i, m := range readers {
-		l := &lane{m: m, key: key, val: string(value), sent: Sentinel(key).Key, tail: tailOf(key), ids: map[slot]int32{}}
-		l.bounded, _ = m.(reader.Bounded)
+		l := newLane(m, key, value)
 		lanes[i] = l
 		s, v := slot{st: m.Start()}, live
 		for _, b := range []byte(key + "=") {
@@ -364,8 +382,7 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 		res.Alphabet = alpha
 	}
 	if acceptsAll(lanes, root) {
-		res.Status, res.Spelling = SAT, []byte{}
-		return finish(lanes, res)
+		return finish(lanes, found(key, value, []byte{}, readers, res))
 	}
 	tuples := []tuple{root}
 	seen := map[tuple]int32{root: 0}
@@ -412,8 +429,7 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 			res.Tree.Parent = append(res.Tree.Parent, int32(q))
 			res.Tree.Byte = append(res.Tree.Byte, b)
 			if acceptsAll(lanes, child) {
-				res.Status, res.Spelling = SAT, res.Tree.Spelling(len(tuples)-1)
-				return finish(lanes, res)
+				return finish(lanes, found(key, value, res.Tree.Spelling(len(tuples)-1), readers, res))
 			}
 		}
 	}
@@ -427,6 +443,18 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	}
 	res.Status = Impossible
 	return finish(lanes, res)
+}
+
+// found makes res the SAT answer s, after reading s back with reader.Run.
+// Only an over-approximating Canon (reader.KeyBounded: a line past a model's
+// length limit) could make that fail; such a spelling is never reported.
+func found(key string, value, s []byte, readers []reader.Machine, res Result) Result {
+	if !ReadsBack(key, value, s, readers) {
+		res.Stop, res.Reason = ModelUnknown, fmt.Sprintf("the spelling %q found does not read back", s)
+		return res
+	}
+	res.Status, res.Spelling = SAT, s
+	return res
 }
 
 // markUnknown re-steps byte b and records which lanes answered Unknown.
@@ -458,8 +486,14 @@ func acceptsAll(lanes []*lane, t tuple) bool {
 	return !unk
 }
 
+// onFinish, when set (tests only), sees the lanes of every finished search.
+var onFinish func([]*lane)
+
 // finish fills Unknown and turns an Impossible with Unknowns into Undecided.
 func finish(lanes []*lane, res Result) Result {
+	if onFinish != nil {
+		onFinish(lanes)
+	}
 	res.Shortest = res.Status == SAT && res.Alphabet == nil
 	for _, l := range lanes {
 		if l.unknown {

@@ -157,6 +157,40 @@ type Bounded interface {
 	Canon(s State, room int) State
 }
 
+// KeyBounded is an optional extension of Bounded. The prover and certcheck
+// call CanonKeys(s, room, keys) in place of Canon when a machine has it; keys
+// are the only assignment keys the search tells apart (the key searched for
+// and the sentinel's key), every other key is just "another key". CanonKeys
+// does what Canon does and may also replace a pending key buffer whose bytes
+// can no longer grow into any of keys by a fixed stand-in of the same class
+// for the model (for example "a valid name" or "not a valid name"), and drop a
+// counter of that line's length. The contract is an over-approximation: every
+// continuation the exact state reads cleanly, the canonical state reads
+// cleanly too, with the same events up to the identity of keys outside keys.
+// So an exhausted search still proves IMPOSSIBLE. A canonical state may accept
+// a spelling with a line longer than a model's line limit that the exact
+// state refuses; every caller that reports a SAT spelling reads it back with
+// Run, limits included. prove TestCanonDifferential checks CanonKeys against
+// no canonicalisation on every short spelling.
+type KeyBounded interface {
+	CanonKeys(s State, room int, keys []string) State
+}
+
+// StandIn is the stand-in CanonKeys uses for a pending key k: n underscores,
+// n one more than the longest of keys, so neither it nor any continuation of
+// it is one of keys. ok is false when k is a prefix of one of keys, and so
+// must be kept.
+func StandIn(k string, keys []string) (stand string, ok bool) {
+	n := 0
+	for _, key := range keys {
+		if strings.HasPrefix(key, k) {
+			return "", false
+		}
+		n = max(n, len(key))
+	}
+	return strings.Repeat("_", n+1), true
+}
+
 // Batcher is an optional fast path for Run. StepAll steps through a whole
 // chunk of bytes without boxing the state on every byte. It MUST produce
 // exactly the events that calling Step on each byte in turn would produce

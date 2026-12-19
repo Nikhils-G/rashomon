@@ -24,7 +24,7 @@
     "a5-systemd-mismatched": 0,
     "code-lines": 16000,
     "code-test-lines": 12000,
-    "code-trusted-lines": 1400,
+    "code-trusted-lines": 1500,
     "edge-cases-differ": 170,
     "family-a-size": 3368421,
     "hostile-categories": 7,

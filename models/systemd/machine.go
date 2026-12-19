@@ -341,6 +341,40 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	return s
 }
 
+// CanonKeys implements reader.KeyBounded: Canon, and an ASCII key whose text
+// without trailing blanks (startValue trims them) is no prefix of any of keys
+// becomes reader.StandIn, with a '-' in front when that text is not a valid
+// name and a ' ' after it when blanks trail. Such a key never begins one of
+// keys. At '=' its trimmed text is valid UTF-8 exactly when the bytes after
+// the ASCII prefix are, and it is a valid name exactly when the prefix is one,
+// no blank trails it, and the bytes after it keep it one, so the stand-in
+// reads every continuation the same, up to the key's identity.
+func (m Machine) CanonKeys(st reader.State, room int, keys []string) reader.State {
+	s := m.Canon(st, room).(State)
+	if s.St != stKey {
+		return s
+	}
+	core := s.Key.s
+	for len(core) > 0 && (core[len(core)-1] == ' ' || core[len(core)-1] == '\t') {
+		core = core[:len(core)-1]
+	}
+	for i := 0; i < len(s.Key.s); i++ {
+		if s.Key.s[i] >= 0x80 {
+			return s
+		}
+	}
+	if stand, ok := reader.StandIn(core, keys); ok {
+		if !validName(core) {
+			stand = "-" + stand
+		}
+		if len(core) < len(s.Key.s) {
+			stand += " "
+		}
+		s.Key = text{s: stand}
+	}
+	return s
+}
+
 // validName is env_name_is_valid without the ARG_MAX bound, which push applies
 // to the whole assignment.
 func validName(k string) bool {

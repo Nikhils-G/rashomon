@@ -102,3 +102,26 @@ func TestProverCertKeyZ(t *testing.T) {
 		t.Errorf("prover's certificate for Z rejected: %v", err)
 	}
 }
+
+// TestMeasuredCertificates: the slow cases the prover-vs-real run and the
+// judges measured that are IMPOSSIBLE give certificates certcheck accepts,
+// with CanonKeys (reader.KeyBounded) on both sides.
+func TestMeasuredCertificates(t *testing.T) {
+	six := []string{"python-dotenv", "npm-dotenv", "node-env-file", "compose", "bash", "systemd"}
+	cases := []struct {
+		value string
+		names []string
+	}{
+		{`\`, six},
+		{`\`, []string{"python-dotenv", "node-env-file", "compose", "systemd"}},
+		{`\`, []string{"node-env-file", "compose", "systemd"}},
+		{"a\nb", []string{"docker-run", "systemd"}},
+		{password, []string{"docker-run", "npm-dotenv"}},
+	}
+	for _, c := range cases {
+		cert := proverCert(t, "K", c.value, c.names...)
+		if err := certcheck.Check(cert, []byte(c.value)); err != nil {
+			t.Errorf("%q %v: %d nodes, certcheck says %v", c.value, c.names, len(cert.Parent), err)
+		}
+	}
+}

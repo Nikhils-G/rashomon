@@ -94,9 +94,7 @@ func build(t *testing.T, key, value string, names ...string) Cert {
 			t.Fatalf("no model %s", n)
 		}
 		c.Readers = append(c.Readers, Reader{Name: n, Digest: digests[n]})
-		l := &lane{m: m, key: key, val: value, sent: sentinelKey(key)}
-		l.canon, _ = m.(reader.Bounded)
-		lanes = append(lanes, l)
+		lanes = append(lanes, newLane(m, key, value))
 	}
 	start, v := startTuple(lanes, key)
 	if v != alive {

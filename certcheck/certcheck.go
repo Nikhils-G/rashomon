@@ -15,7 +15,7 @@
 // key, or emits Exec, Stop, Reject or EnvRefuse. An Unknown commit or an
 // OpUnknown (the model lost track of the file) makes Check fail: a certificate
 // never proves anything through an Unknown. The closure argument also relies
-// on each model's Canon being sound (reader.Bounded).
+// on each model's Canon (reader.Bounded) and CanonKeys (reader.KeyBounded).
 //
 // Mirrors no upstream code.
 package certcheck
@@ -95,8 +95,7 @@ func Check(c Cert, value []byte) error {
 		if d, ok := digests[r.Name]; !ok || d != r.Digest {
 			return fmt.Errorf("reader %s: model digest %q, this build has %q", r.Name, r.Digest, d)
 		}
-		lanes[i] = &lane{m: m, key: key, val: string(value), sent: sentinelKey(key)}
-		lanes[i].canon, _ = m.(reader.Bounded)
+		lanes[i] = newLane(m, key, string(value))
 	}
 
 	// A prefix that kills a reader proves the claim by itself.
@@ -224,23 +223,40 @@ type tuple [maxLanes]slot
 type lane struct {
 	m        reader.Machine
 	canon    reader.Bounded
+	keyed    reader.KeyBounded // used in place of canon when set
+	keys     []string          // for CanonKeys: the key and the sentinel's key, in that order
 	key, val string
 	sent     string // the sentinel's key, sentinelKey(key)
 	evs      []reader.Event
 }
 
+func newLane(m reader.Machine, key, val string) *lane {
+	l := &lane{m: m, key: key, val: val, sent: sentinelKey(key)}
+	l.canon, _ = m.(reader.Bounded)
+	l.keyed, _ = m.(reader.KeyBounded)
+	l.keys = []string{key, l.sent}
+	return l
+}
+
 // step feeds byte b to one reader and applies the events. Outside the tail a
 // live state is canonicalised with the room the prover documents: the value
 // bytes still to come (all of them outside the key), at least len(sentVal).
+// A reader.KeyBounded model gets CanonKeys instead, with the keys the search
+// tells apart: the key and the sentinel's key, in that order.
 func (l *lane) step(s slot, b byte, tail bool) (slot, verdict) {
 	s.st, l.evs = l.m.Step(s.st, b, l.evs[:0])
 	s, v := l.apply(s, l.evs, tail)
-	if v == alive && !tail && l.canon != nil {
+	if v == alive && !tail && (l.canon != nil || l.keyed != nil) {
 		room := len(l.val)
 		if s.at == atKey {
 			room -= s.n
 		}
-		s.st = l.canon.Canon(s.st, max(room, len(sentVal)))
+		room = max(room, len(sentVal))
+		if l.keyed != nil {
+			s.st = l.keyed.CanonKeys(s.st, room, l.keys)
+		} else {
+			s.st = l.canon.Canon(s.st, room)
+		}
 	}
 	return s, v
 }

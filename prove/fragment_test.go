@@ -126,3 +126,75 @@ func TestCanonDifferential(t *testing.T) {
 		})
 	}
 }
+
+// TestCanonKeysDifferential: the same check for reader.KeyBounded models, over
+// an alphabet of the bytes that decide a key (separators, name and non-name
+// bytes, blanks, CR, the first bytes of NBSP and U+3000), for the key K and
+// for the sentinel's own key Z (whose sentinel is Z0), and for spellings that
+// already opened a second line with a prefix of either key (or of python-
+// dotenv's "export"). Up to the
+// over-approximation reader.KeyBounded allows (none on spellings this short),
+// CanonKeys gives the verdict of the exact model, or unknown.
+func TestCanonKeysDifferential(t *testing.T) {
+	if testing.Short() {
+		t.Skip("exhaustive; about 20 s")
+	}
+	const keyAlpha = "\n\r \t=#'\"\\aKZ0_-\xc2\xa0\xe3\x80"
+	for _, m := range reader.All() {
+		if _, ok := m.(reader.KeyBounded); !ok {
+			continue
+		}
+		m := m
+		t.Run(m.Name(), func(t *testing.T) {
+			t.Parallel()
+			n := 0
+			for _, key := range []string{"K", "Z"} {
+				for _, pre := range []string{"", "a\n", "a\nK", "a\nZ", "a\nexport"} {
+					maxLen := 4
+					if pre != "" {
+						maxLen = 3
+					}
+					brute(keyAlpha, maxLen, func(w []byte) bool {
+						s := append([]byte(pre), w...)
+						tail := "\n" + Sentinel(key).Key + "=" + Sentinel(key).Val + "\n"
+						o := reader.Run(m, append(append([]byte(key+"="), s...), tail...))
+						val := "a"
+						for _, v := range o.Vars {
+							if v.Key == key && v.Kind == reader.Value {
+								val = v.Val
+							}
+						}
+						for _, v := range []string{val, val + " "} {
+							exact := pathAccepts(noCanon{m}, key, []byte(v), s)
+							if got := pathAccepts(m, key, []byte(v), s); got != exact && got != unknown {
+								t.Fatalf("key %s, %q for value %q: %v with CanonKeys, %v without", key, s, v, got, exact)
+							}
+						}
+						n++
+						return true
+					})
+				}
+			}
+			t.Logf("%d spellings", n)
+		})
+	}
+}
+
+// TestDockerRunKeysCollapse: on it's for {docker-run, bash}, bash's open quote
+// keeps the search going past line 1, and docker-run then reads later lines
+// as keys. Without CanonKeys nearly every tuple held a new docker-run key
+// (199,800 of 200,000); with it docker-run keeps a few dozen states.
+func TestDockerRunKeysCollapse(t *testing.T) {
+	dr, _ := reader.Get("docker-run")
+	defer func() { onFinish = nil }()
+	sizes := map[string]int{}
+	onFinish = func(lanes []*lane) {
+		for _, l := range lanes {
+			sizes[l.m.Name()] = len(l.slots)
+		}
+	}
+	r := Search("K", []byte("it's"), []reader.Machine{dr, bash.Machine{}}, Limits{MaxStates: 20_000})
+	if r.Status == SAT || sizes["docker-run"] > 200 {
+		t.Errorf("got %v, lane sizes %v", r.Status, sizes)
+	}
+}
