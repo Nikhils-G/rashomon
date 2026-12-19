@@ -25,14 +25,7 @@ func FamilyR() Family {
 	return Family{Name: "R", Count: 2000, File: func(i int) []byte { b, _ := realisticFile(seedR, i); return b }}
 }
 
-// SeedT is the first 8 bytes of the SHA-256 of the model code (reader/ and
-// models/, internal/claims ModelHash) when family T was generated and
-// recorded. internal/claims TestFamilyTSeed fails when the models change, so
-// T is always files no change to these models can have looked at: a change
-// gives a new seed, new files, and a new recording.
-const SeedT = 0x6731ee48aedc964f
-
-// FamilyT is family R's generator seeded with SeedT.
+// FamilyT is family R's generator seeded with SeedT (corpus/seedt.go).
 func FamilyT() Family {
 	return Family{Name: "T", Count: 2000, File: func(i int) []byte { b, _ := realisticFile(SeedT, i); return b }}
 }

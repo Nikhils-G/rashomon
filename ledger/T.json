@@ -11,68 +11,68 @@
     "bash": {
       "version": "bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e sandbox v2 noexec.so sha256:58d2e12ade155388e29df6f5adbc8933246fd9bc779ef92191328dbc0daff9ab",
       "refused": 0,
-      "exec": 1394,
+      "exec": 1372,
       "kinds": {
-        "e": 909,
-        "v": 10796
+        "e": 964,
+        "v": 10748
       },
-      "harness_seconds": 133.273957397
+      "harness_seconds": 151.85514437
     },
     "compose": {
       "version": "github.com/compose-spec/compose-go/v2 v2.9.1 go1.26.6",
-      "refused": 124,
+      "refused": 129,
       "exec": 0,
       "kinds": {
-        "e": 1374,
-        "v": 11563
+        "e": 1384,
+        "v": 11485
       },
-      "harness_seconds": 1.707314792
+      "harness_seconds": 2.191664237
     },
     "docker-run": {
       "version": "github.com/docker/cli v29.1.3+incompatible go1.26.6",
-      "refused": 1307,
+      "refused": 1335,
       "exec": 0,
       "kinds": {
-        "v": 3772
+        "v": 3721
       },
-      "harness_seconds": 1.018568723
+      "harness_seconds": 1.058866872
     },
     "node-env-file": {
       "version": "node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
       "refused": 0,
       "exec": 0,
       "kinds": {
-        "v": 13960
+        "v": 13923
       },
-      "harness_seconds": 5.53398713
+      "harness_seconds": 6.3833804569999995
     },
     "npm-dotenv": {
       "version": "npm-dotenv: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
       "refused": 0,
       "exec": 0,
       "kinds": {
-        "v": 13964
+        "v": 13928
       },
-      "harness_seconds": 4.91053046
+      "harness_seconds": 5.593385935000001
     },
     "python-dotenv": {
       "version": "python-dotenv 1.2.4 python 3.12.16 image sha256:49f9bee9fcd6f624a3507c97f86c8395238741c0e825a8f9a49070320cce797e",
       "refused": 0,
       "exec": 0,
       "kinds": {
-        "e": 490,
-        "v": 13371
+        "e": 545,
+        "v": 13278
       },
-      "harness_seconds": 65.01522602899999
+      "harness_seconds": 75.674004561
     },
     "systemd": {
       "version": "libsystemd-shared 255.4-1ubuntu8.19",
       "refused": 0,
       "exec": 0,
       "kinds": {
-        "v": 11065
+        "v": 11042
       },
-      "harness_seconds": 1.759321235
+      "harness_seconds": 2.1709869800000003
     }
   },
   "images_lock": [
@@ -101,6 +101,6 @@
     "version systemd libsystemd-shared 255.4-1ubuntu8.19"
   ],
   "images_lock_sha256": "3b4c557b2a61ded34267430cbb8444cc0a3848b8385b9aee426fdd017193fd2b",
-  "started": "2026-12-19T19:09:26Z",
-  "seconds": 83.172892053
+  "started": "2026-12-19T19:53:00Z",
+  "seconds": 94.071745285
 }

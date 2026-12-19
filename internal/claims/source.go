@@ -24,12 +24,17 @@ var sourceDirs = []string{"reader", "models", "prove", "certcheck", "split", "fi
 // skipped), each as "path NUL length NUL bytes", in path order.
 func SourceHash(root string) (string, error) { return hashDirs(root, sourceDirs) }
 
-// ModelHash is the same hash over the models alone (reader/ and models/,
-// tests included): family T's seed is taken from it (corpus.SeedT).
-func ModelHash(root string) (string, error) {
-	return hashDirs(root, []string{"reader", "models"})
-}
+// seedPaths are the code that decides family T's numbers: the models
+// (tests included), the file generator, the comparison and the second
+// environment. The harness scripts are pinned by image digest instead
+// (oracle/images.lock).
+var seedPaths = []string{"reader", "models", "corpus/familyr.go", "corpus/replay.go", "oracle/run/wire"}
 
+// SeedHash is the same hash over seedPaths: family T's seed is taken from it
+// (corpus.SeedT).
+func SeedHash(root string) (string, error) { return hashDirs(root, seedPaths) }
+
+// hashDirs hashes the .go files under each path (a directory or one file).
 func hashDirs(root string, dirs []string) (string, error) {
 	var paths []string
 	for _, d := range dirs {

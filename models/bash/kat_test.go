@@ -68,7 +68,17 @@ func TestKATv2Extra(t *testing.T) {
 		"nul-set-ab": true, "nul-term": true, "nul-v1": true,
 		// PS1 and PS2 forms outside the fragment: a command word that vanishes before another,
 		// ${#NAME} of a set name or as a command word, ${NAME?w}
-		"ps-cmd2": true, "ps-hash-cmd": true, "ps-hash-set": true, "ps-required": true}
+		"ps-cmd2": true, "ps-hash-cmd": true, "ps-hash-set": true, "ps-required": true,
+		// brace expansion in a command word ({true,x} runs true, {,} runs nothing)
+		"r2-brace-cmd": true, "r2-brace-cmd-true": true, "r2-brace-cmd-true2": true, "r2-brace-cmd-colon": true,
+		"r2-brace-cmd-echo": true, "r2-brace-cmd-export": true, "r2-brace-cmd-assign": true, "r2-brace-cmd-pre": true,
+		"r2-brace-cmd-after-assign": true, "r2-brace-cmd-amp": true, "r2-brace-cmd-mid": true, "r2-brace-cmd-seq": true,
+		"r2-brace-cmd-empty-alts": true, "r2-brace-cmd-dot": true, "r2-brace-cmd-seq-num": true, "r2-brace-cmd-if": true,
+		"r2-brace-cmd-two-words": true, "r2-brace-cmd-after-amp": true, "r2-brace-cmd-dollar": true,
+		"r2-brace-cmd-subst": true, "r2-brace-cmd-nested": true, "r2-brace-cmd-key": true,
+		// a line continuation joins a key env1 may not import (as a NUL does)
+		"r2-cont-key-v1": true, "r2-cont-key-export-v1": true, "r2-cont-key-uid": true, "r2-cont-key-base": true,
+		"r2-cont-key-self": true}
 	type katCase struct {
 		Name, File, Env string
 		Want            struct {

@@ -1,3 +1,8 @@
+# every text file checks out with LF, also on Windows: the source hashes,
+# certcheck digests and golden files are of LF bytes
+* text=auto eol=lf
+*.gz binary
+*.so binary
 # fixture bytes must survive any checkout unchanged (CRLF, BOM, NUL)
 testdata/** -text
 *.env -text

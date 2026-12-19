@@ -45,10 +45,12 @@
 //   - Syntax errors: quote, $(, ${ or ` open at end of file, ")" , "(" after a word,
 //     ";" or ";;" with no command, "}" as a command: the whole line is dropped and
 //     sourcing stops (OpStop). CR is an ordinary byte; NUL bytes follow _evalfile.
-//     A deleted NUL joins a name's halves (N<NUL>M=v sets NM). env1 sets only the names
-//     spelled in the raw bytes (wire.Env1Names), so a NUL inside an expanded name
-//     ($P<NUL>ATH is $PATH), or inside a key whose reading needs env1 to import it
-//     (a v1_<key> value, bash's own variables), is outside.
+//     A deleted NUL joins a name's halves (N<NUL>M=v sets NM), and so does a line
+//     continuation (N\<newline>M=v). env1 sets only the names spelled in the raw
+//     bytes (wire.Env1Names), so a NUL inside an expanded name ($P<NUL>ATH is
+//     $PATH), or either inside a key whose reading needs env1 to import it (a
+//     v1_<key> value, bash's own variables: U\<newline>ID=1 is readonly in env1 too),
+//     is outside.
 //
 //   - NAME=(...) arrays: with set -a bash exports only scalars, so the name leaves the
 //     environment (and stays an array for later NAME= lines). Unknown when the name
@@ -94,7 +96,8 @@
 // other variables, & after a bad substitution, ${NAME?w}, a readonly error, readonly or
 // unset, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
 // $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
-// and ., command words that may expand to nothing, substitutions holding anything
+// and ., command words that may expand to nothing, brace expansion in a command word
+// ({true,x} runs the builtin true, {,} runs nothing), substitutions holding anything
 // else, more than 256 NUL bytes, a NUL inside an expanded name; every other builtin, and builtins with options,
 // quotes, expansions or assignments before them, unset of a name the file set,
 // echo and export inside a substitution but $(echo plain words); an export word
@@ -245,7 +248,8 @@ type state struct {
 	dword                   string // that word while it is a prefix of v1_NAME, else "\xff" (bounded by pname)
 	dflt                    bool   // a ${NAME-w} that depends on the environment made this value Env
 	badID                   bool   // an export word whose literal byte already makes it no NAME (badIDByte)
-	joined                  bool   // a NUL was deleted inside the word's first NAME bytes (endWord)
+	joined                  bool   // a NUL or a line continuation was deleted inside the word's first NAME bytes (endWord)
+	cbrace                  uint8  // a command word's unquoted braces so far: 1 after {, 2 after { then , or . (word)
 }
 
 // Builtins bash runs without starting a program (sandbox v2 leaves them
@@ -478,6 +482,9 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		if b == '\n' {
 			if s.mode == mParam {
 				s.unknown() // the continuation joins two words into a name env1 may not set
+			}
+			if s.mode == mName && s.name.s != "" {
+				s.joined = true // A\<newline>B=v sets AB, a key env1 may not import: endWord
 			}
 			return out // line continuation: both bytes vanish
 		}
@@ -841,6 +848,19 @@ func (s *state) word(b byte, out []reader.Event) []reader.Event {
 	default:
 		if b == '{' && s.wtype == wAssign && s.bi != biNone {
 			s.unknown() // a builtin's arguments get brace expansion: export A={a,b} sets A=b
+		}
+		if s.wtype == wCmd && s.bi == biNone {
+			// Brace expansion of a command word: {true,x} runs the builtin true,
+			// {export,A=1} sets A, {,} runs nothing. Its words are not followed.
+			// shortcut: any , or . inside the braces counts ({a.b} does not expand), probe before narrowing.
+			switch {
+			case b == '{' && s.cbrace == 0:
+				s.cbrace = 1
+			case (b == ',' || b == '.') && s.cbrace == 1:
+				s.cbrace = 2
+			case b == '}' && s.cbrace == 2:
+				return s.lose(out)
+			}
 		}
 		s.add(b, rAssign)
 		if b == ':' && s.wtype == wAssign {
@@ -1505,7 +1525,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		}
 	case wAssign:
 		if s.joined && (assignClass[s.key] != aPlain || s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self) {
-			return s.lose(out) // a reading that holds only if env1 imports the key, joined over a NUL
+			return s.lose(out) // a reading that holds only if env1 imports the key, joined over a NUL or a continuation
 		}
 		if s.bi == biUnset || s.bi != biNone && (assignClass[s.key] != aPlain || inSet(s.ros, s.key)) {
 			return s.lose(out) // unset A=1; export of one of bash's own variables or a readonly one
@@ -1535,7 +1555,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		}
 	}
 	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, text{}, "", text{}, text{}, ""
-	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK, s.dflt, s.badID, s.joined = false, 0, false, false, false, false, false, false
+	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK, s.dflt, s.badID, s.joined, s.cbrace = false, 0, false, false, false, false, false, false, 0
 	return out
 }
 

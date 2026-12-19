@@ -1,8 +1,9 @@
-// Families R and S, the out-of-sample checks: realistic .env files read by
-// the seven real programs. R was generated after the models were built; the
-// bash model was then extended for two constructs R showed (an unquoted &
-// and ${NAME:-word}), and S, the same generator with a new seed, was
-// recorded after that change, so S is out of sample for it too.
+// Families R, S and T, the out-of-sample checks: realistic .env files read
+// by the seven real programs. R was generated after the models were built;
+// the bash model was then taught three constructs R showed (an unquoted &,
+// ${NAME:-word}, export of a word that is not a name). S, the same generator
+// with a new seed, was recorded after the first of those changes only. T's
+// seed is the hash of the code that decides its numbers (TestFamilyTSeed).
 package claims
 
 import (
@@ -27,10 +28,11 @@ func TestFamilyROutOfSample(t *testing.T) {
 }
 
 // claim: family-t
-// TestFamilyTSeed: family T's seed is the model code's hash, so no change to
-// these models can have been made after seeing T (it would change T).
+// TestFamilyTSeed: family T's seed is the hash of the code that decides its
+// numbers (SeedHash), so no change to that code can have been made after
+// seeing T (it would change T).
 func TestFamilyTSeed(t *testing.T) {
-	h, err := ModelHash(root)
+	h, err := SeedHash(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestFamilyTSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if corpus.SeedT != want {
-		t.Fatalf("the model code changed since family T was recorded: set SeedT = %#x in corpus/familyr.go, record T again (nice -n 15 go run ./oracle/run -family T -twice -workers 4), then go run ./cmd/ledger", want)
+		t.Fatalf("the code family T's seed is taken from changed since T was recorded: set SeedT = %#x in corpus/seedt.go, record T again (nice -n 15 go run ./oracle/run -family T -twice -workers 4), then go run ./cmd/ledger", want)
 	}
 }
 
