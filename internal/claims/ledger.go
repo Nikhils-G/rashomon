@@ -277,6 +277,17 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 	for _, k := range []string{"real-digests-matched", "real-digests-undecided", "real-digests-differ-bash", "real-digests-differ-other"} {
 		m[k] = 0
 	}
+	// Length 5 (digest-only chunks): with the sparse records every case of a
+	// chunk whose digest matched is compared with its real reading.
+	for _, n := range reader.Names {
+		c := rep.Digested[n]
+		if c == nil {
+			c = &corpus.ReaderCounts{}
+		}
+		m["len5-"+n+"-matched"] = int64(c.Matched)
+		m["len5-"+n+"-mismatched"] = int64(c.Mismatched)
+		m["len5-"+n+"-abstained"] = int64(c.Unknown)
+	}
 	for _, d := range rep.Digests {
 		switch {
 		case d.Abstained > 0:

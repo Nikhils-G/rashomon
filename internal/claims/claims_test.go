@@ -4,6 +4,7 @@ package claims
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"go/parser"
 	"go/token"
@@ -53,7 +54,7 @@ func current(t *testing.T, name string, want []byte, how string) {
 	}
 }
 
-// claim: real-cases, real-a-cases, real-a-max-len, real-d-cases, real-families, real-families-twice, real-quarantined, models-real-readings, models-real-mismatches, models-real-abstentions, hostile-fixtures, hostile-categories, edge-cases-differ, real-digests-matched, real-digests-undecided, real-digests-differ-bash, real-digests-differ-other, real-a5-ranges, real-a5-cases, real-a5-twice-cases, real-a5-quarantined, a5-python-dotenv-matched, a5-python-dotenv-mismatched, a5-python-dotenv-abstained, a5-npm-dotenv-matched, a5-npm-dotenv-mismatched, a5-npm-dotenv-abstained, a5-node-env-file-matched, a5-node-env-file-mismatched, a5-node-env-file-abstained, a5-compose-matched, a5-compose-mismatched, a5-compose-abstained, a5-docker-run-matched, a5-docker-run-mismatched, a5-docker-run-abstained, a5-bash-matched, a5-bash-mismatched, a5-bash-abstained, a5-systemd-matched, a5-systemd-mismatched, a5-systemd-abstained
+// claim: real-cases, real-a-cases, real-a-max-len, real-d-cases, real-families, real-families-twice, real-quarantined, models-real-readings, models-real-mismatches, models-real-abstentions, hostile-fixtures, hostile-categories, edge-cases-differ, real-digests-matched, real-digests-undecided, real-digests-differ-bash, real-digests-differ-other, real-a5-ranges, real-a5-cases, real-a5-twice-cases, real-a5-quarantined, a5-python-dotenv-matched, a5-python-dotenv-mismatched, a5-python-dotenv-abstained, a5-npm-dotenv-matched, a5-npm-dotenv-mismatched, a5-npm-dotenv-abstained, a5-node-env-file-matched, a5-node-env-file-mismatched, a5-node-env-file-abstained, a5-compose-matched, a5-compose-mismatched, a5-compose-abstained, a5-docker-run-matched, a5-docker-run-mismatched, a5-docker-run-abstained, a5-bash-matched, a5-bash-mismatched, a5-bash-abstained, a5-systemd-matched, a5-systemd-mismatched, a5-systemd-abstained, len5-python-dotenv-matched, len5-python-dotenv-mismatched, len5-python-dotenv-abstained, len5-npm-dotenv-matched, len5-npm-dotenv-mismatched, len5-npm-dotenv-abstained, len5-node-env-file-matched, len5-node-env-file-mismatched, len5-node-env-file-abstained, len5-compose-matched, len5-compose-mismatched, len5-compose-abstained, len5-docker-run-matched, len5-docker-run-mismatched, len5-docker-run-abstained, len5-bash-matched, len5-bash-mismatched, len5-bash-abstained, len5-systemd-matched, len5-systemd-mismatched, len5-systemd-abstained
 func TestLedgerCurrent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("replays every committed real reading and digest (about a minute)")
@@ -108,6 +109,30 @@ func TestLen5OnlyBashMismatches(t *testing.T) {
 					t.Errorf("bash mismatch %q is not a case of range %d..%d", id, f.From, f.To)
 				}
 			}
+		}
+	}
+}
+
+// claim: a5-bash-today
+// TestLen5AllChecked: with the sparse records every digest-only chunk is
+// checked (no digest undecided or different) and no model disagrees with a
+// real reading, so every length-5 case was compared, reader by reader, with
+// what the real program read.
+func TestLen5AllChecked(t *testing.T) {
+	var l Ledger
+	if err := json.Unmarshal([]byte(read(t, "ledger.json")), &l); err != nil {
+		t.Fatal(err)
+	}
+	m := l.Claims
+	for _, k := range []string{"real-digests-undecided", "real-digests-differ-bash", "real-digests-differ-other", "models-real-mismatches"} {
+		if m[k] != 0 {
+			t.Errorf("%s = %d, want 0", k, m[k])
+		}
+	}
+	for _, n := range reader.Names {
+		got := m["len5-"+n+"-matched"] + m["len5-"+n+"-mismatched"] + m["len5-"+n+"-abstained"]
+		if got != m["real-a5-cases"] || m["len5-"+n+"-mismatched"] != 0 {
+			t.Errorf("%s: %d length-5 cases compared (want %d), %d mismatched", n, got, m["real-a5-cases"], m["len5-"+n+"-mismatched"])
 		}
 	}
 }

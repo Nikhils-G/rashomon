@@ -94,6 +94,9 @@ type Limits struct {
 	// maxLen, when positive, limits the search to spellings shorter than maxLen
 	// bytes (Solve's shortness check). One that runs out of them is Undecided.
 	maxLen int
+	// noAlone skips Solve's one-reader check: MinimalConflicts has decided
+	// every single reader already, so it could never fire there.
+	noAlone bool
 }
 
 const (
@@ -581,6 +584,7 @@ func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Li
 		return c
 	}
 	pool := Candidates(value)
+	lim.noAlone = true
 	var known []int
 	for size := 1; size <= n; size++ {
 	masks:

@@ -6,7 +6,8 @@
 //	RASHOMON_LANES="it's|docker-run,bash" go test -run TestLaneSizes -v ./prove/
 //
 // With RASHOMON_SOLVE set it runs Solve with rashomon prove's defaults instead;
-// with RASHOMON_WHOLE set, only the whole reader set.
+// with RASHOMON_WHOLE set, only the whole reader set; RASHOMON_KEY sets the
+// key (default K).
 package prove
 
 import (
@@ -25,6 +26,10 @@ func TestLaneSizes(t *testing.T) {
 		t.Skip("set RASHOMON_LANES")
 	}
 	defer func() { onFinish = nil }()
+	key := os.Getenv("RASHOMON_KEY")
+	if key == "" {
+		key = "K"
+	}
 	for _, c := range strings.Split(spec, ";;") {
 		v, names, _ := strings.Cut(c, "|")
 		v = strings.NewReplacer(`\r`, "\r", `\n`, "\n", `\\`, `\`).Replace(v)
@@ -59,9 +64,9 @@ func TestLaneSizes(t *testing.T) {
 			}
 			t0 := time.Now()
 			lim := Limits{MaxStates: 200_000, Deadline: time.Now().Add(10 * time.Second)}
-			r := Search("K", []byte(v), ms, lim)
+			r := Search(key, []byte(v), ms, lim)
 			if os.Getenv("RASHOMON_SOLVE") != "" { // the CLI's path: rashomon prove's defaults
-				r = Solve("K", []byte(v), ms, Limits{MaxStates: 500_000, Deadline: time.Now().Add(20 * time.Second)})
+				r = Solve(key, []byte(v), ms, Limits{MaxStates: 500_000, Deadline: time.Now().Add(20 * time.Second)})
 			}
 			fmt.Printf("%q %s: %v %q %v, %d tuples [%s] %s\n", v, strings.Join(ns, "+"), r.Status, r.Spelling,
 				time.Since(t0).Round(time.Millisecond), len(r.Tree.Parent), strings.Join(sizes, " "), r.Reason)

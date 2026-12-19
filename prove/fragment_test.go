@@ -132,7 +132,10 @@ func TestCanonDifferential(t *testing.T) {
 // bytes, blanks, CR, the first bytes of NBSP and U+3000), for the key K and
 // for the sentinel's own key Z (whose sentinel is Z0), and for spellings that
 // already opened a second line with a prefix of either key (or of python-
-// dotenv's "export"). Up to the
+// dotenv's "export"). systemd also gets bytes that decide a UTF-8 class: a
+// stray continuation byte, the last one of U+FFFF, and the leads of the
+// surrogates and of plane 16 (its CanonKeys collapses non-ASCII keys and
+// unfinished sequences in values). Up to the
 // over-approximation reader.KeyBounded allows (none on spellings this short),
 // CanonKeys gives the verdict of the exact model, or unknown.
 func TestCanonKeysDifferential(t *testing.T) {
@@ -140,11 +143,12 @@ func TestCanonKeysDifferential(t *testing.T) {
 		t.Skip("exhaustive; about 20 s")
 	}
 	const keyAlpha = "\n\r \t=#'\"\\aKZ0_-\xc2\xa0\xe3\x80"
+	extra := map[string]string{"systemd": "\xbf\xed\xf4"}
 	for _, m := range reader.All() {
 		if _, ok := m.(reader.KeyBounded); !ok {
 			continue
 		}
-		m := m
+		m, keyAlpha := m, keyAlpha+extra[m.Name()]
 		t.Run(m.Name(), func(t *testing.T) {
 			t.Parallel()
 			n := 0

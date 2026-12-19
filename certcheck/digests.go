@@ -10,6 +10,6 @@ var digests = map[string]string{
 	"node-env-file": "d88aa20a041db11498f09deac3789d9dcb3774fea822d5c330cdb9aad5a6a560",
 	"compose":       "61a07aff5ee40706995e256d7318f58ab5af52fc7c49386dd85a4eb05f0e33d5",
 	"docker-run":    "417e46be2b339bbe20146dbd2662d0f5dd0664f636eabb222da8a4531f18916e",
-	"bash":          "1f0a7f251310a0fb6087c04d9bfa513910a3a8d88f9cb8257ede35096dfd84d6",
-	"systemd":       "a91cc0bba1c486944d79710dd77c8decd962d7f5642a18ed8c866f5a03931445",
+	"bash":          "e2ddb0ca512facff645bb97769d9043871ede147b506d20d8f08cc5ba86dc086",
+	"systemd":       "98c32bcd55378e2ce6a81f53b3ae87dc43693719076347e7869eaee7008e5a76",
 }

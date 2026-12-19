@@ -292,10 +292,10 @@ npm-dotenv           8628          0          3    0.03%            0
 node-env-file        8631          0          0    0.00%            0
 compose              8629          0          2    0.02%            0
 docker-run           8631          0          0    0.00%            0
-bash                 8575          0         56    0.65%            0
+bash                 8573          0         58    0.67%            0
 systemd              8631          0          0    0.00%            0
 mismatches: 0
-PASS: no model disagrees with a real reading (61 readings abstained) (2.0 s)
+PASS: no model disagrees with a real reading (63 readings abstained) (2.3 s)
 ```
 
 ### spot
@@ -338,25 +338,25 @@ The models are checked against the real programs, never against other models or 
 | cases read by the seven real programs, each in two environments | 168,631 <!-- claim:real-cases --> |
 | model readings compared with the real readings | 1,180,417 <!-- claim:models-real-readings --> |
 | readings where a model disagrees with the real program | 0 <!-- claim:models-real-mismatches --> |
-| readings where a model said "unknown" instead of guessing (counted, not compared) | 1,271 <!-- claim:models-real-abstentions --> |
+| readings where a model said "unknown" instead of guessing (counted, not compared) | 1,359 <!-- claim:models-real-abstentions --> |
 | families recorded twice, with the two runs compared case by case | 3 <!-- claim:real-families-twice --> |
 | cases quarantined because the two runs, or the two environments, disagreed | 0 <!-- claim:real-quarantined --> |
 
 `go run ./tools/replay` prints the same comparison with every mismatch, shortest file first.
 
-**Values of length 5.** These are too many to commit as records, so they are recorded in ranges of 800,000 cases from index 168,000, whose first 421 cases are the last values of length 4 (`make len5`). For each finished range the repo keeps one ledger fragment (`ledger/len5/<range>/A.json`, with the driver's case-by-case comparison of every model with the real reading) and the per-reader digests of every chunk of 4,000 cases (`testdata/real/digests-A.json`); the records themselves stay out of the repo. All of length 5 is recorded: 5 <!-- claim:real-a5-ranges --> ranges, 3,200,421 <!-- claim:real-a5-cases --> cases read in two environments, 320,421 <!-- claim:real-a5-twice-cases --> of them run twice, 0 <!-- claim:real-a5-quarantined --> quarantined.
+**Values of length 5.** These are too many to commit as records, so they are recorded in ranges of 800,000 cases from index 168,000, whose first 421 cases are the last values of length 4 (`make len5`). For each finished range the repo keeps one ledger fragment (`ledger/len5/<range>/A.json`, with the driver's case-by-case comparison of every model with the real reading) and the per-reader digests of every chunk of 4,000 cases (`testdata/real/digests-A.json`). The full records stay out of the repo; instead it keeps sparse records (`testdata/real/sparse-A-*.jsonl.gz`, about 130 KB for all of length 5): for each case, the real reading of only those readers whose model abstains on it or reads it differently. `go test` rebuilds every chunk from the model readings and the sparse readings, hashes it and compares the hash with the committed digest, so a match means every case of that reader in the chunk was compared with its real reading. All of length 5 is recorded: 5 <!-- claim:real-a5-ranges --> ranges, 3,200,421 <!-- claim:real-a5-cases --> cases read in two environments, 320,421 <!-- claim:real-a5-twice-cases --> of them run twice, 0 <!-- claim:real-a5-quarantined --> quarantined.
 
 | reader | matched | mismatched | abstained |
 |---|---|---|---|
-| python-dotenv | 3,200,421 <!-- claim:a5-python-dotenv-matched --> | 0 <!-- claim:a5-python-dotenv-mismatched --> | 0 <!-- claim:a5-python-dotenv-abstained --> |
-| npm-dotenv | 3,200,421 <!-- claim:a5-npm-dotenv-matched --> | 0 <!-- claim:a5-npm-dotenv-mismatched --> | 0 <!-- claim:a5-npm-dotenv-abstained --> |
-| node-env-file | 3,200,421 <!-- claim:a5-node-env-file-matched --> | 0 <!-- claim:a5-node-env-file-mismatched --> | 0 <!-- claim:a5-node-env-file-abstained --> |
-| compose | 3,199,791 <!-- claim:a5-compose-matched --> | 0 <!-- claim:a5-compose-mismatched --> | 630 <!-- claim:a5-compose-abstained --> |
-| docker-run | 3,200,421 <!-- claim:a5-docker-run-matched --> | 0 <!-- claim:a5-docker-run-mismatched --> | 0 <!-- claim:a5-docker-run-abstained --> |
-| bash | 3,162,602 <!-- claim:a5-bash-matched --> | 254 <!-- claim:a5-bash-mismatched --> | 37,565 <!-- claim:a5-bash-abstained --> |
-| systemd | 3,200,421 <!-- claim:a5-systemd-matched --> | 0 <!-- claim:a5-systemd-mismatched --> | 0 <!-- claim:a5-systemd-abstained --> |
+| python-dotenv | 3,200,421 <!-- claim:len5-python-dotenv-matched --> | 0 <!-- claim:len5-python-dotenv-mismatched --> | 0 <!-- claim:len5-python-dotenv-abstained --> |
+| npm-dotenv | 3,200,421 <!-- claim:len5-npm-dotenv-matched --> | 0 <!-- claim:len5-npm-dotenv-mismatched --> | 0 <!-- claim:len5-npm-dotenv-abstained --> |
+| node-env-file | 3,200,421 <!-- claim:len5-node-env-file-matched --> | 0 <!-- claim:len5-node-env-file-mismatched --> | 0 <!-- claim:len5-node-env-file-abstained --> |
+| compose | 3,199,791 <!-- claim:len5-compose-matched --> | 0 <!-- claim:len5-compose-mismatched --> | 630 <!-- claim:len5-compose-abstained --> |
+| docker-run | 3,200,421 <!-- claim:len5-docker-run-matched --> | 0 <!-- claim:len5-docker-run-mismatched --> | 0 <!-- claim:len5-docker-run-abstained --> |
+| bash | 3,161,194 <!-- claim:len5-bash-matched --> | 0 <!-- claim:len5-bash-mismatched --> | 39,227 <!-- claim:len5-bash-abstained --> |
+| systemd | 3,200,421 <!-- claim:len5-systemd-matched --> | 0 <!-- claim:len5-systemd-mismatched --> | 0 <!-- claim:len5-systemd-abstained --> |
 
-The fragment's counts come from the models built into the driver when the range started; the digest comparison at the end of this paragraph is recomputed by `go test` with the models of this build. Six models have no mismatch. The bash mismatches at record time have two sources. Values holding `$$`, the shell's process id: within one pass, env0 and env1 can be read by shells with the same process id, so the real reading looks fixed, while the model correctly says the value depends on the environment (sandbox v2 gives every env1 shell a new process id). `tools/dollar5` read all 30,782 length-5 cases holding `$$` again with sandbox v2, twice, and replaced bash's reading in the 198 where it changed; the committed digests hold those corrected readings, while the fragments keep the record-time counts. Where a shard is run twice, a reading that differs between the runs is marked as depending on the environment; a length-5 range runs only every tenth shard twice. And errors of the bash model the driver was built with, for example a syntax error next to a parenthesis (`K=$( (}`); some are fixed in this build, the rest are being fixed. `internal/claims TestLen5OnlyBashMismatches` checks that only bash has mismatches. A comparison of this build's bash model with every length-5 reading is pending (claim `a5-bash-today`), because the records stay outside the repo. The digests, which `go test` recomputes with the models of this build: 5,027 <!-- claim:real-digests-matched --> reader digests match, 578 <!-- claim:real-digests-undecided --> are undecided because the model said unknown somewhere in the chunk, 2 <!-- claim:real-digests-differ-bash --> bash digests differ, and 0 <!-- claim:real-digests-differ-other --> of the other readers' digests differ.
+The table is this build's models, as `go test` checks them (claim `a5-bash-today`, `internal/claims TestLen5AllChecked`). At record time the driver compared the models it was built with and counted 254 <!-- claim:a5-bash-mismatched --> bash mismatches, from two sources. Values holding `$$`, the shell's process id: within one pass, env0 and env1 can be read by shells with the same process id, so the real reading looked fixed while the model correctly said the value depends on the environment; sandbox v2 gives every env1 shell a new process id, and `tools/dollar5` read all 30,782 length-5 cases holding `$$` again with it, twice, and replaced bash's reading in the 198 where it changed. And errors of the bash model of that time (syntax errors next to a parenthesis, such as `K=$( (}`), fixed since. `internal/claims TestLen5OnlyBashMismatches` checks that only bash had record-time mismatches. The digests, which `go test` recomputes with the models of this build: 5,607 <!-- claim:real-digests-matched --> reader digests match, 0 <!-- claim:real-digests-undecided --> are undecided because the model said unknown somewhere in the chunk, 0 <!-- claim:real-digests-differ-bash --> bash digests differ, and 0 <!-- claim:real-digests-differ-other --> of the other readers' digests differ.
 
 **spot** (above) re-reads a random sample of the committed records with the real programs, so a judge with Docker can check that the records are what the pinned programs read today.
 
@@ -458,7 +458,7 @@ Rashomon has no SARIF output, editor integration or format conversion.
 
 Package by package: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the real programs are run and compared: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-**Size.** About 17,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 12,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,700 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
+**Size.** About 17,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 13,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,700 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
 
 Regenerating the generated files, and re-recording:
 

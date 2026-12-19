@@ -30,8 +30,13 @@ func recordFiles() []string {
 }
 
 // compare is exact except for keys the model marks Unknown; a model outcome
-// with any Unknown key also abstains on the Exec flag.
+// with any Unknown key also abstains on the Exec flag, and one the model lost
+// track of as a whole (Outcome.Unknown) abstains on everything, as in
+// corpus.Abstains.
 func compare(model, real reader.Outcome) (ok bool, abstained int) {
+	if model.Unknown {
+		return true, 1
+	}
 	if model.OK != real.OK {
 		return false, 0
 	}

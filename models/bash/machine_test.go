@@ -355,3 +355,36 @@ func TestUnknownRateFamilyA(t *testing.T) {
 		t.Errorf("Unknown rate %.2f%% is above 5%%", rate)
 	}
 }
+
+// TestCommitNamesWhy: the commit of an assignment names the rule that decided
+// its reading (explain shows it): an expansion or a special variable that
+// made it Env, a comment that ended its line, else the line as a unit.
+func TestCommitNamesWhy(t *testing.T) {
+	for _, c := range []struct{ src, key, rule string }{
+		{"PASSWORD=p@ss#word$1\n", "PASSWORD", "bash/param"},
+		{"A=$HOME\n", "A", "bash/param"},
+		{"UID=1000\n", "UID", "bash/special-var"},
+		{"A=$PATH\n", "A", "bash/special-var"},
+		{"A=~/x\n", "A", "bash/tilde"},
+		{"NOTE=hello # comment\n", "NOTE", "bash/comment"},
+		{"A=1 B=2 # c\n", "B", "bash/comment"},
+		{"A=1\n", "A", "bash/unit"},
+		{"A=1 # c", "A", "bash/unit"}, // no newline: the file ends inside the comment
+	} {
+		_, evs := reader.Trace(Machine{}, []byte(c.src))
+		open, got := "", ""
+		for _, e := range evs {
+			switch e.Op {
+			case reader.OpBegin:
+				open = e.Key
+			case reader.OpCommit:
+				if open == c.key {
+					got = string(e.Rule)
+				}
+			}
+		}
+		if got != c.rule {
+			t.Errorf("%q: %s commits with %q, want %q", c.src, c.key, got, c.rule)
+		}
+	}
+}

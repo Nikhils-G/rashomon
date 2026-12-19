@@ -44,8 +44,10 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 	if r, ok := quick(key, value, readers, lim); ok {
 		return r
 	}
-	if r, ok := alone(key, value, readers, lim); useAlone && ok {
-		return r
+	if useAlone && !lim.noAlone {
+		if r, ok := alone(key, value, readers, lim); ok {
+			return r
+		}
 	}
 	r := solveSearch(key, value, readers, lim)
 	if r.Status != Undecided || len(readers) == 0 || len(readers) > MaxReaders {
@@ -61,10 +63,10 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 // useAlone is false only in the test that compares Solve with and without alone.
 var useAlone = true
 
-// Budget of each one-reader search in alone: a few milliseconds.
+// Budget of each one-reader search in alone (systemd, dotted key: 332 tuples, ~60 ms).
 const (
 	aloneStates = 4_000
-	aloneTime   = 50 * time.Millisecond
+	aloneTime   = 150 * time.Millisecond
 )
 
 // alone searches each reader by itself within aloneStates and aloneTime and

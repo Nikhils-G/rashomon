@@ -51,6 +51,9 @@
 package systemd
 
 import (
+	"sort"
+	"sync"
+
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
@@ -353,16 +356,42 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	return s
 }
 
-// CanonKeys implements reader.KeyBounded: Canon, and an ASCII key whose text
+// CanonKeys implements reader.KeyBounded: Canon, and a key whose text
 // without trailing blanks (startValue trims them) is no prefix of any of keys
-// becomes reader.StandIn, with a '-' in front when that text is not a valid
-// name and a ' ' after it when blanks trail. Such a key never begins one of
-// keys. At '=' its trimmed text is valid UTF-8 exactly when the bytes after
-// the ASCII prefix are, and it is a valid name exactly when the prefix is one,
-// no blank trails it, and the bytes after it keep it one, so the stand-in
-// reads every continuation the same, up to the key's identity.
+// becomes reader.StandIn of its class. Such a key never begins one of keys.
+//
+// An ASCII key: a '-' in front when that text is not a valid name and a ' '
+// after it when blanks trail. At '=' its trimmed text is valid UTF-8 exactly
+// when the bytes after the ASCII prefix are, and it is a valid name exactly
+// when the prefix is one, no blank trails it, and the bytes after it keep it
+// one, so the stand-in reads every continuation the same, up to the key's
+// identity.
+//
+// A key with a byte >= 0x80 is never a valid name, so at '=' it only warns
+// (no key is begun) or, when its trimmed text is not valid UTF-8, refuses the
+// file. Whether it does depends only on the key's UTF-8 state, and blanks
+// never change it: after an unfinished sequence a blank is invalid however
+// the key ends, after a finished one it is valid trimmed or not. The stand-in
+// is "-" + StandIn + that state: "\x80" (a stray continuation byte, which no
+// continuation makes valid) when the key is already invalid, else the bytes
+// of the unfinished sequence (none when the key ends on a whole character),
+// as utf8Rep gives them.
+//
+// A key that is a prefix of keys followed by blanks that no key continues,
+// whose text with one blank is no prefix either, keeps one blank: a later
+// non-blank byte makes it no prefix of keys either way, and '=' trims the
+// blanks.
+//
+// CanonKeys also replaces U, the unfinished sequence in a value, by utf8Rep(U):
+// its bytes were emitted when they arrived, so U only decides which later
+// bytes refuse the file. And it empties Pend after an invalid key, whose
+// value is never emitted.
 func (m Machine) CanonKeys(st reader.State, room int, keys []string) reader.State {
 	s := m.Canon(st, room).(State)
+	s.U = utf8Rep(s.U)
+	if !s.Valid {
+		s.Pend = text{} // flush and push emit it only for a valid key
+	}
 	if s.St != stKey {
 		return s
 	}
@@ -370,12 +399,27 @@ func (m Machine) CanonKeys(st reader.State, room int, keys []string) reader.Stat
 	for len(core) > 0 && (core[len(core)-1] == ' ' || core[len(core)-1] == '\t') {
 		core = core[:len(core)-1]
 	}
-	for i := 0; i < len(s.Key.s); i++ {
-		if s.Key.s[i] >= 0x80 {
-			return s
+	stand, ok := reader.StandIn(core, keys)
+	if !ok {
+		// A prefix of keys with blanks after it that no key continues:
+		// only the prefix (the key at '=') and that blanks trail matter.
+		_, past := reader.StandIn(s.Key.s, keys)
+		if _, one := reader.StandIn(core+" ", keys); past && one && len(core) < len(s.Key.s) {
+			s.Key = text{s: core + " "}
 		}
+		return s
 	}
-	if stand, ok := reader.StandIn(core, keys); ok {
+	u, valid, ascii := "", true, true
+	for i := 0; i < len(s.Key.s) && valid; i++ {
+		ascii = ascii && s.Key.s[i] < 0x80
+		u, valid = utf8Step(u, s.Key.s[i])
+	}
+	switch {
+	case !valid:
+		s.Key = text{s: "-" + stand + "\x80"}
+	case !ascii:
+		s.Key = text{s: "-" + stand + utf8Rep(u)}
+	default:
 		if !validName(core) {
 			stand = "-" + stand
 		}
@@ -451,6 +495,112 @@ func utf8Step(pend string, b byte) (string, bool) {
 		return "", false
 	}
 	return "", true
+}
+
+// utf8Rep is the first unfinished sequence (as utf8Step keeps it in pend; by
+// sequence length, then length, then byte order) that every string of
+// continuation bytes completes validly or not exactly when it does pend; any
+// other byte after either refuses. All doomed sequences, which nothing
+// completes validly, are one class whatever their length: each later byte
+// either extends one or refuses. The 12 classes are found once, on first use.
+func utf8Rep(pend string) string {
+	if pend == "" {
+		return ""
+	}
+	utf8Classes.once.Do(buildUTF8Classes)
+	return utf8Classes.first[utf8SigOf(pend)]
+}
+
+var utf8Classes struct {
+	once  sync.Once
+	bad   [5][][2]rune // per sequence length: the code points utf8Step refuses, merged ranges
+	first map[utf8Sig]string
+}
+
+// utf8Sig is the class of an unfinished sequence: the continuation bytes it
+// still needs and the code points its completions cover that utf8Step
+// refuses (below the shortest form, or not unicharValid), as ranges of
+// offsets in that window. A doomed one is the zero utf8Sig.
+type utf8Sig struct {
+	need   int
+	nbad   int
+	ranges [4][2]rune
+}
+
+func utf8SigOf(pend string) utf8Sig {
+	n := 4
+	if pend[0] < 0xE0 {
+		n = 2
+	} else if pend[0] < 0xF0 {
+		n = 3
+	}
+	cp := rune(pend[0]) & (0x7F >> n)
+	for i := 1; i < len(pend); i++ {
+		cp = cp<<6 | rune(pend[i])&0x3F
+	}
+	shift := 6 * (n - len(pend))
+	lo := cp << shift
+	hi := lo + 1<<shift - 1
+	sig := utf8Sig{need: n - len(pend)}
+	for _, r := range utf8Classes.bad[n] {
+		if r[0] <= lo && r[1] >= hi {
+			return utf8Sig{}
+		}
+		if r[1] >= lo && r[0] <= hi {
+			sig.ranges[sig.nbad] = [2]rune{max(r[0], lo) - lo, min(r[1], hi) - lo} // at most 4: TestUTF8RepExact
+			sig.nbad++
+		}
+	}
+	return sig
+}
+
+// buildUTF8Classes merges the refused ranges and gives each class its first
+// sequence.
+func buildUTF8Classes() {
+	for n := 2; n <= 4; n++ {
+		bad := [][2]rune{{0, [...]rune{0, 0, 0x80, 0x800, 0x10000}[n] - 1}, {0xD800, 0xDFFF}, {0xFDD0, 0xFDEF}}
+		for q := rune(0); q <= 0x10; q++ {
+			bad = append(bad, [2]rune{q<<16 | 0xFFFE, q<<16 | 0xFFFF})
+		}
+		bad = append(bad, [2]rune{0x110000, 1<<21 - 1})
+		sort.Slice(bad, func(i, j int) bool { return bad[i][0] < bad[j][0] })
+		merged := bad[:1]
+		for _, r := range bad[1:] {
+			if last := &merged[len(merged)-1]; r[0] <= last[1]+1 {
+				last[1] = max(last[1], r[1])
+			} else {
+				merged = append(merged, r)
+			}
+		}
+		utf8Classes.bad[n] = merged
+	}
+	first := map[utf8Sig]string{}
+	eachPending(func(p []byte) {
+		if sig := utf8SigOf(string(p)); first[sig] == "" {
+			first[sig] = string(p)
+		}
+	})
+	utf8Classes.first = first
+}
+
+// eachPending calls f on every unfinished sequence utf8Step can hold: an n-byte
+// lead and k-1 < n-1 continuation bytes, by n, then k, then byte order. p is
+// reused between calls.
+func eachPending(f func(p []byte)) {
+	var buf [3]byte
+	for n := 2; n <= 4; n++ {
+		for k := 1; k < n; k++ {
+			for l := 0x100 - 0x80>>(n-1); l < 0x100-0x80>>n; l++ {
+				for t := 0; t < 1<<(6*(k-1)); t++ {
+					p := append(buf[:0], byte(l))
+					for i := k - 2; i >= 0; i-- {
+						p = append(p, 0x80|byte(t>>(6*i)&0x3F))
+					}
+					f(p)
+				}
+			}
+		}
+	}
 }
 
 // unicharValid is unichar_is_valid.

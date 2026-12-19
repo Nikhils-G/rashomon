@@ -160,6 +160,7 @@ const (
 type state struct {
 	mode, ret, wtype, brace uint8
 	esc, dollar, tildeOK    bool
+	pidJust                 bool // the last two bytes were $$ (see step)
 	name                    text // the word in command position while it is all NAME bytes
 	key                     string
 	val, vrule              text // the value so far and the rule of each of its bytes
@@ -199,6 +200,7 @@ type state struct {
 	biLine                  bool   // readonly or unset took effect on this line
 	subSeek                 bool   // mSeek is inside $(...): a syntax error there makes bash exit
 	inner, innerBI          bool   // innerRun: the text of a substitution / a builtin that may print ran there
+	commentLine             bool   // only inside one Step: the line being flushed ended in a comment
 }
 
 // Builtins bash runs without starting a program (sandbox v2 leaves them
@@ -380,6 +382,19 @@ var reserved = map[string]bool{"if": true, "then": true, "else": true, "elif": t
 func (s *state) step(b byte, out []reader.Event) []reader.Event {
 	if s.mode == mLost {
 		return s.lostStep(b, out)
+	}
+	if s.pidJust {
+		switch {
+		case b == '{' || b == '(':
+			// bash's lexer reads $${ and $$( as $ then ${ or $(, which must close
+			// (K="$${" is a syntax error, not the pid and a brace): not modelled.
+			return s.lose(out)
+		case b == '\\' && !s.esc, b == '\n' && s.esc:
+			// a backslash, or the newline of a line continuation: the byte after
+			// it decides, as if the continuation were not there
+		default:
+			s.pidJust = false
+		}
 	}
 	if s.esc {
 		s.esc = false
@@ -627,7 +642,7 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		if b == '\n' && s.wtype == wElem {
 			s.mode = mArr // a comment inside NAME=(...)
 		} else if b == '\n' {
-			s.mode = mBlank
+			s.mode, s.commentLine = mBlank, true
 			return s.blank(b, out)
 		}
 	case mTilde:
@@ -830,6 +845,7 @@ func (s *state) dollarByte(b byte, out []reader.Event) []reader.Event {
 		s.env(xVar)
 	case b == '#' || b == '$':
 		s.env(xFull)
+		s.pidJust = b == '$'
 	case b == '0' || b == '?' || b == '!' || b == '-':
 		s.unknown()
 	case b == '{':
@@ -971,7 +987,7 @@ func (s *state) required(out []reader.Event) []reader.Event {
 		// Set by the file, unset in env1 too, or a key env1 may leave unchanged.
 		return s.lose(out)
 	}
-	s.env(xFull) // env1: a value, never empty
+	s.envWhy(xFull, rRequired) // env1: a value, never empty
 	s.ref, s.mode = true, s.ret
 	return out
 }
@@ -1006,7 +1022,7 @@ func (s *state) named(plain bool, out []reader.Event) []reader.Event {
 		case !plain:
 			s.unknown()
 		default:
-			s.env(xFull) // set in env0 too: as a command word it is a command in both
+			s.envWhy(xFull, rSpecial) // set in env0 too: as a command word it is a command in both
 			if s.wtype == wAssign && strings.HasPrefix(s.key, n) {
 				s.self = true
 			}
@@ -1161,7 +1177,7 @@ func (s *state) tildeResolve() {
 	case s.tilde == "" && inSet(s.unsets, "HOME"):
 		s.unknown() // bash falls back to the passwd entry
 	case s.tilde == "":
-		s.env(xFull) // $HOME
+		s.envWhy(xFull, rTilde) // $HOME
 		if s.wtype == wAssign && strings.HasPrefix(s.key, "HOME") {
 			s.self = true
 		}
@@ -1202,10 +1218,14 @@ func (s *state) add(b byte, rule uint8) {
 	}
 }
 
-func (s *state) env(class uint8) {
+func (s *state) env(class uint8) { s.envWhy(class, rParam) }
+
+// envWhy makes the assignment Env; its entry keeps rule as its one rule code,
+// so the commit names why (flush).
+func (s *state) envWhy(class, rule uint8) {
 	s.exp |= class
 	if s.wtype == wAssign && s.kind == reader.Value {
-		s.kind, s.val, s.vrule = reader.Env, text{}, text{}
+		s.kind, s.val, s.vrule = reader.Env, text{}, text{s: str(rule)}
 	}
 }
 
@@ -1290,7 +1310,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		} else if s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self {
 			// env1 may keep its own v1_<key>: no change there, so the key is Env
 			// (and, if env0 refuses, absent: see required).
-			s.kind, s.val, s.vrule, s.abs1 = reader.Env, text{}, text{}, true
+			s.kind, s.val, s.vrule, s.abs1 = reader.Env, text{}, text{s: str(rParam)}, true
 		}
 		if !s.failed {
 			s.sc = put(s.sc, s.key, s.kind, s.val.s, s.vrule.s)
@@ -1313,7 +1333,7 @@ func (s *state) specialAssign(c uint8, out []reader.Event) (o []reader.Event, ke
 		} else {
 			s.kind = reader.Env // env0: never exported; env1: the imported name takes it
 		}
-		s.val, s.vrule = text{}, text{}
+		s.val, s.vrule = text{}, text{s: str(rSpecial)}
 	}
 	switch c {
 	case aROEnv0:
@@ -1424,6 +1444,8 @@ func (s *state) endSC() {
 
 // flush runs the finished command line: its assignments and commands take effect.
 func (s *state) flush(out []reader.Event) []reader.Event {
+	comment := s.commentLine
+	s.commentLine = false
 	if s.ref && s.abs1 {
 		return s.lose(out) // env1's key set is not known exactly
 	}
@@ -1457,7 +1479,17 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 			out = append(out, reader.Event{Op: reader.OpBytes, Key: val[i:j], Rule: ruleIDs[vrule[i]]})
 			i = j
 		}
-		out = append(out, reader.Event{Op: reader.OpCommit, Kind: kind, Rule: ruleIDs[rUnit]})
+		// The commit names what decided the reading: the rule that made the
+		// value Env or Unknown (the entry's one rule code), a comment that ended
+		// the line, else the line taking effect as a unit.
+		why := rUnit
+		switch {
+		case kind != reader.Value && vrule != "":
+			why = vrule[0]
+		case kind == reader.Value && comment:
+			why = rComment
+		}
+		out = append(out, reader.Event{Op: reader.OpCommit, Kind: kind, Rule: ruleIDs[why]})
 	})
 	if s.pexec {
 		out = append(out, ev(reader.OpExec, s.pexecRule))
@@ -1544,8 +1576,16 @@ func (s *state) end(out []reader.Event) []reader.Event {
 	case mArrEnd:
 		return s.arrEnd('\n', out)
 	case mParam:
+		ret := s.ret
 		if out = s.named(true, out); s.mode == mLost {
 			return out
+		}
+		switch ret {
+		case mDQ:
+			return s.syntax(out) // "$a at the end of the file: the quote is still open
+		case mWord, mBlank, mName:
+		default:
+			return s.lose(out) // $NAME ended the file inside another construct: not probed
 		}
 	case mTilde:
 		s.tildeResolve()
@@ -1596,7 +1636,8 @@ func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
 	if s.ros.s != "" || s.unsets.s != "" {
 		return s.lose(out) // the subshell inherits them; innerRun starts afresh
 	}
-	exec, stopped, lost, in := innerRun(s.sub.s, true)
+	sub := s.sub.s
+	exec, stopped, lost, in := innerRun(sub, true)
 	s.sub, s.mode = text{}, s.ret
 	s.exp |= xSubst
 	switch {
@@ -1604,6 +1645,14 @@ func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
 		return s.lose(out)
 	case stopped && paren:
 		return s.comsubExit(out)
+	case stopped && !strings.Contains(sub, "\n"):
+		// A syntax error in a one-line `...`: bash parses the whole line before it
+		// runs any of it, so nothing runs and the output is empty.
+		return out
+	case stopped:
+		// On a later line of `...`: bash ran the lines before it, which is not
+		// followed here.
+		return s.lose(out)
 	case in.innerBI:
 		return s.lose(out) // a builtin there may print: the output is not modelled
 	case exec:
@@ -1752,8 +1801,10 @@ func capList(list string, room int) string {
 	return out.String()
 }
 
+// enc encodes an entry. vrule has one rule code per byte of val, or for an
+// Env or Unknown entry (val empty) at most one: the rule that made it so.
 func enc(key string, kind reader.Kind, val, vrule string) string {
-	return string([]byte{byte(kind)}) + u32(len(key)) + key + u32(len(val)) + val + vrule
+	return string([]byte{byte(kind)}) + u32(len(key)) + key + u32(len(val)) + val + u32(len(vrule)) + vrule
 }
 
 func u32(n int) string { return string([]byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}) }
@@ -1767,7 +1818,9 @@ func entry(list string) (key string, kind reader.Kind, val, vrule, rest string) 
 	key = list[5 : 5+kl]
 	list = list[5+kl:]
 	vl := get32(list)
-	return key, kind, list[4 : 4+vl], list[4+vl : 4+2*vl], list[4+2*vl:]
+	val, list = list[4:4+vl], list[4+vl:]
+	rl := get32(list)
+	return key, kind, val, list[4 : 4+rl], list[4+rl:]
 }
 
 // each calls f for every key's entry, in the order of each key's last entry.
