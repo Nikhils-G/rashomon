@@ -98,6 +98,16 @@ func init() { reader.Register(Machine{}) }
 
 func (Machine) Name() string { return Name }
 
+// MaxLine implements reader.LineLimited: push commits Unknown for a longer
+// assignment (env_assignment_is_valid against sc_arg_max(),
+// https://github.com/systemd/systemd/blob/v255/src/basic/env-util.c#L78-L97).
+func (Machine) MaxLine() int { return maxAssignment }
+
+// MaxFile implements reader.LineLimited: End answers Unknown, or step refuses,
+// for a longer file (READ_FULL_BYTES_MAX,
+// https://github.com/systemd/systemd/blob/v255/src/basic/fileio.c#L34).
+func (Machine) MaxFile() int { return readFullBytesMax }
+
 func (Machine) Start() reader.State { return State{} }
 
 func reject(out []reader.Event, rule reader.RuleID) (State, []reader.Event) {
@@ -327,7 +337,9 @@ func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
 // default), and every caller that reports one reads it back with reader.Run,
 // limits included (prove.ReadsBack). An IMPOSSIBLE answer covers every spelling
 // that stays under the limits, the only ones whose real reading does not depend
-// on the stack limit or the allocator.
+// on the stack limit or the allocator. The model declares both limits
+// (MaxLine, MaxFile), and the prover and certcheck answer UNDECIDED for a key
+// and value that cannot fit them.
 func (Machine) Canon(st reader.State, room int) reader.State {
 	s := st.(State)
 	s.Len, s.Size = 0, 0

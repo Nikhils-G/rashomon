@@ -153,8 +153,28 @@ type Machine interface {
 // can still be emitted: a machine must then cap such buffers at room+1 bytes, so
 // the set of reachable states stays finite. (A buffer longer than room can only
 // be dropped, never emitted, so its exact length no longer matters.)
+//
+// A Canon (or CanonKeys) may forget a length counter that the exact model
+// turns into Unknown past a limit only when the model declares that limit
+// through LineLimited; forgetting a counter whose limit can only refuse is an
+// over-approximation (see KeyBounded) and needs no declaration.
 type Bounded interface {
 	Canon(s State, room int) State
+}
+
+// LineLimited is implemented by a model whose real program reads past a limit
+// in a way that depends on the process (systemd: the stack limit), so the
+// exact model answers Unknown there, while its Canon forgets the counters. The
+// prover and certcheck answer UNDECIDED, without searching, for a key and value
+// whose own assignment or smallest witness file does not fit: there every
+// spelling is Unknown, and a search with the counters forgotten would not see
+// it. So an IMPOSSIBLE covers only spellings whose lines and file stay within
+// these limits.
+type LineLimited interface {
+	// MaxLine is the longest assignment, key "=" value as read, the model reads exactly.
+	MaxLine() int
+	// MaxFile is the longest file, in bytes, the model reads exactly.
+	MaxFile() int
 }
 
 // KeyBounded is an optional extension of Bounded. The prover and certcheck

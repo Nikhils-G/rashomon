@@ -17,6 +17,14 @@
 // never proves anything through an Unknown. The closure argument also relies
 // on each model's Canon (reader.Bounded) and CanonKeys (reader.KeyBounded).
 //
+// A model may forget a length counter in Canon only for a limit it declares
+// (reader.LineLimited: systemd's 131,071-byte assignment and 64 MiB file,
+// past which the real reading depends on the process). So a certificate
+// covers only spellings whose lines and file stay within those limits, and
+// Check rejects one whose key and value cannot fit them (the assignment
+// key=value over MaxLine, or the smallest witness file over MaxFile): there
+// every spelling is Unknown for that model.
+//
 // Mirrors no upstream code.
 package certcheck
 
@@ -95,6 +103,9 @@ func Check(c Cert, value []byte) error {
 		if d, ok := digests[r.Name]; !ok || d != r.Digest {
 			return fmt.Errorf("reader %s: model digest %q, this build has %q", r.Name, r.Digest, d)
 		}
+		if err := fits(m, key, value); err != nil {
+			return err
+		}
 		lanes[i] = newLane(m, key, string(value))
 	}
 
@@ -146,6 +157,26 @@ func Check(c Cert, value []byte) error {
 				return fmt.Errorf("node %d, byte 0x%02x: the successor is live and not listed", i, b)
 			}
 		}
+	}
+	return nil
+}
+
+// fits rejects a key and value that cannot fit a limit m declares
+// (reader.LineLimited). A clean reading reads the assignment key=value exactly;
+// the witness file holds key "=", a spelling of at least len(value) bytes less
+// 2 per U+FFFD (UTF-8 repair turns one byte into those three), and the tail
+// "\n" + the sentinel line.
+func fits(m reader.Machine, key string, value []byte) error {
+	ll, ok := m.(reader.LineLimited)
+	if !ok {
+		return nil
+	}
+	if n := len(key) + 1 + len(value); n > ll.MaxLine() {
+		return fmt.Errorf("reader %s: the assignment is %d bytes, over its line limit of %d, past which its reading depends on the process", m.Name(), n, ll.MaxLine())
+	}
+	spell := max(len(value)-2*strings.Count(string(value), "\uFFFD"), 0)
+	if n := len(key) + 1 + spell + len("\n"+sentinelKey(key)+"="+sentVal+"\n"); n > ll.MaxFile() {
+		return fmt.Errorf("reader %s: every witness file is at least %d bytes, over its file limit of %d, past which its reading depends on the process", m.Name(), n, ll.MaxFile())
 	}
 	return nil
 }

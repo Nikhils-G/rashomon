@@ -246,3 +246,35 @@ func TestValueMACIsSalted(t *testing.T) {
 		t.Errorf("%s %s", a, b)
 	}
 }
+
+// TestLineLimitRejects: a certificate for a key over systemd's declared line
+// limit (reader.LineLimited) is rejected whatever its tree, because the exact
+// model is Unknown on every spelling of it; the file limit likewise, with its
+// lower bound of 2 bytes less per U+FFFD.
+func TestLineLimitRejects(t *testing.T) {
+	c := Cert{Version: Version, Key: []byte(strings.Repeat("K", 131072)), Parent: []int32{-1}, Byte: []byte{0}}
+	bind(&c, `\`)
+	for _, n := range []string{"node-env-file", "compose", "systemd"} {
+		c.Readers = append(c.Readers, Reader{Name: n, Digest: digests[n]})
+	}
+	if err := Check(c, []byte(`\`)); err == nil || !strings.Contains(err.Error(), "line limit of 131071") {
+		t.Fatalf("got %v", err)
+	}
+	sd, _ := reader.Get("systemd")
+	value := []byte("\uFFFD\uFFFD")
+	least := len("KEY=") + 2 + len("\nZ=end\n")
+	if err := fits(fileLimited{sd, least}, "KEY", value); err != nil {
+		t.Errorf("at the file limit: %v", err)
+	}
+	if err := fits(fileLimited{sd, least - 1}, "KEY", value); err == nil || !strings.Contains(err.Error(), "file limit") {
+		t.Errorf("over the file limit: %v", err)
+	}
+}
+
+type fileLimited struct {
+	reader.Machine
+	file int
+}
+
+func (fileLimited) MaxLine() int   { return 1 << 30 }
+func (f fileLimited) MaxFile() int { return f.file }

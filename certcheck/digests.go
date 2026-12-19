@@ -11,5 +11,5 @@ var digests = map[string]string{
 	"compose":       "f55687f8f872709f2421ade2c1aae2be69cfc3b008bf1af7035699535841dc56",
 	"docker-run":    "1dd7379fbf88b8be41eb06b0b74f557382e46a6cce3638672da85b99e22394e2",
 	"bash":          "685fede4eb6939f5896556acc87da795cd82bc1e78833f5309a22015d59d6d7b",
-	"systemd":       "81069bb3b317131ef19c0661650d54d33012e22cd2652219fafe57aa63c64841",
+	"systemd":       "a91cc0bba1c486944d79710dd77c8decd962d7f5642a18ed8c866f5a03931445",
 }

@@ -29,6 +29,17 @@
 // class); TestCanonDifferential and TestCanonKeysDifferential check them
 // exhaustively on short spellings. A SAT spelling is read back with
 // reader.Run before it is reported.
+//
+// Line and file limits. A model may forget a length counter in Canon only for
+// a limit it declares (reader.LineLimited: systemd, whose real reading of an
+// assignment over 131,071 bytes or a file of 64 MiB or more depends on the
+// stack limit of the process). IMPOSSIBLE covers only spellings whose lines and
+// file stay within those limits: a longer line elsewhere in a spelling (another
+// key that the real program drops) is outside the fragment. When the key and
+// value themselves cannot fit (len(key)+1+len(value) over MaxLine, or the
+// smallest witness file over MaxFile), every spelling is Unknown for that
+// model, so Search, Solve and Certificate answer UNDECIDED (Stop LineLimit)
+// before any search, and certcheck rejects.
 package prove
 
 import (
@@ -61,6 +72,7 @@ const (
 	LengthBound                   // no spelling shorter than the bound of Solve's shortness check
 	AlphabetExhausted             // a restricted alphabet was searched to its end
 	ModelUnknown                  // a model answered Unknown, so the answer is not Impossible
+	LineLimit                     // the key and value cannot fit a reader's declared limit (reader.LineLimited)
 )
 
 // Limits bound a search. Zero fields take the defaults.
@@ -339,6 +351,9 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	case len(value) > lim.MaxValue:
 		return Result{Reason: fmt.Sprintf("value longer than %d bytes", lim.MaxValue)}
 	}
+	if r, ok := tooLong(key, value, readers); ok {
+		return r
+	}
 
 	lanes := make([]*lane, len(readers))
 	var root tuple
@@ -443,6 +458,32 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	}
 	res.Status = Impossible
 	return finish(lanes, res)
+}
+
+// tooLong is the UNDECIDED answer when key and value cannot fit a limit one of
+// readers declares (package comment, reader.LineLimited). The assignment read
+// is exactly key=value; the file is at least key "=", the shortest spelling
+// (the lower bound in quick's comment) and tailOf(key).
+func tooLong(key string, value []byte, readers []reader.Machine) (Result, bool) {
+	line := len(key) + 1 + len(value)
+	file := len(key) + 1 + max(len(value)-2*strings.Count(string(value), "\uFFFD"), 0) + len(tailOf(key))
+	for _, m := range readers {
+		ll, ok := m.(reader.LineLimited)
+		if !ok {
+			continue
+		}
+		r := Result{Stop: LineLimit, Unknown: []string{m.Name()}}
+		switch {
+		case line > ll.MaxLine():
+			r.Reason = fmt.Sprintf("%s reads an assignment longer than %d bytes depending on the process (its stack limit), and this key and value are %d bytes", m.Name(), ll.MaxLine(), line)
+		case file > ll.MaxFile():
+			r.Reason = fmt.Sprintf("%s reads a file longer than %d bytes depending on the process, and every file for this key and value is at least %d bytes", m.Name(), ll.MaxFile(), file)
+		default:
+			continue
+		}
+		return r, true
+	}
+	return Result{}, false
 }
 
 // found makes res the SAT answer s, after reading s back with reader.Run.

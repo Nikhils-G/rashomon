@@ -120,3 +120,23 @@ func TestCanonZeroesLengths(t *testing.T) {
 		t.Errorf("Canon kept a length: %+v", got)
 	}
 }
+
+// TestDeclaresLimits: the limits the prover is told (reader.LineLimited) are
+// the model's own: an assignment of MaxLine bytes is read, one more is Unknown.
+func TestDeclaresLimits(t *testing.T) {
+	var ll reader.LineLimited = Machine{}
+	if ll.MaxLine() != maxAssignment || ll.MaxLine() != 131071 || ll.MaxFile() != readFullBytesMax {
+		t.Fatalf("MaxLine %d, MaxFile %d", ll.MaxLine(), ll.MaxFile())
+	}
+	for _, n := range []int{ll.MaxLine(), ll.MaxLine() + 1} {
+		v := strings.Repeat("v", n-len("K="))
+		got := reader.Run(Machine{}, []byte("K="+v+"\n"))
+		want := reader.Var{Key: "K", Kind: reader.Value, Val: v}
+		if n > ll.MaxLine() {
+			want = unknown("K")
+		}
+		if !got.OK || len(got.Vars) != 1 || got.Vars[0] != want {
+			t.Errorf("assignment of %d bytes: %+v", n, got.Vars)
+		}
+	}
+}

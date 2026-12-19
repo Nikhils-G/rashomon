@@ -31,6 +31,9 @@ func Restricted(value []byte) []byte { return append([]byte(Syntax), value...) }
 // with Shortest false; so it never changes an answer the searches give.
 func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Result {
 	lim.Alphabet, lim.maxLen = nil, 0
+	if r, ok := tooLong(key, value, readers); ok {
+		return r
+	}
 	if r, ok := quick(key, value, readers, lim); ok {
 		return r
 	}
@@ -197,10 +200,11 @@ func ReadsBack(key string, value, s []byte, readers []reader.Machine) bool {
 }
 
 // Certificate turns an Impossible result over all 256 bytes into a certificate
-// for certcheck. It binds the value with a fresh random salt and
+// for certcheck; none when key and value cannot fit a reader's declared limit
+// (tooLong). It binds the value with a fresh random salt and
 // HMAC-SHA256(salt, value) (certcheck.ValueMAC), never the value or its length.
 func Certificate(key string, value []byte, readers []reader.Machine, r Result) (certcheck.Cert, bool) {
-	if r.Status != Impossible || r.Alphabet != nil {
+	if _, long := tooLong(key, value, readers); long || r.Status != Impossible || r.Alphabet != nil {
 		return certcheck.Cert{}, false
 	}
 	salt := make([]byte, 32)
