@@ -391,6 +391,9 @@ func TestRealRecords(t *testing.T) {
 				}
 			}
 		}
+		if err := sc.Err(); err != nil {
+			t.Fatal(p, err)
+		}
 		f.Close()
 	}
 	t.Logf("%d real records, %d mismatches", n, bad)

@@ -28,10 +28,12 @@
 //   - a key whose environment name an earlier key already produced, where one of
 //     the two holds a NUL, invalid UTF-8 or U+FFFD: SetEnvironment then decides in
 //     sorted key order, not in file order;
-//   - NODE_OPTIONS: node itself applies it from the file, which can change or stop
-//     the process (the model cannot say whether the harness then reports ok=false).
+//   - NODE_OPTIONS and NODE_CHANNEL_FD, as the whole reading: node applies them
+//     itself as it starts, after SetEnvironment (src/node.cc#L339-L341), and an
+//     option can --require code that sets any key, an IPC channel can stop node;
+//   - NODE_V8_COVERAGE, which node rewrites to an absolute path.
 //
-// Held keys: the empty key, array-index keys and NODE_OPTIONS read differently on
+// Held keys: the empty key, array-index keys and those three names read differently on
 // the two paths, and which path applies is known only at end of input, so they are
 // committed in End. Prover only: Canon caps the undecided buffers; a capped
 // unclosed quote refuses the reading (OpReject), because the lines after it are lost.
@@ -143,8 +145,10 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 			out = append(out, reader.Event{Op: reader.OpBegin, Key: name, Rule: ruleDefer})
 			out = appendBytes(out, value, ruleDefer)
 			out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: ruleDefer})
-		case name == "NODE_OPTIONS":
-			out = commitUnknown(out, name, ruleNodeOptions)
+		default:
+			if rule, _ := startup(name); rule != "" {
+				out = commitStartup(append(out, reader.Event{Op: reader.OpBegin, Key: name, Rule: rule}), name)
+			}
 		}
 	})
 	return out
@@ -373,8 +377,8 @@ func (st State) commit(out []reader.Event, rule reader.RuleID) (State, []reader.
 	switch {
 	case name == "__proto__":
 		out = append(out, reader.Event{Op: reader.OpDrop, Rule: ruleProto})
-	case st.dirty && name == "NODE_OPTIONS":
-		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleNodeOptions})
+	case st.dirty && isStartup(name):
+		out = commitStartup(out, name)
 	case st.dirty && st.hold:
 		out = append(out, reader.Event{Op: reader.OpDrop, Rule: ruleUnset})
 	case st.hold:
@@ -412,8 +416,36 @@ func (st State) value(b byte, rule reader.RuleID, out []reader.Event) (State, []
 }
 
 // isHeld: names that util.parseEnv returns but node --env-file never shows (the
-// empty name, array indexes), and NODE_OPTIONS, which node --env-file applies.
-func isHeld(name string) bool { return name == "" || isArrayIndex(name) || name == "NODE_OPTIONS" }
+// empty name, array indexes), and the names node itself takes as it starts.
+func isHeld(name string) bool { return name == "" || isArrayIndex(name) || isStartup(name) }
+
+// startup: a name node itself takes from its environment as it starts, so after
+// node --env-file has set it from the file, with its rule; whole: the whole
+// reading is then unknown, not only this key. shortcut: an empty value, which
+// node ignores, abstains too; track the final value per name if that matters.
+func startup(name string) (rule reader.RuleID, whole bool) {
+	switch name {
+	case "NODE_OPTIONS":
+		return ruleNodeOptions, true
+	case "NODE_CHANNEL_FD":
+		return ruleChannelFD, true
+	case "NODE_V8_COVERAGE":
+		return ruleCoverage, false
+	}
+	return "", false
+}
+
+func isStartup(name string) bool { rule, _ := startup(name); return rule != "" }
+
+// commitStartup ends the open assignment to a startup name as Unknown.
+func commitStartup(out []reader.Event, name string) []reader.Event {
+	rule, whole := startup(name)
+	out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: rule})
+	if whole {
+		out = append(out, reader.Event{Op: reader.OpUnknown, Rule: rule})
+	}
+	return out
+}
 
 // eachLast calls f, in log order, for each entry of a deferred log that no later
 // entry of the same name replaces: the list that setting each entry in turn,
@@ -433,11 +465,6 @@ func eachLast(list string, f func(name, value string)) {
 			f(name, value)
 		}
 	}
-}
-
-func commitUnknown(out []reader.Event, key string, rule reader.RuleID) []reader.Event {
-	return append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: rule},
-		reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: rule})
 }
 
 // collides reports whether an earlier key gave the same environment name while

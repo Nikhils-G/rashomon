@@ -235,6 +235,9 @@ func TestFallbacks(t *testing.T) {
 	check(t, "outer-close", "A=\"\nB='\n\"\nC=1\n", ok(v("A", "\nB='\n"), v("C", "1")))
 	check(t, "sq-key-in-dq", "A=\"\n'k\nZ=1\n", ok(v("Z", "1")))
 	check(t, "earlier-kept", "X=1\nA=\"\nB=${X}\n", ok(v("X", "1"), v("B", "1")))
+	// a multi-line key's quote closed; the value's own quote still forks (rt-sqkey-ml-* known answers)
+	check(t, "sq-key-then-open-value", "'a\nb'=\"x\nZ=1\n", ok(v("Z", "1")))
+	check(t, "sq-key-then-open-value-nested", "K=\"\n'a\nb'='x\nZ=1\n", ok(v("Z", "1")))
 }
 
 func TestStatesComparable(t *testing.T) {
@@ -307,7 +310,8 @@ func TestKAT(t *testing.T) {
 	}
 	wantEnv := map[string]bool{"interp-env0-unset": true, "interp-env1": true, "single-quote-interp": true,
 		"default-env0": true, "default-env1": true, "default-empty-present": true, "self-ref-env": true,
-		"no-nesting": true, "backslash-dollar": true, "forward-ref": true}
+		"no-nesting": true, "backslash-dollar": true, "forward-ref": true,
+		"rt-name-1024-env-e0": true, "rt-name-1024-env-e1": true}
 	var gotEnv []string
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		var k struct {

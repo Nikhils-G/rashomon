@@ -190,6 +190,7 @@ func TestKAT(t *testing.T) {
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<24) // a known answer can hold a long file
 	n := 0
 	for sc.Scan() {
 		var k struct {
@@ -214,6 +215,9 @@ func TestKAT(t *testing.T) {
 			t.Errorf("%s: %q\n got %s\nwant %s", k.Name, src, show(got), show(want))
 		}
 		n++
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err) // a too-long line would otherwise end the loop silently
 	}
 	if n == 0 {
 		t.Fatal("no KAT cases")

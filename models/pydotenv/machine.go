@@ -27,7 +27,9 @@
 // (the str.isspace set of CPython 3.12), BOM, CR/CRLF, invalid UTF-8, export
 // prefixes, single-quoted keys, all quote forms and escapes, multi-line and
 // unterminated quotes, error lines, duplicate keys, ${...} with file keys,
-// env0 = {LC_ALL: C} and env1 = v1_<name> for identifier names.
+// env0 = {LC_ALL: C} and env1 = v1_<name> for identifier names, also those
+// over wire.MaxEnv1Name, which the recorded env1 leaves unset (README
+// Not-handled row, models/all TestLongNames).
 // UNKNOWN (Commit Unknown, then nothing more is modelled):
 //   - after Canon (prover only) dropped a value's bytes, a later ${KEY} of it;
 //   - a third nested fallback, believed unreachable (see above): abstain, not guess.
@@ -79,7 +81,7 @@ type thread struct {
 	begun    bool // OpBegin was emitted for this binding
 	q        string
 	esc      bool  // the previous quoted char was a backslash
-	forked   bool  // this quote already crossed a newline and forked a fallback
+	forked   bool  // this quote already crossed a newline and forked a fallback (a key quote clears it on closing)
 	ws       text  // unquoted: a blank run that is kept only if a non-blank follows
 	im       uint8 // ${...} scanner: 0 none, 1 '$', 2 name, 3 name ':', 4 default
 	iname    text
@@ -354,7 +356,8 @@ func (t *thread) char(c string, out []reader.Event) []reader.Event {
 			if t.key.s == "" { // '([^']+)' needs one char
 				return t.fail(c, out)
 			}
-			t.mode = mAfterKey
+			// forked is per quote: the value's quote after '=' may cross a newline and need its own fallback
+			t.mode, t.forked = mAfterKey, false
 			return out
 		}
 		if c == "\n" {

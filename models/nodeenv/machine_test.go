@@ -335,12 +335,39 @@ func TestCanon(t *testing.T) {
 	}
 }
 
+// TestStartupNames: in a file read by node --env-file (not clean UTF-8), node
+// itself applies NODE_OPTIONS and NODE_CHANNEL_FD as it starts, so the whole
+// reading is unknown, and it rewrites NODE_V8_COVERAGE (oracle/kat rt-opts-*,
+// rt-chanfd-*, rt-cov-*). In a clean file (util.parseEnv) they are plain values.
+func TestStartupNames(t *testing.T) {
+	cases := []struct {
+		src   string
+		whole bool // Outcome.Unknown
+		want  kv
+	}{
+		{"NODE_OPTIONS=x\nK=\xff\n", true, kv{"NODE_OPTIONS": u, "K": "\uFFFD"}},
+		{"NODE_CHANNEL_FD=0\nK=\xff\n", true, kv{"NODE_CHANNEL_FD": u, "K": "\uFFFD"}},
+		{"K=\xff\nNODE_CHANNEL_FD=0\n", true, kv{"NODE_CHANNEL_FD": u, "K": "\uFFFD"}}, // dirty before the key
+		{"NODE_CHANNEL_FD\x00x=0\n", true, kv{"NODE_CHANNEL_FD": u}},                   // a NUL cuts the name
+		{"export NODE_CHANNEL_FD=\nK=\xff\n", false, kv{"export NODE_CHANNEL_FD": "", "K": "\uFFFD"}},
+		{"NODE_V8_COVERAGE=x\nK=\xff\n", false, kv{"NODE_V8_COVERAGE": u, "K": "\uFFFD"}},
+		{"NODE_CHANNEL_SERIALIZATION_MODE=json\nK=\xff\n", false, kv{"NODE_CHANNEL_SERIALIZATION_MODE": "json", "K": "\uFFFD"}},
+		{"NODE_OPTIONS=x\nNODE_CHANNEL_FD=0\nNODE_V8_COVERAGE=x\n", false, kv{"NODE_OPTIONS": "x", "NODE_CHANNEL_FD": "0", "NODE_V8_COVERAGE": "x"}},
+	}
+	for _, c := range cases {
+		check(t, c.src, c.want)
+		if o := reader.Run(Machine{}, []byte(c.src)); o.Unknown != c.whole {
+			t.Errorf("%q: Outcome.Unknown = %v, want %v", c.src, o.Unknown, c.whole)
+		}
+	}
+}
+
 // TestRules: every rule has a sentence and a permalink at the pinned tag.
 func TestRules(t *testing.T) {
 	for _, id := range []reader.RuleID{ruleCRLF, ruleTrimFile, ruleComment, ruleNoEquals, ruleKey,
 		ruleEmptyValue, ruleValueTrim, ruleEmptyKey, ruleExport, ruleDQuote, ruleExpandNewline,
 		ruleQuote, ruleUnclosed, ruleUnquoted, ruleHash, ruleTrimValue, ruleUTF8, ruleUnset,
-		ruleProto, ruleDefer, ruleCollide, ruleNodeOptions, ruleCapped} {
+		ruleProto, ruleDefer, ruleCollide, ruleNodeOptions, ruleChannelFD, ruleCoverage, ruleCapped} {
 		r, ok := reader.RuleFor(id)
 		if !ok || r.Text == "" || !strings.HasPrefix(r.Source, "https://github.com/nodejs/node/blob/v24.19.0/") ||
 			!strings.HasPrefix(string(id), Name+"/") {

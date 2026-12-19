@@ -30,7 +30,7 @@ func FamilyR() Family {
 // recorded. internal/claims TestFamilyTSeed fails when the models change, so
 // T is always files no change to these models can have looked at: a change
 // gives a new seed, new files, and a new recording.
-const SeedT = 0xade05ffcf9b02cb2
+const SeedT = 0x6731ee48aedc964f
 
 // FamilyT is family R's generator seeded with SeedT.
 func FamilyT() Family {

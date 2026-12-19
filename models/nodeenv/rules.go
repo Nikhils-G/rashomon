@@ -1,5 +1,6 @@
 // Rules of the node-env-file model, each with the upstream line it mirrors at
-// Node v24.19.0 (src/node_dotenv.cc, src/node_env_var.cc, src/node.cc).
+// Node v24.19.0 (src/node_dotenv.cc, src/node_env_var.cc, src/node.cc,
+// lib/internal/process/pre_execution.js).
 package nodeenv
 
 import "github.com/Nikhils-G/rashomon/reader"
@@ -8,6 +9,7 @@ const (
 	src    = "https://github.com/nodejs/node/blob/v24.19.0/src/node_dotenv.cc"
 	srcEnv = "https://github.com/nodejs/node/blob/v24.19.0/src/node_env_var.cc"
 	srcCLI = "https://github.com/nodejs/node/blob/v24.19.0/src/node.cc"
+	srcPre = "https://github.com/nodejs/node/blob/v24.19.0/lib/internal/process/pre_execution.js"
 )
 
 const (
@@ -33,6 +35,8 @@ const (
 	ruleDefer         reader.RuleID = Name + "/defer"
 	ruleCollide       reader.RuleID = Name + "/collide"
 	ruleNodeOptions   reader.RuleID = Name + "/node-options"
+	ruleChannelFD     reader.RuleID = Name + "/channel-fd"
+	ruleCoverage      reader.RuleID = Name + "/v8-coverage"
 	ruleCapped        reader.RuleID = Name + "/capped"
 )
 
@@ -57,9 +61,11 @@ func init() {
 		reader.Rule{ID: ruleUTF8, Text: "In a file that is not clean UTF-8 (read by node --env-file), each invalid UTF-8 sequence of a value becomes U+FFFD and a NUL ends the value.", Source: srcEnv + "#L144-L157"},
 		reader.Rule{ID: ruleUnset, Text: "In a file read by node --env-file, the empty name is never set (setenv rejects it) and an array-index name such as 6 is never read back (process.env has only named interceptors).", Source: srcEnv + "#L581-L590"},
 		reader.Rule{ID: ruleProto, Text: "The key __proto__ never appears: the result is copied into a plain object, where assigning __proto__ a string does nothing.", Source: src + "#L95-L101"},
-		reader.Rule{ID: ruleDefer, Text: "The empty key, an array-index key and NODE_OPTIONS are set only at end of input, once the file is known to be clean UTF-8 (read by util.parseEnv) and not read by node --env-file.", Source: src + "#L87-L104"},
+		reader.Rule{ID: ruleDefer, Text: "The empty key, an array-index key, NODE_OPTIONS, NODE_CHANNEL_FD and NODE_V8_COVERAGE are set only at end of input, once the file is known to be clean UTF-8 (read by util.parseEnv) and not read by node --env-file.", Source: src + "#L87-L104"},
 		reader.Rule{ID: ruleCollide, Text: "In a file read by node --env-file, keys that may map to one environment name are set in sorted key order, not file order, so the model abstains.", Source: src + "#L67-L85"},
-		reader.Rule{ID: ruleNodeOptions, Text: "In a file read by node --env-file, NODE_OPTIONS from the file is applied to node itself, so the model abstains.", Source: srcCLI + "#L909-L910"},
+		reader.Rule{ID: ruleNodeOptions, Text: "In a file read by node --env-file, NODE_OPTIONS from the file is applied to node itself, where an option can run code that changes any key or stop node, so the whole reading is Unknown.", Source: srcCLI + "#L909-L910"},
+		reader.Rule{ID: ruleChannelFD, Text: "In a file read by node --env-file, NODE_CHANNEL_FD from the file makes node open an IPC channel on that descriptor as it starts, which can stop node, and delete NODE_CHANNEL_FD and NODE_CHANNEL_SERIALIZATION_MODE, so the whole reading is Unknown.", Source: srcPre + "#L582-L597"},
+		reader.Rule{ID: ruleCoverage, Text: "In a file read by node --env-file, node rewrites NODE_V8_COVERAGE from the file to an absolute path as it starts, so that key is Unknown.", Source: srcPre + "#L416-L427"},
 		reader.Rule{ID: ruleCapped, Text: "Prover only: an unclosed quote whose buffer was capped commits the capped text, which is already too long, and cannot say what the following lines set, so the reading is refused.", Source: src + "#L242-L258"},
 	)
 }
