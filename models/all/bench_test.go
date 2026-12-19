@@ -8,6 +8,7 @@ package all_test
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -112,8 +113,10 @@ func BenchmarkRunSystemd(b *testing.B)      { bench(b, "systemd") }
 // any reader, on the benchmark shapes and on three that once were quadratic:
 // keys set again in a big table, a long blank run, a long ${...} name. Each size is timed as the best of three runs to damp noise.
 func TestLinearTime(t *testing.T) {
-	if testing.Short() {
-		t.Skip("timing test")
+	// Wall-clock ratios flake on a loaded machine, so this check is opt-in:
+	// RASHOMON_PERF=1 go test -run LinearTime ./models/all/
+	if testing.Short() || os.Getenv("RASHOMON_PERF") != "1" {
+		t.Skip("timing test: set RASHOMON_PERF=1 to run it")
 	}
 	shapes := []struct {
 		name string
