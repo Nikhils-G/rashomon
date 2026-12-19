@@ -146,31 +146,37 @@ func TestHonestAndTampered(t *testing.T) {
 		t.Fatalf("certificate too small to tamper with: %d nodes", len(good.Parent))
 	}
 	last := len(good.Parent) - 1
-	tamper := map[string]func(c *Cert){
-		"drop a state": func(c *Cert) { c.Parent, c.Byte = c.Parent[:last], c.Byte[:last] },
-		"redirect a parent": func(c *Cert) {
+	// Each tampering must be refused by the check it targets: want is a piece
+	// of that check's error, so a refusal for another reason fails the test.
+	tamper := map[string]struct {
+		f    func(c *Cert)
+		want string
+	}{
+		"drop a state": {func(c *Cert) { c.Parent, c.Byte = c.Parent[:last], c.Byte[:last] }, "the successor is live and not listed"},
+		"redirect a parent": {func(c *Cert) {
 			c.Parent[last] = (c.Parent[last] + 1) % int32(last)
-		},
-		"change a byte":     func(c *Cert) { c.Byte[last] ^= 1 },
-		"change a digest":   func(c *Cert) { c.Readers[1].Digest = strings.Repeat("0", 64) },
-		"unknown reader":    func(c *Cert) { c.Readers[1].Name = "zsh" },
-		"forward parent":    func(c *Cert) { c.Parent[1] = int32(last) },
-		"no root":           func(c *Cert) { c.Parent[0] = 0 },
-		"wrong value hmac":  func(c *Cert) { c.ValueMAC = strings.Repeat("a", 64) },
-		"change the salt":   func(c *Cert) { c.Salt[0] ^= 1 },
-		"short salt":        func(c *Cert) { c.Salt = c.Salt[:8]; c.ValueMAC = ValueMAC(c.Salt, []byte(g1)) },
-		"no salt":           func(c *Cert) { c.Salt = nil; c.ValueMAC = ValueMAC(nil, []byte(g1)) },
-		"wrong version":     func(c *Cert) { c.Version = 1 },
-		"lengths differ":    func(c *Cert) { c.Byte = c.Byte[:1] },
-		"drop every reader": func(c *Cert) { c.Readers = nil },
+		}, "is dead"},
+		"change a byte":     {func(c *Cert) { c.Byte[last] ^= 1 }, "is dead"},
+		"change a digest":   {func(c *Cert) { c.Readers[1].Digest = strings.Repeat("0", 64) }, "model digest"},
+		"unknown reader":    {func(c *Cert) { c.Readers[1].Name = "zsh" }, "no model for reader"},
+		"forward parent":    {func(c *Cert) { c.Parent[1] = int32(last) }, "is not an earlier node"},
+		"self parent":       {func(c *Cert) { c.Parent[last] = int32(last) }, "is not an earlier node"},
+		"no root":           {func(c *Cert) { c.Parent[0] = 0 }, "must be the start"},
+		"wrong value hmac":  {func(c *Cert) { c.ValueMAC = strings.Repeat("a", 64) }, "does not match the certificate's HMAC"},
+		"change the salt":   {func(c *Cert) { c.Salt[0] ^= 1 }, "does not match the certificate's HMAC"},
+		"short salt":        {func(c *Cert) { c.Salt = c.Salt[:8]; c.ValueMAC = ValueMAC(c.Salt, []byte(g1)) }, "shorter than 16 bytes"},
+		"no salt":           {func(c *Cert) { c.Salt = nil; c.ValueMAC = ValueMAC(nil, []byte(g1)) }, "missing or shorter than 16 bytes"},
+		"wrong version":     {func(c *Cert) { c.Version = 1 }, "format version 1"},
+		"lengths differ":    {func(c *Cert) { c.Byte = c.Byte[:1] }, "differ in length"},
+		"drop every reader": {func(c *Cert) { c.Readers = nil }, "0 readers"},
 	}
-	for name, f := range tamper {
+	for name, tc := range tamper {
 		c := clone(good)
-		f(&c)
+		tc.f(&c)
 		if err := Check(c, []byte(g1)); err == nil {
 			t.Errorf("%s: accepted", name)
-		} else {
-			t.Logf("%s: %v", name, err)
+		} else if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: refused for another reason: %v (want %q)", name, err, tc.want)
 		}
 	}
 	if err := Check(good, []byte("p@ss#word$2")); err == nil {

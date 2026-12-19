@@ -91,6 +91,10 @@ func TestFileLimitGuard(t *testing.T) {
 			t.Errorf("file limit %d (least %d): stop %d %q", file, least, r.Stop, r.Reason)
 		}
 	}
+	// An empty value's smallest witness file is KEY= and the tail.
+	if r := prove.Search("KEY", nil, []reader.Machine{fileLimited{sd, len("KEY=\nZ=end\n")}}, prove.Limits{MaxStates: 1000}); r.Stop == prove.LineLimit {
+		t.Errorf("empty value at the file limit: %q", r.Reason)
+	}
 }
 
 // TestNormalKeyCertificate: a key well within the limits still gets a

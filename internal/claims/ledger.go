@@ -204,6 +204,12 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 	}
 	fullProgClaims(m, fp)
 
+	mf, err := MutationFragments(root)
+	if err != nil {
+		return nil, err
+	}
+	mutationClaims(m, mf)
+
 	l5, err := Len5Fragments(root)
 	if err != nil {
 		return nil, err

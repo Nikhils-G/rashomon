@@ -1,0 +1,40 @@
+{
+  "package": "certcheck",
+  "files": [
+    "certcheck/certcheck.go"
+  ],
+  "every": 1,
+  "mutants": 148,
+  "killed": 144,
+  "timeouts": 1,
+  "survived": 2,
+  "invalid": 2,
+  "seconds": 222,
+  "go_version": "go1.26.6",
+  "command": "GOMAXPROCS=2 nice -n 15 go test -short -count=1 -failfast -p 2 -overlay=<mutant>.json ./certcheck/",
+  "timeout_seconds": 120,
+  "finished_utc": "2026-12-19T12:27:43Z",
+  "timed_out": [
+    "certcheck/certcheck.go:148:25:++:--"
+  ],
+  "survivors": [
+    {
+      "file": "certcheck/certcheck.go",
+      "line": 148,
+      "col": 17,
+      "op": "compare",
+      "from": "<",
+      "to": "<=",
+      "why": "Equivalent: the extra round has b = 256, and byte(256) is 0x00, so it re-checks byte 0x00, which the first round already checked with the same answer."
+    },
+    {
+      "file": "certcheck/certcheck.go",
+      "line": 148,
+      "col": 19,
+      "op": "int",
+      "from": "256",
+      "to": "257",
+      "why": "Equivalent: the extra round has b = 256, and byte(256) is 0x00, so it re-checks byte 0x00, which the first round already checked with the same answer."
+    }
+  ]
+}

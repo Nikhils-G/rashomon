@@ -1,0 +1,42 @@
+{
+  "package": "reader",
+  "files": [
+    "reader/reader.go",
+    "reader/run.go"
+  ],
+  "every": 1,
+  "mutants": 66,
+  "killed": 64,
+  "timeouts": 2,
+  "survived": 2,
+  "invalid": 0,
+  "seconds": 156,
+  "go_version": "go1.26.6",
+  "command": "GOMAXPROCS=2 nice -n 15 go test -short -count=1 -failfast -p 2 -overlay=<mutant>.json ./reader/",
+  "timeout_seconds": 120,
+  "finished_utc": "2026-12-19T12:23:29Z",
+  "timed_out": [
+    "reader/run.go:79:7:len(src) > 0:!(len(src) > 0)",
+    "reader/run.go:79:16:>:>="
+  ],
+  "survivors": [
+    {
+      "file": "reader/reader.go",
+      "line": 45,
+      "col": 9,
+      "op": "int",
+      "from": "0",
+      "to": "1",
+      "why": "Equivalent: both callers of KindFromLetter (corpus/record.go and oracle/web/api.go) return an error without reading the Kind when ok is false, so the Kind returned with false is never read."
+    },
+    {
+      "file": "reader/run.go",
+      "line": 6,
+      "col": 22,
+      "op": "bool",
+      "from": "false",
+      "to": "true",
+      "why": "Equivalent: Run returns only the Outcome and drops the trace, so keeping one changes nothing it returns; it only costs memory."
+    }
+  ]
+}

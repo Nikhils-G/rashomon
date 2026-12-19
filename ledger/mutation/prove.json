@@ -1,0 +1,151 @@
+{
+  "package": "prove",
+  "files": [
+    "prove/prove.go",
+    "prove/solve.go"
+  ],
+  "every": 2,
+  "mutants": 159,
+  "killed": 144,
+  "timeouts": 3,
+  "survived": 14,
+  "invalid": 1,
+  "seconds": 2047,
+  "go_version": "go1.26.6",
+  "command": "GOMAXPROCS=2 nice -n 15 go test -short -count=1 -failfast -p 2 -overlay=<mutant>.json ./prove/",
+  "timeout_seconds": 120,
+  "finished_utc": "2026-12-19T12:18:25Z",
+  "timed_out": [
+    "prove/prove.go:233:43:&&:||",
+    "prove/prove.go:343:5:lim.MaxStates <= 0:!(lim.MaxStates <= 0)",
+    "prove/prove.go:589:32:++:--"
+  ],
+  "survivors": [
+    {
+      "file": "prove/prove.go",
+      "line": 103,
+      "col": 21,
+      "op": "int",
+      "from": "2_000_000",
+      "to": "2000001",
+      "why": "Not killed: the default state limit changes an answer only for a search that keeps 2,000,000 tuples, which takes minutes; no -short test reaches it (TestUndecided and TestLimitBoundaries set small limits and check them)."
+    },
+    {
+      "file": "prove/prove.go",
+      "line": 286,
+      "col": 14,
+      "op": "compare",
+      "from": "==",
+      "to": "!=",
+      "why": "Equivalent: with the case negated a commit of the key sets sentDone and a commit of the sentinel sets done; accepts needs both and nothing else reads either flag, so slots are renamed one to one and every answer and tree stay the same."
+    },
+    {
+      "file": "prove/prove.go",
+      "line": 369,
+      "col": 27,
+      "op": "bool",
+      "from": "false",
+      "to": "true",
+      "why": "Not killed: the prefix KEY= is then folded as tail and without Canon; no model begins the sentinel's key while reading KEY=, and Canon changes no verdict (TestCanonDifferential), so only the root's state may stay uncanonicalised, at most one more tree node."
+    },
+    {
+      "file": "prove/prove.go",
+      "line": 384,
+      "col": 61,
+      "op": "int",
+      "from": "0",
+      "to": "1",
+      "why": "Not killed: it changes only Tree.Byte[0], the root's entry, which nothing reads (Spelling and certcheck stop at node 0, whose parent is -1); a certificate then holds 1 there instead of 0."
+    },
+    {
+      "file": "prove/prove.go",
+      "line": 390,
+      "col": 11,
+      "op": "int",
+      "from": "256",
+      "to": "257",
+      "why": "Equivalent: in is only indexed by bytes, so in[256] stays false and the loop over in skips it."
+    },
+    {
+      "file": "prove/prove.go",
+      "line": 523,
+      "col": 13,
+      "op": "logic",
+      "from": "||",
+      "to": "&&",
+      "why": "Not killed: an Unknown at the end of a tuple then no longer stops acceptsAll from accepting it, but found reads the spelling back with reader.Run, which the Unknown fails, so the answer becomes UNDECIDED (does not read back), never a wrong SAT or IMPOSSIBLE; no -short case has a reader that answers Unknown at the end of one tuple while a longer spelling reads back for all."
+    },
+    {
+      "file": "prove/prove.go",
+      "line": 587,
+      "col": 16,
+      "op": "bool",
+      "from": "true",
+      "to": "false",
+      "why": "Not killed: alone never fires inside MinimalConflicts, which decides every single reader first and skips every superset of a conflict (alone's comment); the mutant only spends alone's budget, at most 150 ms a reader, which changes an answer only if that pushes a later search past Limits.Deadline."
+    },
+    {
+      "file": "prove/prove.go",
+      "line": 594,
+      "col": 18,
+      "op": "compare",
+      "from": "<",
+      "to": "<=",
+      "why": "Equivalent: every mask is below 1<<n, so bit n is never set and the extra round i = n adds no reader."
+    },
+    {
+      "file": "prove/solve.go",
+      "line": 68,
+      "col": 16,
+      "op": "int",
+      "from": "4_000",
+      "to": "4001",
+      "why": "Not killed: alone's state budget changes an answer only for a one-reader search exhausted at exactly 4,001 tuples; alone only ever answers IMPOSSIBLE for a reader IMPOSSIBLE by itself, so one more tuple can only give that true answer, with that reader's tree, in that one case."
+    },
+    {
+      "file": "prove/solve.go",
+      "line": 90,
+      "col": 40,
+      "op": "compare",
+      "from": "<",
+      "to": "<=",
+      "why": "Equivalent: when MaxStates equals aloneStates (4,000), both branches give alone a budget of 4,000 tuples."
+    },
+    {
+      "file": "prove/solve.go",
+      "line": 93,
+      "col": 28,
+      "op": "logic",
+      "from": "&&",
+      "to": "||",
+      "why": "Not killed: it changes only alone's time limit (none when the caller has none, or the caller's later deadline, instead of 150 ms); alone only answers IMPOSSIBLE for a reader IMPOSSIBLE by itself, so more time only gives that true answer where 150 ms ran out, which no test can pin without timing."
+    },
+    {
+      "file": "prove/solve.go",
+      "line": 97,
+      "col": 32,
+      "op": "compare",
+      "from": "!=",
+      "to": "==",
+      "why": "Not killed: alone then does not skip a reader that only the escaped spelling reads back for; that reader's small search could answer IMPOSSIBLE only if the spelling lies outside the fragment, which no -short case has; TestAloneKeepsAnswers (skipped with -short) compares Solve with and without alone on the real models."
+    },
+    {
+      "file": "prove/solve.go",
+      "line": 125,
+      "col": 5,
+      "op": "cond",
+      "from": "r2.Status == SAT",
+      "to": "!(r2.Status == SAT)",
+      "why": "Not killed: it matters only when the full search stops at the state limit and the restricted search then finds a spelling (Solve would answer UNDECIDED with the restricted reason instead of that SAT); no -short test has a model whose states grow only on bytes outside the restricted alphabet."
+    },
+    {
+      "file": "prove/solve.go",
+      "line": 243,
+      "col": 80,
+      "op": "bool",
+      "from": "true",
+      "to": "false",
+      "why": "Not killed: it matters only when quick's check for a shorter spelling stops at ShortStates over all 256 bytes and is then exhausted over the restricted alphabet; Solve would search again instead of returning the witness marked shortest over that alphabet, and no -short case sits between those two budgets."
+    }
+  ]
+}
