@@ -1,6 +1,6 @@
 # Rashomon
 
-**One .env file. Seven programs. They do not agree.** Rashomon shows what seven pinned programs read from a `.env` file, finds one spelling of a value that a set of them all read the same way, or proves that none exists, with a certificate an independent checker re-verifies.
+**One .env file. Seven programs. They do not agree.** Rashomon shows what seven pinned programs read from a `.env` file, finds one spelling of a value that a set of them all read the same way, or proves that none exists, with a certificate an independent checker re-verifies. The models are checked against the real programs, not against each other: every one of the 3,368,421 <!-- claim:family-a-size --> values of up to five hostile characters was read by all seven real programs, and the models disagree with 0 <!-- claim:models-all-mismatches --> of those readings; 24,543 <!-- claim:prover-real-witnesses --> lines the prover found were read back by the real programs, and 0 <!-- claim:prover-real-mismatches --> differed.
 
 Code Olympics Winter 2026, Precision lane. Go, standard library only in the root module. Test command: `go test ./...` (offline).
 

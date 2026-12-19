@@ -325,6 +325,16 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 			m["real-digests-differ-other"]++
 		}
 	}
+	// Every disagreement with a real reading, records and length 5 together; a
+	// differing digest counts once (its chunk holds at least one).
+	all := m["real-digests-differ-bash"] + m["real-digests-differ-other"]
+	for _, n := range reader.Names {
+		if c := rep.Readers[n]; c != nil {
+			all += int64(c.Mismatched)
+		}
+		all += m["len5-"+n+"-mismatched"]
+	}
+	m["models-all-mismatches"] = all
 	return m, nil
 }
 

@@ -271,6 +271,16 @@ function renderFix(f, show, base) {
 }
 
 // ledgerNotes turns the build-time ledger numbers into the MODEL column notes.
+// renderEvidence: what the models and the prover were checked against, from
+// the ledger (README first screen); empty when the build carries no such numbers.
+function renderEvidence(l) {
+  if (l.familyA === undefined) return "";
+  const n = (x) => Number(x).toLocaleString("en-US");
+  return "<li><strong>" + n(l.familyA) + "</strong> values of up to five hostile characters, each read by all seven real programs: the models disagree with <strong>" + n(l.allMismatches) + "</strong> readings.</li>" +
+    "<li><strong>" + n(l.proverRead) + "</strong> lines the prover found, read back by the real programs: <strong>" + n(l.proverDiffer) + "</strong> differ.</li>" +
+    "<li>Every <em>impossible</em> answer comes with a certificate that an independent checker re-verifies.</li>";
+}
+
 function ledgerNotes(l) {
   const n = (x) => Number(x).toLocaleString("en-US");
   return {
@@ -282,7 +292,7 @@ function ledgerNotes(l) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { READERS, REAL, analyze, npmReal, renderTable, renderBanner, renderAgreement, renderExplain, renderProve, renderFix, renderReproduce, ledgerNotes, b64, unb64, utf8 };
+  module.exports = { READERS, REAL, analyze, npmReal, renderEvidence, renderTable, renderBanner, renderAgreement, renderExplain, renderProve, renderFix, renderReproduce, ledgerNotes, b64, unb64, utf8 };
 }
 
 // ---- browser wiring below: runs only in the page ----
@@ -342,6 +352,7 @@ async function boot() {
     $("show-wrap").hidden = !!st.example;
     $("banner").innerHTML = renderBanner(st.a);
     $("agree").innerHTML = renderAgreement(st.a, DATA.ledger);
+    $("evidence").innerHTML = renderEvidence(DATA.ledger);
     $("table").innerHTML = renderTable(st.a, show(), ledger);
     $("reproduce").innerHTML = renderReproduce(st.example);
     $("download-case").hidden = !!st.example;

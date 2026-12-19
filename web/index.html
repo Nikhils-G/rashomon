@@ -64,6 +64,9 @@ a { color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }
 .lede { color: var(--muted); max-width: 52rem; margin-bottom: 12px; }
 .lede code { font-size: 14px; color: var(--fg); }
 .legend { color: var(--muted); font-size: 13px; line-height: 1.5; margin-bottom: 10px; }
+.evidence { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--muted); }
+.evidence li { max-width: 34rem; }
+.evidence strong { color: var(--fg); font-weight: 650; }
 .tag { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 999px; font: 600 11.5px/1 var(--sans); letter-spacing: .01em; white-space: nowrap; vertical-align: 1px; }
 .tag.real { color: var(--accent); background: var(--real-bg); box-shadow: inset 0 0 0 1px rgba(217,119,87,.4); }
 .tag.model { color: var(--muted); background: var(--soft); }
@@ -203,6 +206,7 @@ footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
 <main class="wrap">
 <h1>One .env, seven readers</h1>
 <p class="lede">Seven programs read the same <code>.env</code> file, and they do not agree. The table is what each one reads from the example below; edit it, or pick another. Nothing leaves this page: it makes no network request.</p>
+<ul id="evidence" class="evidence" aria-label="what the models and the prover were checked against"></ul>
 <p class="legend"><span class="tag real">real code</span> the upstream parser runs in this page (npm dotenv, compose, docker run); a disagreement with our model shows a red banner. <span class="tag model">model</span> our model of the program, checked against its recorded real readings (python-dotenv, node --env-file, bash, systemd).</p>
 <div class="verdict"><div id="banner"></div><div id="agree"></div></div>
 <div class="card table-card"><div id="table" class="table-wrap" aria-live="polite"></div></div>

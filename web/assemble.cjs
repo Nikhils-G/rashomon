@@ -25,7 +25,8 @@ const need = (k) => {
   if (typeof claims[k] !== "number") throw new Error("ledger.json has no claim " + k);
   return claims[k];
 };
-const ledger = { realCases: need("real-cases"), mismatches: need("models-real-mismatches"), abstentions: need("models-real-abstentions") };
+const ledger = { realCases: need("real-cases"), mismatches: need("models-real-mismatches"), abstentions: need("models-real-abstentions"),
+  familyA: need("family-a-size"), allMismatches: need("models-all-mismatches"), proverRead: need("prover-real-witnesses"), proverDiffer: need("prover-real-mismatches") };
 // Per-reader counts, when the ledger has them (claim "model-matched-<reader>").
 const matched = {};
 for (const [k, v] of Object.entries(claims)) if (k.startsWith("model-matched-")) matched[k.slice("model-matched-".length)] = v;
