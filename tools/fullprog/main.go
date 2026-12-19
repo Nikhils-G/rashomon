@@ -11,7 +11,12 @@
 // counts go to <out>/<name>.json with case ids only, never value bytes.
 //
 //	nice -n 15 go run ./tools/fullprog [-a 2000] [-name all]
+//	nice -n 15 go run ./tools/fullprog -env0 -only node-env-file -name node-env-file-env0
 //	go run ./tools/fullprog -probe 60 [-show] [-name probe -out DIR]
+//
+// -env0 compares the readings in the empty environment alone. node --env-file
+// never overrides a variable the environment already has, so its env1 reading
+// is the environment's value, not the file's; env0 alone compares the parsers.
 //
 // A bulk run takes the driver lock (/dev/shm/rashomon-driver.lock, waiting
 // for it) and refuses to start below nice 15. -probe N reads at most N cases
@@ -35,6 +40,7 @@ import (
 	"time"
 
 	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/internal/claims"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/realrun"
 )
@@ -42,31 +48,11 @@ import (
 // readers are the four readers with an in-process tier.
 var readers = []string{"node-env-file", "compose", "docker-run", "systemd"}
 
-// Fragment is one measurement, shaped like ledger/provereal fragments.
-type Fragment struct {
-	Name             string   `json:"name"`
-	Probe            bool     `json:"probe"`
-	Start            string   `json:"start"`
-	Seconds          float64  `json:"seconds"`
-	ImagesLockSHA256 string   `json:"images_lock_sha256"`
-	SampleD          int      `json:"sample_d"`
-	SampleF          int      `json:"sample_f"`
-	SampleA          int      `json:"sample_a"`
-	Cases            int      `json:"cases"`
-	Readers          []Counts `json:"readers"`
-}
-
-// Counts is one reader's comparison. Same + Differ + Unavailable = Cases.
-type Counts struct {
-	Reader       string   `json:"reader"`
-	InProcess    string   `json:"in_process"` // the in-process harness's --version
-	Full         string   `json:"full"`       // the full-program harness's --version
-	Cases        int      `json:"cases"`
-	Same         int      `json:"same"`
-	Differ       int      `json:"differ"`
-	Unavailable  int      `json:"unavailable"`
-	FirstDiffers []string `json:"first_differs"` // the first 20 case ids
-}
+// Fragment and Counts are the ledger/fullprog shapes; internal/claims reads them.
+type (
+	Fragment = claims.FullProgFragment
+	Counts   = claims.FullProgCounts
+)
 
 type kase struct {
 	id   string
@@ -88,6 +74,7 @@ func run(args []string, stderr io.Writer) int {
 	shard := fl.Int("shard", 200, "cases per harness call")
 	show := fl.Bool("show", false, "print every difference with its value bytes")
 	only := fl.String("only", "", "comma-separated readers (default all four)")
+	env0 := fl.Bool("env0", false, "read env0 alone (no env1 reading, no merge): for a full program that lets the environment win")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}
@@ -140,12 +127,12 @@ func run(args []string, stderr io.Writer) int {
 	if *probe > 0 {
 		cases = spread(cases, *probe)
 	}
-	frag.Name, frag.Probe, frag.Start, frag.Cases = *name, *probe > 0, t0.UTC().Format(time.RFC3339), len(cases)
+	frag.Name, frag.Probe, frag.Env0, frag.Start, frag.Cases = *name, *probe > 0, *env0, t0.UTC().Format(time.RFC3339), len(cases)
 	if b, err := os.ReadFile(filepath.Join(*root, "oracle", "images.lock")); err == nil {
 		frag.ImagesLockSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
 	for _, r := range rs {
-		c, err := compare(r, dirs[0], dirs[1], cases, *shard, *show, stderr)
+		c, err := compare(r, dirs[0], dirs[1], cases, *shard, *show, *env0, stderr)
 		if err != nil {
 			return fail(err)
 		}
@@ -219,7 +206,7 @@ func spread(cs []kase, n int) []kase {
 // of reader r, shard by shard, one harness call at a time. A reader whose
 // harness is missing or does not answer --version is unavailable; any other
 // harness failure stops the run.
-func compare(r, inDir, fullDir string, cases []kase, shard int, show bool, stderr io.Writer) (Counts, error) {
+func compare(r, inDir, fullDir string, cases []kase, shard int, show, env0 bool, stderr io.Writer) (Counts, error) {
 	c := Counts{Reader: r, Cases: len(cases), FirstDiffers: []string{}}
 	hs := [2]string{filepath.Join(inDir, r), filepath.Join(fullDir, r)}
 	for i, h := range hs {
@@ -243,7 +230,11 @@ func compare(r, inDir, fullDir string, cases []kase, shard int, show bool, stder
 		}
 		var got [2][]reader.Outcome
 		for i, h := range hs {
-			o, err := realrun.Batch(h, files, false)
+			batch := realrun.Batch
+			if env0 {
+				batch = realrun.BatchEnv0
+			}
+			o, err := batch(h, files, false)
 			if err != nil {
 				return c, fmt.Errorf("%s, cases %d to %d: %v", h, a, a+len(part), err)
 			}

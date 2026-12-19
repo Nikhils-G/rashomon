@@ -1,0 +1,15 @@
+{
+  "package": "models/systemd",
+  "target": "FuzzRead",
+  "seconds": 241,
+  "execs": 3543652,
+  "new_interesting": 44,
+  "crashers": 0,
+  "go_version": "go1.26.6",
+  "cache_corpus_before": 159,
+  "cache_corpus_after": 203,
+  "testdata_corpus_before": 0,
+  "testdata_corpus_after": 0,
+  "command": "GOMAXPROCS=2 nice -n 10 go test ./models/systemd -run ^$ -fuzz ^FuzzRead$ -fuzztime 4m0s -parallel 2",
+  "finished_utc": "2026-12-19T11:00:39Z"
+}

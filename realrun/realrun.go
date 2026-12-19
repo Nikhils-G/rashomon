@@ -87,6 +87,18 @@ func Batch(h string, files [][]byte, allowX bool) ([]reader.Outcome, error) {
 	return read(h, shard, len(files), allowX)
 }
 
+// BatchEnv0 is Batch in env0 alone: outcome i is files[i] read in the empty
+// environment, with no env1 reading and no merge. tools/fullprog -env0 uses
+// it where a full program lets the environment win over the file.
+func BatchEnv0(h string, files [][]byte, allowX bool) ([]reader.Outcome, error) {
+	shard, cleanup, err := makeShard("batch", files)
+	defer cleanup()
+	if err != nil {
+		return nil, err
+	}
+	return readEnvs(h, shard, len(files), allowX, "env0")
+}
+
 // makeShard writes a shard of files (case ids prefix/0, prefix/1, ...) under
 // /dev/shm (or the temp dir). The parent is 0700, so only this user reaches
 // the case bytes on the host; the shard itself is 0755 so harness containers
@@ -128,8 +140,14 @@ func Available(h string) bool {
 // case. Each call gets Timeout plus 100 ms per case after the first (bulk
 // harnesses read about 100 files a second).
 func read(h, shard string, n int, allowX bool) ([]reader.Outcome, error) {
-	var rs [2][]wire.Result
-	for i, env := range []string{"env0", "env1"} {
+	return readEnvs(h, shard, n, allowX, "env0", "env1")
+}
+
+// readEnvs reads the shard once per environment and merges the first reading
+// with the last: with env0 alone that is env0's reading as it is.
+func readEnvs(h, shard string, n int, allowX bool, envs ...string) ([]reader.Outcome, error) {
+	rs := make([][]wire.Result, len(envs))
+	for i, env := range envs {
 		ctx, cancel := context.WithTimeout(context.Background(), Timeout+time.Duration(n-1)*100*time.Millisecond)
 		got, err := wire.Run(ctx, h, shard, env, n, allowX)
 		cancel()
@@ -140,7 +158,7 @@ func read(h, shard string, n int, allowX bool) ([]reader.Outcome, error) {
 	}
 	out := make([]reader.Outcome, n)
 	for i := range out {
-		out[i] = merge(rs[0][i], rs[1][i])
+		out[i] = merge(rs[0][i], rs[len(rs)-1][i])
 	}
 	return out, nil
 }

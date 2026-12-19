@@ -1,0 +1,15 @@
+{
+  "package": "prove",
+  "target": "FuzzProve",
+  "seconds": 241,
+  "execs": 2424,
+  "new_interesting": 26,
+  "crashers": 0,
+  "go_version": "go1.26.6",
+  "cache_corpus_before": 161,
+  "cache_corpus_after": 187,
+  "testdata_corpus_before": 2,
+  "testdata_corpus_after": 2,
+  "command": "GOMAXPROCS=2 nice -n 10 go test ./prove -run ^$ -fuzz ^FuzzProve$ -fuzztime 4m0s -parallel 2",
+  "finished_utc": "2026-12-19T11:04:42Z"
+}

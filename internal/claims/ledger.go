@@ -192,6 +192,18 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 	}
 	proveRealClaims(m, pr)
 
+	ff, err := FuzzFragments(root)
+	if err != nil {
+		return nil, err
+	}
+	fuzzClaims(m, ff)
+
+	fp, err := FullProgFragments(root)
+	if err != nil {
+		return nil, err
+	}
+	fullProgClaims(m, fp)
+
 	l5, err := Len5Fragments(root)
 	if err != nil {
 		return nil, err

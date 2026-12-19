@@ -1,0 +1,15 @@
+{
+  "package": "models/nodeenv",
+  "target": "FuzzRead",
+  "seconds": 241,
+  "execs": 679844,
+  "new_interesting": 95,
+  "crashers": 0,
+  "go_version": "go1.26.6",
+  "cache_corpus_before": 114,
+  "cache_corpus_after": 209,
+  "testdata_corpus_before": 0,
+  "testdata_corpus_after": 0,
+  "command": "GOMAXPROCS=2 nice -n 10 go test ./models/nodeenv -run ^$ -fuzz ^FuzzRead$ -fuzztime 4m0s -parallel 2",
+  "finished_utc": "2026-12-19T10:48:33Z"
+}

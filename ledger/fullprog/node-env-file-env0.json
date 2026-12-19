@@ -1,0 +1,24 @@
+{
+  "name": "node-env-file-env0",
+  "probe": false,
+  "env0": true,
+  "start": "2026-12-19T11:13:27Z",
+  "seconds": 363.844,
+  "images_lock_sha256": "3b4c557b2a61ded34267430cbb8444cc0a3848b8385b9aee426fdd017193fd2b",
+  "sample_d": 204,
+  "sample_f": 6,
+  "sample_a": 2000,
+  "cases": 2210,
+  "readers": [
+    {
+      "reader": "node-env-file",
+      "in_process": "node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
+      "full": "node --env-file v24.19.0 image sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df",
+      "cases": 2210,
+      "same": 2210,
+      "differ": 0,
+      "unavailable": 0,
+      "first_differs": []
+    }
+  ]
+}

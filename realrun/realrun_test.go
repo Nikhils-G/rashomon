@@ -113,6 +113,10 @@ done
 			t.Errorf("case %d: %+v", i, o)
 		}
 	}
+	// env0 alone: case 1 reads its env0 value, not Env.
+	if got, err := BatchEnv0(h, files, false); err != nil || len(got) != 3 || got[1].Vars[0].Kind != reader.Value || got[1].Vars[0].Val != "v" {
+		t.Errorf("BatchEnv0: %+v %v", got, err)
+	}
 	if _, err := Batch(h, files[:2], false); err == nil {
 		t.Error("a harness that fails the shard must be an error")
 	}

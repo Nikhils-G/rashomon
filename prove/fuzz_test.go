@@ -2,6 +2,7 @@ package prove
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
 	"github.com/Nikhils-G/rashomon/corpus"
@@ -26,7 +27,16 @@ func FuzzProve(f *testing.F) {
 	if len(all) != len(reader.Names) {
 		f.Fatalf("%d models registered, want %d", len(all), len(reader.Names))
 	}
+	// Each prover call also stops at a deadline: without it the seeds
+	// 1f797b972e002efa and 3e084caa94d4d66c (all 7 readers, 127 subsets in
+	// MinimalConflicts) took 10-12 s, over the fuzzer's 10 s hang limit. An
+	// answer cut by the deadline is Undecided, which no check below trusts.
 	lim := Limits{MaxStates: 1_000}
+	callTime := 800 * time.Millisecond
+	if testing.Short() {
+		callTime = 100 * time.Millisecond // keeps the two slow seeds cheap in go test -short
+	}
+	within := func() Limits { l := lim; l.Deadline = time.Now().Add(callTime); return l }
 	f.Fuzz(func(t *testing.T, value []byte, mask uint8) {
 		if len(value) > 8 {
 			value = value[:8]
@@ -40,7 +50,7 @@ func FuzzProve(f *testing.F) {
 		if len(ms) == 0 {
 			return
 		}
-		r := Solve("K", value, ms, lim)
+		r := Solve("K", value, ms, within())
 		switch r.Status {
 		case SAT:
 			file := append(append([]byte("K="), r.Spelling...), "\n"+corpus.Sentinel...)
@@ -61,7 +71,7 @@ func FuzzProve(f *testing.F) {
 			}
 			// Solve's one-reader check answers with that reader's tree only, so
 			// certify as the CLI does: every minimal set of MinimalConflicts.
-			mc := MinimalConflicts("K", value, ms, lim)
+			mc := MinimalConflicts("K", value, ms, within())
 			if len(mc.Minimal) == 0 && len(mc.Undecided) == 0 {
 				t.Fatalf("%v: IMPOSSIBLE for %q, but no minimal set", names(ms), value)
 			}
