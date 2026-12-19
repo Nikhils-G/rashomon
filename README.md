@@ -12,6 +12,7 @@ Code Olympics Winter 2026, Precision lane. Go, standard library only in the root
 go test -short ./...                       # about a minute with a warm build cache (56 s at GOMAXPROCS=2); about 4 minutes cold in golang:1.27 with --cpus 1
 go run ./cmd/rashomon selftest             # the models against the real readings embedded in the binary (a few seconds)
 go run ./cmd/rashomon check --show-values demo.env   # the five lines below, as the seven readers see them; exits 1 on purpose: they differ
+go test ./internal/claims/ledgercheck     # replays all committed real readings and recomputes ledger.json, the source of every README number (about 4 minutes on one core)
 go run ./cmd/rashomon spot --n 100         # optional: re-read 100 committed cases with the real programs; needs Linux x86_64, Docker, the pinned images and more (see spot)
 ```
 
