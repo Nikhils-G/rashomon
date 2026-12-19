@@ -11,7 +11,7 @@ import (
 )
 
 func TestFamilyCounts(t *testing.T) {
-	want := map[string]int{"A": 3368421, "A2": 469000, "B": 402234, "C": 50000, "E": 5000}
+	want := map[string]int{"A": 3368421, "A2": 469000, "B": 402234, "C": 50000, "E": 5000, "R": 2000}
 	for _, f := range Families() {
 		if f.Count != want[f.Name] {
 			t.Errorf("family %s: %d cases, want %d", f.Name, f.Count, want[f.Name])

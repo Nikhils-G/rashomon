@@ -1,5 +1,6 @@
-// The generated input families A, A2, B, C and E, the symbols and tokens
-// they are built from, and the sentinel line every case ends with.
+// The generated input families A, A2, B, C, E and R (familyr.go), the symbols
+// and tokens they are built from, and the sentinel line that every case of
+// A, A2, B and C ends with.
 package corpus
 
 import (
@@ -41,7 +42,7 @@ var (
 // 469,000 values). Family D (named hostile fixtures) lives in testdata/hostile.
 func Families() []Family {
 	familiesOnce.Do(func() {
-		families = []Family{FamilyA(), FamilyA2(), FamilyB(), FamilyC(), FamilyE()}
+		families = []Family{FamilyA(), FamilyA2(), FamilyB(), FamilyC(), FamilyE(), FamilyR()}
 	})
 	return families
 }

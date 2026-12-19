@@ -50,7 +50,7 @@ var errQuarantine = errors.New("quarantine is not empty")
 func main() {
 	var c config
 	var readers string
-	flag.StringVar(&c.family, "family", "", "A, A2, B, C, E, D or F")
+	flag.StringVar(&c.family, "family", "", "A, A2, B, C, E, R, D or F")
 	flag.IntVar(&c.from, "from", 0, "first case index (a multiple of 4000)")
 	flag.IntVar(&c.to, "to", -1, "end case index, exclusive (default: the whole family)")
 	flag.BoolVar(&c.twice, "twice", false, "run everything twice; differing cases go to quarantine")

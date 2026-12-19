@@ -332,18 +332,32 @@ The models are checked against the real programs, never against other models or 
 
 **Two tiers of "real".** compose-go and docker/cli `pkg/kvfile` are called in-process from Go, npm dotenv and `util.parseEnv` inside the pinned Node image, python-dotenv inside the pinned Python image, and systemd's own `load_env_file` through its shared library. That is the real parser code, not the whole program. bash is the real bash in a container, and Node falls back to the real `node --env-file` for files that are not clean UTF-8. The in-process readers were compared with the full programs on 2,210 <!-- claim:fullprog-compose-cases --> cases: every D fixture, the F cases and 2,000 A values up to length 4 (`nice -n 15 go run ./tools/fullprog`, claim `inprocess-vs-full`). In env0 and env1, `docker compose config` read 2,210 <!-- claim:fullprog-compose-same --> of them as compose-go does, a real `docker run --env-file` 2,210 <!-- claim:fullprog-docker-run-same --> as the harness does, and `systemd-run -p EnvironmentFile=` 2,210 <!-- claim:fullprog-systemd-same --> as the library call does. The full `node --env-file` read 2,210 <!-- claim:fullprog-env0-node-env-file-same --> of 2,210 <!-- claim:fullprog-env0-node-env-file-cases --> as `util.parseEnv` does in the empty environment; with the file's variables already set (env1) it read 2,198 <!-- claim:fullprog-node-env-file-differ --> of them differently, because `node --env-file` never replaces a variable the environment already has, so the environment's value wins. That is how the file is loaded, not how it is parsed, which Rashomon does not model (see "Not handled"). One step past the parser is part of the docker run reading: kvfile reads a NUL byte, but the container runtime (runc 1.3.4, which Docker 29.1.3 uses) refuses to start when the entry it keeps for a name holds a NUL, so the harness and the model read such a file as refused, as the full `docker run` does ([runc `prepareEnv`](https://github.com/opencontainers/runc/blob/v1.3.4/libcontainer/env.go#L47-L53)).
 
-**Committed records.** Family A holds every value of length 0 to 5 over 20 hostile symbols, 3,368,421 <!-- claim:family-a-size --> values. Records are committed for every value up to length 4 <!-- claim:real-a-max-len -->, for the 204 <!-- claim:hostile-fixtures --> hostile fixtures (family D) and for the five lines of `demo.env` (family F), and `go test` replays the models against all of them:
+**Committed records.** Family A holds every value of length 0 to 5 over 20 hostile symbols, 3,368,421 <!-- claim:family-a-size --> values. Records are committed for every value up to length 4 <!-- claim:real-a-max-len -->, for the 204 <!-- claim:hostile-fixtures --> hostile fixtures (family D) for the five lines of `demo.env` (family F), and for 2,000 <!-- claim:real-r-cases --> realistic files that were not used to build the models (family R, below), and `go test` replays the models against all of them:
 
 | measured on the committed records | value |
 |---|---|
-| cases read by the seven real programs, each in two environments | 168,631 <!-- claim:real-cases --> |
-| model readings compared with the real readings | 1,180,417 <!-- claim:models-real-readings --> |
+| cases read by the seven real programs, each in two environments | 170,631 <!-- claim:real-cases --> |
+| model readings compared with the real readings | 1,194,417 <!-- claim:models-real-readings --> |
 | readings where a model disagrees with the real program | 0 <!-- claim:models-real-mismatches --> |
-| readings where a model said "unknown" instead of guessing for some key (counted; every key it was sure of is still compared) | 1,359 <!-- claim:models-real-abstentions --> |
-| families recorded twice, with the two runs compared case by case | 3 <!-- claim:real-families-twice --> |
+| readings where a model said "unknown" instead of guessing for some key (counted; every key it was sure of is still compared) | 2,300 <!-- claim:models-real-abstentions --> |
+| families recorded twice, with the two runs compared case by case | 4 <!-- claim:real-families-twice --> |
 | cases quarantined because the two runs, or the two environments, disagreed | 0 <!-- claim:real-quarantined --> |
 
 `go run ./tools/replay` prints the same comparison with every mismatch, shortest file first.
+
+**Out of sample.** The families above were in hand while the models were built, so they cannot show that the models were not fitted to them. Family R can: 2,000 <!-- claim:real-r-cases --> realistic application `.env` files (`corpus/familyr.go`: comments, `export`, URLs with query strings and `#` fragments, database URLs with `@ : / ? # $ %` in the password, JSON, base64, JWTs, PEM keys with `\n` escapes and as real multi-line values, `${NAME}` and `${NAME:-default}` references, Unicode, tabs, CRLF, a BOM, no final newline), generated after the models were finished and never used to change them, read by the seven real programs in both environments, twice. No model disagrees with any of them (`go run ./tools/replay -only-family R`, claim `family-r`, `internal/claims TestFamilyROutOfSample`):
+
+| reader | mismatched | said unknown |
+|---|---|---|
+| python-dotenv | 0 <!-- claim:r-python-dotenv-mismatched --> | 0 <!-- claim:r-python-dotenv-abstained --> |
+| npm-dotenv | 0 <!-- claim:r-npm-dotenv-mismatched --> | 0 <!-- claim:r-npm-dotenv-abstained --> |
+| node-env-file | 0 <!-- claim:r-node-env-file-mismatched --> | 0 <!-- claim:r-node-env-file-abstained --> |
+| compose | 0 <!-- claim:r-compose-mismatched --> | 0 <!-- claim:r-compose-abstained --> |
+| docker-run | 0 <!-- claim:r-docker-run-mismatched --> | 0 <!-- claim:r-docker-run-abstained --> |
+| bash | 0 <!-- claim:r-bash-mismatched --> | 941 <!-- claim:r-bash-abstained --> |
+| systemd | 0 <!-- claim:r-systemd-mismatched --> | 0 <!-- claim:r-systemd-abstained --> |
+
+The bash model said unknown for 941 <!-- claim:r-bash-abstained --> files: mostly an unquoted `&` in a URL (bash runs the line so far as a background job), `${NAME:-default}`, and `export` of a dotted name such as `server.port`, constructs outside its fragment. In almost all of them it lost track of the whole file, so nothing in those files is compared; its out-of-sample result rests on the other files.
 
 **Values of length 5.** These are too many to commit as records, so they are recorded in ranges of 800,000 cases from index 168,000, whose first 421 cases are the last values of length 4 (`make len5`). For each finished range the repo keeps one ledger fragment (`ledger/len5/<range>/A.json`, with the driver's case-by-case comparison of every model with the real reading) and the per-reader digests of every chunk of 4,000 cases (`testdata/real/digests-A.json`). The full records stay out of the repo; instead it keeps sparse records (`testdata/real/sparse-A-*.jsonl.gz`, about 130 KB for all of length 5): for each case, the real reading of only those readers whose model abstains on it or reads it differently. `go test` rebuilds every chunk from the model readings and the sparse readings, hashes it and compares the hash with the committed digest, so a match means every case of that reader in the chunk was compared with its real reading. All of length 5 is recorded: 5 <!-- claim:real-a5-ranges --> ranges, 3,200,421 <!-- claim:real-a5-cases --> cases read in two environments, 320,421 <!-- claim:real-a5-twice-cases --> of them run twice, 0 <!-- claim:real-a5-quarantined --> quarantined.
 

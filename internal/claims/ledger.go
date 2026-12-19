@@ -298,6 +298,21 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 		}
 		m["models-real-abstentions-"+n] = u
 	}
+	// Family R, realistic files never used to build or tune the models: the
+	// out-of-sample numbers, apart from the totals above that include them.
+	rr, err := corpus.Replay(corpus.ReplayOptions{Dir: filepath.Join(root, "testdata", "real"), Models: models, Source: corpus.Sources{d, f}, Family: "R"})
+	if err != nil {
+		return nil, err
+	}
+	m["real-r-cases"] = int64(rr.Cases)
+	for _, n := range reader.Names {
+		c := rr.Readers[n]
+		if c == nil {
+			c = &corpus.ReaderCounts{}
+		}
+		m["r-"+n+"-mismatched"] = int64(c.Mismatched)
+		m["r-"+n+"-abstained"] = int64(c.Unknown)
+	}
 	// The digest-only chunks (A values of length 5): each reader's digest recomputed from its model.
 	for _, k := range []string{"real-digests-matched", "real-digests-undecided", "real-digests-differ-bash", "real-digests-differ-other"} {
 		m[k] = 0
