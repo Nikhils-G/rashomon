@@ -50,7 +50,15 @@ func TestKATv2Extra(t *testing.T) {
 		"def-nested": true, "def-plus-env-then": true, "def-pos": true, "def-same-twice": true, "def-semi": true,
 		"def-set-env": true, "def-space": true, "def-then-ref": true, "def-tilde": true, "def-two": true,
 		"def-uid": true, "def-unclosed": true,
-		"def-crafted-equal": true} // two such parts give the same text in both envs: Unknown, not Env
+		"def-crafted-equal": true, // two such parts give the same text in both envs: Unknown, not Env
+		// export forms outside the fragment: options, a word that a glob, brace, tilde or an
+		// unquoted split may turn into a NAME (export PATH), declare and readonly of such a
+		// word, bash's own variables, ${N?} of a set name, export inside $(...)
+		"exp-brace-first": true, "exp-declare-dotted": true, "exp-def-unq-set": true, "exp-echo-subst": true,
+		"exp-glob-first": true, "exp-ifs": true, "exp-in-subst": true, "exp-minus-later": true, "exp-n": true,
+		"exp-p": true, "exp-path": true, "exp-readonly-dotted": true, "exp-required-set": true,
+		"exp-ro-then-bad": true, "exp-tilde-first": true, "exp-uid-then-bad": true, "exp-unq-ps4": true,
+		"exp-unq-set-blank": true, "exp-unq-env-val": true, "exp-unq-same-cmd": true, "exp-unq-set-newline": true}
 	type katCase struct {
 		Name, File, Env string
 		Want            struct {

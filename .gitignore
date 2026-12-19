@@ -4,3 +4,4 @@ work/
 *.test
 *.out
 /rashomon
+*.cert.json

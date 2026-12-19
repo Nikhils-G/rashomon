@@ -23,6 +23,11 @@
 //     readonly the same, and a later assignment to that name fails like UID's;
 //     unset NAME of a name the file did not set (it is then empty in env1 too);
 //     : true false echo with any words; $(echo words) and `echo words` give the words.
+//     export with a word that is no NAME (badIDByte: . / : @ CR UTF-8 and the like after
+//     NAME bytes, or a digit . / = ! first): "not a valid identifier", nothing set, and
+//     export goes on with its next word, the line with its next command. That word's
+//     expansions still run: quoted ones, and unquoted ones that cannot split it
+//     ($N unset, $1, $#, $$, ${N:-w}, a value the file set with no blank).
 //     kill, enable, suspend, ulimit and umask are disabled in the sandbox: commands.
 //
 //   - Inside $(...): comments, a lone $, a line continuation between words, and the
@@ -85,7 +90,11 @@
 // and ., command words that may expand to nothing, substitutions holding anything
 // else, more than 256 NUL bytes; every other builtin, and builtins with options,
 // quotes, expansions or assignments before them, unset of a name the file set,
-// echo and export inside a substitution but $(echo plain words).
+// echo and export inside a substitution but $(echo plain words); an export word
+// that a glob, brace, tilde or quote could turn into a NAME (* ? [ { quote first,
+// - + ~ first) or that an unquoted split could (bash's own variables such as $IFS
+// and $PS4, a value with a blank or of this command, $(echo ...)), and declare,
+// typeset or readonly of a word that is no NAME.
 // After such a construct the model is "lost": it emits OpUnknown (whether a command runs
 // and which keys later lines set is no longer known, so the whole reading is an
 // abstention), commits Unknown for the keys of that line and for every later line that
@@ -228,27 +237,29 @@ type state struct {
 	dact                    uint8  // inside a ${NAME-w} family word: what its bytes do
 	dword                   string // that word while it is a prefix of v1_NAME, else "\xff" (bounded by pname)
 	dflt                    bool   // a ${NAME-w} that depends on the environment made this value Env
+	badID                   bool   // an export word whose literal byte already makes it no NAME (badIDByte)
 }
 
 // Builtins bash runs without starting a program (sandbox v2 leaves them
 // enabled, oracle/sh2/worker). The model reads the simple forms exactly:
 // export, declare and typeset with NAME=value and NAME words, readonly the
 // same (and the name stays readonly), unset NAME, and : true false echo with
-// any arguments (echo only writes to stdout). Every other use of a builtin is
-// outside the fragment.
+// any arguments (echo only writes to stdout); export also with words that are
+// no NAME (badIDByte). Every other use of a builtin is outside the fragment.
 // kill, enable, suspend, ulimit and umask are disabled in the sandbox, so
 // they read as commands, like any other name.
 const (
 	biNone     uint8 = iota
 	biNoop           // : true false echo
-	biExport         // export declare typeset
+	biExport         // export
+	biDeclare        // declare typeset: as export, but a word that is not a NAME is outside
 	biReadonly       // readonly
 	biUnset          // unset
 	biOther          // any other enabled builtin
 )
 
 var builtins = map[string]uint8{":": biNoop, "true": biNoop, "false": biNoop, "echo": biNoop,
-	"export": biExport, "declare": biExport, "typeset": biExport, "readonly": biReadonly, "unset": biUnset,
+	"export": biExport, "declare": biDeclare, "typeset": biDeclare, "readonly": biReadonly, "unset": biUnset,
 	"[": biOther, "alias": biOther, "bg": biOther, "bind": biOther, "break": biOther, "builtin": biOther,
 	"caller": biOther, "cd": biOther, "command": biOther, "compgen": biOther, "complete": biOther,
 	"compopt": biOther, "continue": biOther, "dirs": biOther, "disown": biOther,
@@ -382,6 +393,17 @@ func isMeta(b byte) bool {
 	return false
 }
 
+// badIDByte reports a byte that, unquoted after first bytes that are all NAME
+// bytes (first: it starts the word), makes an export word no NAME and no
+// NAME=value, whatever follows: no expansion, quote removal, glob or brace can
+// take it out (setattr.def set_or_show_attributes: "not a valid identifier", and
+// export goes on with its next word). Not -, + or ~ first (options, tilde) and
+// never * ? [ { (a glob or brace could spell a NAME).
+func badIDByte(b byte, first bool) bool {
+	return b >= 0x80 || b == '\r' || strings.IndexByte(".,:/@%^!]}=", b) >= 0 ||
+		first && b >= '0' && b <= '9' || !first && (b == '-' || b == '#' || b == '~')
+}
+
 // isPlain reports bytes that, inside $(...) or `...`, can only be part of a command word.
 func isPlain(b byte) bool {
 	return isNameByte(b) || b >= 0x80 || b == '\r' || b == '-' || b == '.' || b == ',' || b == '@' || b == '%' || b == '+'
@@ -462,6 +484,7 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		case b == '\\':
 			s.esc = true // a continuation keeps the name going
 		default:
+			s.badID = s.bi == biExport && badIDByte(b, s.name.s == "")
 			if s.bi == biNone || !isMeta(b) {
 				s.toCmd() // a builtin's NAME argument ends at a meta byte; anything else is not one
 			}
@@ -1066,6 +1089,8 @@ func (s *state) defaultOp(plus, colon bool, out []reader.Event) []reader.Event {
 		return s.lose(out)
 	case s.wtype == wArg:
 		return out // an argument of a command or of echo: its text does not matter
+	case s.badID && (s.ret == mDQ || !s.isSet(n) && !special(n) || s.noSplit(n)):
+		return out // export's invalid word: quoted, or w, v1_NAME and the value hold no blank to split at
 	case s.wtype == wCmd && s.lit:
 		s.unknown() // a command word with literal bytes runs whatever its text (endWord)
 		return out
@@ -1142,6 +1167,10 @@ func isDefaultByte(b byte) bool {
 func (s *state) named(plain bool, out []reader.Event) []reader.Event {
 	n := s.pname
 	s.pname = ""
+	if s.badID && s.mode != mDQ && special(n) {
+		s.unknown() // unquoted, $IFS or $PS4 split export's word: a NAME may come out (export PATH)
+		return out
+	}
 	if v, ok := refExact[n]; ok && !s.isSet(n) {
 		switch {
 		case !plain:
@@ -1187,6 +1216,8 @@ func (s *state) named(plain bool, out []reader.Event) []reader.Event {
 		}
 	case plain && s.wtype == wAssign:
 		s.fileExpand(n, rParam)
+	case s.badID && (s.mode == mDQ || plain && s.noSplit(n)):
+		// export's invalid word stays one word with no NAME: its value does not matter
 	default:
 		s.unknown()
 	}
@@ -1222,6 +1253,13 @@ func (s *state) fileVal(name string) (string, bool) {
 	}
 	kind, val, ok := lookup(s.dvals, name)
 	return val, ok && kind == reader.Value
+}
+
+// noSplit reports whether $name, unquoted in export's invalid word, stays one
+// word: the file set it, before this command, to an exact value with no blank.
+func (s *state) noSplit(name string) bool {
+	v, ok := s.fileVal(name)
+	return ok && !holds(s.sc.s, name) && !strings.ContainsAny(v, " \t\n")
 }
 
 // isSet reports whether the file has set name so far (this line included).
@@ -1406,6 +1444,9 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		fallthrough
 	case wCmd:
 		switch {
+		case s.badID && s.exp&xUnk == 0:
+			// export says "not a valid identifier" and goes on: nothing is set. Its
+			// expansions still run ($(...): Exec; ${N?}: env0 exits).
 		case s.bi != biNone:
 			return s.lose(out) // a builtin argument that is not NAME or NAME=value: options, quotes, expansions
 		case !s.cmdQuoted && s.cmd == "}" && s.nwords == 1:
@@ -1467,7 +1508,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		}
 	}
 	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, text{}, "", text{}, text{}, ""
-	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK, s.dflt = false, 0, false, false, false, false
+	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK, s.dflt, s.badID = false, 0, false, false, false, false, false
 	return out
 }
 

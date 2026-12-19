@@ -48,7 +48,7 @@ var ruleIDs = [nRules]reader.RuleID{
 
 func init() {
 	reader.AddRules(
-		reader.Rule{ID: ruleIDs[rAssign], Text: "A word NAME=value before any command word, or after export, declare, typeset or readonly, is an assignment; set -a exports it. A name readonly made keeps its value.", Source: src + "general.c?h=bash-5.2 (legal_identifier, assignment)"},
+		reader.Rule{ID: ruleIDs[rAssign], Text: "A word NAME=value before any command word, or after export, declare, typeset or readonly, is an assignment; set -a exports it. A name readonly made keeps its value. After export, a word that is no NAME (app.name=x, a lone CR, UTF-8 bytes) is not a valid identifier: bash sets nothing for it and goes on.", Source: src + "general.c?h=bash-5.2 (legal_identifier, assignment); builtins/setattr.def?h=bash-5.2 (set_or_show_attributes)"},
 		reader.Rule{ID: ruleIDs[rSQuote], Text: "Inside single quotes every byte is literal, newlines included, until the next single quote.", Source: src + "parse.y?h=bash-5.2 (parse_matched_pair)"},
 		reader.Rule{ID: ruleIDs[rDQuote], Text: "Inside double quotes bytes are literal except backslash, dollar, backquote and the closing quote.", Source: src + "parse.y?h=bash-5.2 (parse_matched_pair)"},
 		reader.Rule{ID: ruleIDs[rDQEscape], Text: "In double quotes a backslash is removed only before $, `, \", \\ or newline; otherwise both bytes stay.", Source: src + "subst.c?h=bash-5.2 (expand_word_internal, case '\\\\')"},

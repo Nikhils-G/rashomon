@@ -1,6 +1,6 @@
 # Rashomon
 
-**One .env file. Seven programs. They do not agree.** Rashomon shows what seven pinned programs read from a `.env` file, finds one spelling of a value that a set of them all read the same way, or proves that none exists, with a certificate an independent checker re-verifies. The models are checked against the real programs, not against each other: every one of the 3,368,421 <!-- claim:family-a-size --> values of up to five hostile characters was read by all seven real programs, and the models disagree with 0 <!-- claim:models-all-mismatches --> of those readings; 24,543 <!-- claim:prover-real-witnesses --> lines the prover found were read back by the real programs, and 0 <!-- claim:prover-real-mismatches --> differed.
+**One .env file. Seven programs. They do not agree.** Rashomon shows what seven pinned programs read from a `.env` file, finds one spelling of a value that a set of them all read the same way, or proves that none exists, with a certificate an independent checker re-verifies. The models are checked against the real programs, not against each other: every one of the 3,368,421 <!-- claim:family-a-size --> values of up to five hostile characters was read by all seven real programs, and the models disagree with 0 <!-- claim:models-all-mismatches --> of those readings (where a model cannot follow a file it says unknown instead of guessing: bash on 39,227 <!-- claim:len5-bash-abstained --> of the length-5 values); 24,543 <!-- claim:prover-real-witnesses --> lines the prover found were read back by the real programs, and 0 <!-- claim:prover-real-mismatches --> differed.
 
 Code Olympics Winter 2026, Precision lane. Go, standard library only in the root module. Test command: `go test ./...` (offline).
 
@@ -12,6 +12,8 @@ Code Olympics Winter 2026, Precision lane. Go, standard library only in the root
 go test -short ./...                       # about a minute with a warm build cache (56 s at GOMAXPROCS=2); about 4 minutes cold in golang:1.27 with --cpus 1
 go run ./cmd/rashomon selftest             # the models against the real readings embedded in the binary (a few seconds)
 go run ./cmd/rashomon check --show-values demo.env   # the five lines below, as the seven readers see them; exits 1 on purpose: they differ
+go run ./cmd/rashomon prove demo.env --key PASSWORD --as python-dotenv --for docker-run,npm-dotenv --cert pw.cert.json   # IMPOSSIBLE: no line gives docker run and npm dotenv the same password; writes a certificate (exits 1)
+go run ./cmd/rashomon verify-cert demo.env --key PASSWORD --cert pw.cert.json   # certcheck, which does not import the search (prove), re-verifies it: valid
 go test ./internal/claims/ledgercheck     # replays all committed real readings and recomputes ledger.json, the source of every README number (about 5 minutes on one CPU)
 go run ./cmd/rashomon spot --n 100         # optional: re-read 100 committed cases with the real programs; needs Linux x86_64, Docker, the pinned images and more (see spot)
 ```
@@ -339,7 +341,7 @@ The models are checked against the real programs, never against other models or 
 | cases read by the seven real programs, each in two environments | 172,631 <!-- claim:real-cases --> |
 | model readings compared with the real readings | 1,208,417 <!-- claim:models-real-readings --> |
 | readings where a model disagrees with the real program | 0 <!-- claim:models-real-mismatches --> |
-| readings where a model said "unknown" instead of guessing for some key (counted; every key it was sure of is still compared) | 1,895 <!-- claim:models-real-abstentions --> |
+| readings where a model said "unknown" instead of guessing for some key (counted; every key it was sure of is still compared) | 1,468 <!-- claim:models-real-abstentions --> |
 | families recorded twice, with the two runs compared case by case | 5 <!-- claim:real-families-twice --> |
 | cases quarantined because the two runs, or the two environments, disagreed | 0 <!-- claim:real-quarantined --> |
 
@@ -347,8 +349,8 @@ The models are checked against the real programs, never against other models or 
 
 **Out of sample.** The families above were in hand while the models were built, so they cannot show that the models were not fitted to them. Families R and S can. Each is 2,000 <!-- claim:real-s-cases --> realistic application `.env` files from one generator with a different seed (`corpus/familyr.go`: comments, `export`, URLs with query strings and `#` fragments, database URLs with `@ : / ? # $ %` in the password, JSON, base64, JWTs, PEM keys with `\n` escapes and as real multi-line values, `${NAME}` and `${NAME:-default}` references, Unicode, tabs, CRLF, a BOM, no final newline), read by the seven real programs in both environments, twice.
 
-- **R** was generated after the models were finished. The bash model then said unknown on 941 of its files, mostly at an unquoted `&` in a URL and at `${NAME:-default}`, so it was taught those two constructs from answers recorded with real bash. For bash, R is no longer out of sample.
-- **S** was generated and recorded after that change and has never been used to change a model.
+- **R** was generated after the models were built. The bash model then said unknown on many of its files, so it was taught, from answers recorded with real bash, the constructs R showed: an unquoted `&` in a URL (bash runs the line so far as a background job), `${NAME:-default}`, and `export` of a word that is not a name (`export server.port=8080`: bash says "not a valid identifier" and sets nothing). For bash, R is no longer out of sample.
+- **S** was generated and recorded after the first of those changes (`&` and `${NAME:-default}`); the `export` change was made from R alone.
 
 No model disagrees with any reading of either (`go run ./tools/replay -only-family S`, claims `family-r` and `family-s`, `internal/claims TestFamilyROutOfSample`):
 
@@ -359,10 +361,10 @@ No model disagrees with any reading of either (`go run ./tools/replay -only-fami
 | node-env-file | 0 <!-- claim:r-node-env-file-mismatched --> | 0 <!-- claim:r-node-env-file-abstained --> | 0 <!-- claim:s-node-env-file-mismatched --> | 0 <!-- claim:s-node-env-file-abstained --> |
 | compose | 0 <!-- claim:r-compose-mismatched --> | 0 <!-- claim:r-compose-abstained --> | 0 <!-- claim:s-compose-mismatched --> | 0 <!-- claim:s-compose-abstained --> |
 | docker-run | 0 <!-- claim:r-docker-run-mismatched --> | 0 <!-- claim:r-docker-run-abstained --> | 0 <!-- claim:s-docker-run-mismatched --> | 0 <!-- claim:s-docker-run-abstained --> |
-| bash | 0 <!-- claim:r-bash-mismatched --> | 271 <!-- claim:r-bash-abstained --> | 0 <!-- claim:s-bash-mismatched --> | 269 <!-- claim:s-bash-abstained --> |
+| bash | 0 <!-- claim:r-bash-mismatched --> | 59 <!-- claim:r-bash-abstained --> | 0 <!-- claim:s-bash-mismatched --> | 54 <!-- claim:s-bash-abstained --> |
 | systemd | 0 <!-- claim:r-systemd-mismatched --> | 0 <!-- claim:r-systemd-abstained --> | 0 <!-- claim:s-systemd-mismatched --> | 0 <!-- claim:s-systemd-abstained --> |
 
-The bash model still says unknown for 269 <!-- claim:s-bash-abstained --> files of S: mostly `export` of a dotted name such as `server.port`, or `export` followed by more words (`export K=Café Müller`), constructs outside its fragment. In most of them it lost track of the whole file, so nothing in those files is compared; its out-of-sample result rests on the other files.
+The bash model still says unknown for 54 <!-- claim:s-bash-abstained --> files of S. In family R nearly all such files lose one key only: a value copied with `$NAME` from a key whose value depends on the environment, which the model does not follow; the other keys of those files are still compared.
 
 **Values of length 5.** These are too many to commit as records, so they are recorded in ranges of 800,000 cases from index 168,000, whose first 421 cases are the last values of length 4 (`make len5`). For each finished range the repo keeps one ledger fragment (`ledger/len5/<range>/A.json`, with the driver's case-by-case comparison of every model with the real reading) and the per-reader digests of every chunk of 4,000 cases (`testdata/real/digests-A.json`). The full records stay out of the repo; instead it keeps sparse records (`testdata/real/sparse-A-*.jsonl.gz`, about 130 KB for all of length 5): for each case, the real reading of only those readers whose model abstains on it or reads it differently. `go test` rebuilds every chunk from the model readings and the sparse readings, hashes it and compares the hash with the committed digest, so a match means every case of that reader in the chunk was compared with its real reading. All of length 5 is recorded: 5 <!-- claim:real-a5-ranges --> ranges, 3,200,421 <!-- claim:real-a5-cases --> cases read in two environments, 320,421 <!-- claim:real-a5-twice-cases --> of them run twice, 0 <!-- claim:real-a5-quarantined --> quarantined.
 
