@@ -56,7 +56,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestShardIsRemoved(t *testing.T) {
-	shard, cleanup, err := makeShard([]byte("K=v\n"))
+	shard, cleanup, err := makeShard("fix", [][]byte{[]byte("K=v\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,5 +77,46 @@ func TestMerge(t *testing.T) {
 	o := merge(wireResult(map[string]*string{"A": &v, "B": &v, "C": nil}), wireResult(map[string]*string{"A": &v, "B": &w, "C": nil}))
 	if len(o.Vars) != 3 || o.Vars[0].Kind != reader.Value || o.Vars[1].Kind != reader.Env || o.Vars[2].Kind != reader.NoValue {
 		t.Errorf("%+v", o)
+	}
+}
+
+// A fake batch harness: one line per case of the manifest. Case 1 reads
+// differently in env1, so it merges to Env; the others read K=v.
+func TestBatch(t *testing.T) {
+	dir := t.TempDir()
+	h := filepath.Join(dir, "compose")
+	body := `#!/bin/sh
+[ "$(stat -c %a "$1")" = 755 ] || exit 9
+n=$(wc -l < "$1/manifest.tsv")
+[ "$n" = 3 ] && [ -f "$1/cases/2.env" ] && [ -f "$1/env1/2.env1" ] || exit 9
+grep -q "^1	batch/1$" "$1/manifest.tsv" || exit 9
+for i in 0 1 2; do
+  v=dg==
+  [ "$i" = 1 ] && [ "$2" = env1 ] && v=dw==
+  echo "{\"n\":$i,\"ok\":true,\"x\":false,\"vars\":{\"Sw==\":\"$v\"}}"
+done
+`
+	if err := os.WriteFile(h, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := [][]byte{[]byte("K=v\n"), []byte("K=$x\n"), []byte("K=v\n")}
+	got, err := Batch(h, files, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("%d outcomes", len(got))
+	}
+	want := []reader.Kind{reader.Value, reader.Env, reader.Value}
+	for i, o := range got {
+		if !o.OK || len(o.Vars) != 1 || o.Vars[0].Key != "K" || o.Vars[0].Kind != want[i] {
+			t.Errorf("case %d: %+v", i, o)
+		}
+	}
+	if _, err := Batch(h, files[:2], false); err == nil {
+		t.Error("a harness that fails the shard must be an error")
+	}
+	if _, err := Batch(filepath.Join(dir, "missing"), files, false); err == nil {
+		t.Error("a missing harness must be an error")
 	}
 }

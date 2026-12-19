@@ -1,8 +1,8 @@
 // Package realrun reads a file back with the real programs, through the
 // harness scripts of oracle/harness (docs/PROTOCOL.md "Harness wire format"):
-// a one-case shard is read in env0 and env1, the two readings are merged as
-// the driver merges them, and the result is compared with the model's reading
-// of the same file. The harnesses only parse; bash runs in its sandbox
+// a shard is read in env0 and env1, the two readings are merged as the driver
+// merges them, and (Check, one file) the result is compared with the model's
+// reading of the same file, or (Batch, many files) returned as it is. The harnesses only parse; bash runs in its sandbox
 // container. Nothing here executes the file on the host.
 package realrun
 
@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/Nikhils-G/rashomon/corpus"
@@ -47,7 +48,7 @@ var Timeout = 2 * time.Minute
 // fails is MODEL_OK; any other harness failure is a MISMATCH.
 func Check(dir string, file []byte, ms []reader.Machine) []Result {
 	var out []Result
-	shard, cleanup, err := makeShard(file)
+	shard, cleanup, err := makeShard("fix", [][]byte{file})
 	defer cleanup()
 	for _, m := range ms {
 		r := Result{Reader: m.Name()}
@@ -55,15 +56,15 @@ func Check(dir string, file []byte, ms []reader.Machine) []Result {
 		switch {
 		case err != nil:
 			r.Status, r.Detail = Mismatch, "cannot build the shard: "+err.Error()
-		case !available(h):
+		case !Available(h):
 			r.Status, r.Detail = ModelOK, "the real program is not available here (harness "+h+")"
 		default:
-			real, err := read(h, shard, m.Name() == "bash")
+			real, err := read(h, shard, 1, m.Name() == "bash")
 			if err != nil {
 				r.Status, r.Detail = Mismatch, "harness failed: "+err.Error()
 				break
 			}
-			r.Diff = corpus.DiffOutcomes(real, reader.Run(m, file))
+			r.Diff = corpus.DiffOutcomes(real[0], reader.Run(m, file))
 			if len(r.Diff) > 0 {
 				r.Status, r.Detail = Mismatch, "the real program reads the file differently from the model"
 			}
@@ -73,11 +74,24 @@ func Check(dir string, file []byte, ms []reader.Machine) []Result {
 	return out
 }
 
-// makeShard writes a one-case shard under /dev/shm (or the temp dir). The
-// parent is 0700, so only this user reaches the case bytes on the host; the
-// shard itself is 0755 so harness containers running as another user can read
-// it through their bind mount.
-func makeShard(file []byte) (string, func(), error) {
+// Batch reads every file with the one harness h, all in one shard: one call
+// in env0 and one in env1, merged as the driver merges them. Outcome i is the
+// real reading of files[i]. allowX is true only for bash. Any harness failure
+// is an error; check Available first to tell a missing program apart.
+func Batch(h string, files [][]byte, allowX bool) ([]reader.Outcome, error) {
+	shard, cleanup, err := makeShard("batch", files)
+	defer cleanup()
+	if err != nil {
+		return nil, err
+	}
+	return read(h, shard, len(files), allowX)
+}
+
+// makeShard writes a shard of files (case ids prefix/0, prefix/1, ...) under
+// /dev/shm (or the temp dir). The parent is 0700, so only this user reaches
+// the case bytes on the host; the shard itself is 0755 so harness containers
+// running as another user can read it through their bind mount.
+func makeShard(prefix string, files [][]byte) (string, func(), error) {
 	base := "/dev/shm"
 	if fi, err := os.Stat(base); err != nil || !fi.IsDir() {
 		base = os.TempDir()
@@ -91,11 +105,17 @@ func makeShard(file []byte) (string, func(), error) {
 	if err := os.Mkdir(shard, 0o755); err != nil {
 		return "", cleanup, err
 	}
-	err = wire.WriteShard(shard, []wire.Case{{ID: "fix/0", File: file, Env1: wire.Env1(file)}})
+	cases := make([]wire.Case, len(files))
+	for i, f := range files {
+		cases[i] = wire.Case{ID: prefix + "/" + strconv.Itoa(i), File: f, Env1: wire.Env1(f)}
+	}
+	err = wire.WriteShard(shard, cases)
 	return shard, cleanup, err
 }
 
-func available(h string) bool {
+// Available reports whether harness h exists, is executable and answers
+// --version.
+func Available(h string) bool {
 	if fi, err := os.Stat(h); err != nil || fi.Mode()&0o111 == 0 {
 		return false
 	}
@@ -104,18 +124,25 @@ func available(h string) bool {
 	return exec.CommandContext(ctx, h, "--version").Run() == nil
 }
 
-func read(h, shard string, allowX bool) (reader.Outcome, error) {
-	var rs [2]wire.Result
+// read runs harness h on a shard of n cases in env0 and env1 and merges each
+// case. Each call gets Timeout plus 100 ms per case after the first (bulk
+// harnesses read about 100 files a second).
+func read(h, shard string, n int, allowX bool) ([]reader.Outcome, error) {
+	var rs [2][]wire.Result
 	for i, env := range []string{"env0", "env1"} {
-		ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-		got, err := wire.Run(ctx, h, shard, env, 1, allowX)
+		ctx, cancel := context.WithTimeout(context.Background(), Timeout+time.Duration(n-1)*100*time.Millisecond)
+		got, err := wire.Run(ctx, h, shard, env, n, allowX)
 		cancel()
 		if err != nil {
-			return reader.Outcome{}, err
+			return nil, err
 		}
-		rs[i] = got[0]
+		rs[i] = got
 	}
-	return merge(rs[0], rs[1]), nil
+	out := make([]reader.Outcome, n)
+	for i := range out {
+		out[i] = merge(rs[0][i], rs[1][i])
+	}
+	return out, nil
 }
 
 // merge is oracle/run's merge of env0 and env1 (docs/PROTOCOL.md): a key with

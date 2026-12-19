@@ -186,6 +186,12 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 	}
 	m["family-a-size"] = int64(corpus.FamilyA().Count)
 
+	pr, err := ProveRealFragments(root)
+	if err != nil {
+		return nil, err
+	}
+	proveRealClaims(m, pr)
+
 	l5, err := Len5Fragments(root)
 	if err != nil {
 		return nil, err
