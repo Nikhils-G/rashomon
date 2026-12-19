@@ -1,3 +1,7 @@
+// The append-only text buffer that model states keep their strings in. This
+// file is copied on purpose into every model package: certcheck's digest of a
+// model covers only that model's own directory, so a shared package would be
+// outside it. TestCopiesAgree in models/all fails if the copies drift apart.
 package pydotenv
 
 import "unsafe"
@@ -22,7 +26,7 @@ type text struct {
 
 type spill struct {
 	b   []byte
-	idx map[string]int // tables only: key -> offset of its entry in b; nil until built
+	idx map[string]int // nodeenv and pydotenv tables: key -> offset of its entry in b; nil until built
 }
 
 const spillAt = 256

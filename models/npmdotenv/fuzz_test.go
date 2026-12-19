@@ -1,3 +1,4 @@
+// Fuzz test of the npm dotenv model (shared checks in models/internal/modeltest).
 package npmdotenv
 
 import (

@@ -1,3 +1,4 @@
+// Tests that a refused compose file costs one OpReject, not one per byte.
 package compose
 
 import (

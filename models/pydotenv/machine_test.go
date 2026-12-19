@@ -1,8 +1,9 @@
 // Tests for the python-dotenv 1.2.4 model. Cases come from upstream
 // tests/test_parser.py (test_parse_stream) and tests/test_main.py
-// (test_dotenv_values_string_io) at v1.2.4, from prep/readers-python-npm.md
-// section A, from the 17 Dec verified facts, and from the real-program
-// known answers in oracle/kat/python-dotenv.jsonl.
+// (test_dotenv_values_string_io) at v1.2.4, from the parser itself,
+// src/dotenv/parser.py and main.py, whose lines rules.go links per rule, from
+// the demo.env lines (family F), and from the real-program known answers in
+// oracle/kat/python-dotenv.jsonl.
 package pydotenv
 
 import (
@@ -108,7 +109,7 @@ func TestCases(t *testing.T) {
 		{"tm-self", "a=${a}", ok(e("a"))},
 		{"tm-dup-ref", "a=b\na=c\nd=${a}", ok(v("a", "c"), v("d", "c"))},
 
-		// prep/readers-python-npm.md section A and the KAT reasons
+		// parser.py (rules.go) and the reasons in oracle/kat/python-dotenv.jsonl
 		{"export-alone", "export\n", ok(n("export"))},
 		{"export-space-alone", "export \nZ=end\n", ok(v("Z", "end"))},
 		{"export-eq", "export =1\nZ=end\n", ok(v("Z", "end"))},
@@ -171,7 +172,8 @@ func TestCases(t *testing.T) {
 	}
 }
 
-// The 5 verified facts of 17 Dec, each line alone and the whole demo.env.
+// The five demo.env lines (corpus.FactLines), each alone and the whole demo.env,
+// as in the real readings of family F (testdata/real/F-0000000-0000006.jsonl.gz).
 func TestFacts(t *testing.T) {
 	facts := []struct {
 		line string

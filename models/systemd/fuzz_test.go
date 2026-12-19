@@ -1,3 +1,4 @@
+// Fuzz test of the systemd model (shared checks in models/internal/modeltest).
 package systemd
 
 import (

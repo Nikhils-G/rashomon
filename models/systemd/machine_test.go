@@ -1,3 +1,5 @@
+// Tests of the systemd 255 EnvironmentFile= model: a table of cases, the
+// demo.env lines, the sentinel shape and the real-program known answers.
 package systemd
 
 import (
@@ -37,8 +39,9 @@ func show(o reader.Outcome) string {
 var z = val("Z", "end")
 
 // Sources: test-env-file.c = systemd v255 src/test/test-env-file.c (strings and
-// expected strv copied, then filtered as strv_env_clean does); spec =
-// prep/readers-bash-zsh-systemd.md section 4; fact = the 17 Dec runs.
+// expected strv copied, then filtered as strv_env_clean does); spec = read from
+// the v255 parser, src/basic/env-file.c, whose lines rules.go links per rule;
+// utf8.c = the v255 src/basic/utf8.c checks.
 var table = []struct {
 	name, src string
 	want      reader.Outcome
@@ -120,7 +123,8 @@ func TestTable(t *testing.T) {
 	}
 }
 
-// The five verified facts of 17 Dec, each line alone and as the demo file.
+// The five demo.env lines (corpus.FactLines), each alone and as the demo file,
+// as in the real readings of family F (testdata/real/F-0000000-0000006.jsonl.gz).
 var facts = []struct{ line, key, val string }{
 	{"PASSWORD=p@ss#word$1", "PASSWORD", "p@ss#word$1"},
 	{`PRIVATE_KEY="line1\nline2"`, "PRIVATE_KEY", `line1\nline2`},

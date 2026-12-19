@@ -334,18 +334,26 @@ func TestHuge100MB(t *testing.T) {
 		}
 		b.WriteString("K=v\n")
 	})
-	for _, args := range [][]string{
-		{"check", comments, "--max-bytes", "200000000"},
-		{"prove", comments, "--key", "K", "--as", "python-dotenv", "--max-bytes", "200000000", "--cert", filepath.Join(dir, "c.json")},
+	for _, c := range []struct {
+		args []string
+		want int
+	}{
+		// systemd refuses a file over its read limit (about 64 MiB), so check differs.
+		{[]string{"check", comments, "--max-bytes", "200000000"}, exitDiffer},
+		{[]string{"prove", comments, "--key", "K", "--as", "python-dotenv", "--max-bytes", "200000000", "--cert", filepath.Join(dir, "c.json")}, exitAgree},
 	} {
 		runtime.GC()
+		var out string
 		var code int
 		var took time.Duration
-		peak := peakHeap(func() { _, _, code, took = runBounded(t, 15*time.Minute, args...) })
-		if code != exitAgree {
-			t.Errorf("%s 100 MB with the limit raised: exit %d, want %d", args[0], code, exitAgree)
+		peak := peakHeap(func() { out, _, code, took = runBounded(t, 15*time.Minute, c.args...) })
+		if code != c.want {
+			t.Errorf("%s 100 MB with the limit raised: exit %d, want %d", c.args[0], code, c.want)
 		}
-		t.Logf("%s 100 MB, limit raised: exit %d in %v, peak heap %d MB", args[0], code, took.Round(time.Millisecond), peak>>20)
+		if c.args[0] == "check" && !regexp.MustCompile(`(?m)^  refused +systemd$`).MatchString(out) {
+			t.Errorf("check 100 MB: systemd should refuse the file:\n%s", out)
+		}
+		t.Logf("%s 100 MB, limit raised: exit %d in %v, peak heap %d MB", c.args[0], code, took.Round(time.Millisecond), peak>>20)
 	}
 }
 

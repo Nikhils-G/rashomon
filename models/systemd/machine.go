@@ -12,7 +12,7 @@
 // https://github.com/systemd/systemd/blob/v255/src/basic/env-util.c#L28-L52 and #L542-L575,
 // as called from https://github.com/systemd/systemd/blob/v255/src/core/execute.c#L773-L787.
 //
-// Fragment: every construct is modelled exactly; the model never commits Unknown.
+// Fragment: every construct below is modelled exactly.
 //   - any NUL byte anywhere rejects the file
 //   - '#' or ';' as the first non-whitespace byte of a line starts a comment to
 //     the end of the line; a backslash never continues a comment (v254+)
@@ -28,10 +28,26 @@
 //     pushed key or value rejects the whole file
 //   - no variable expansion, no export keyword; duplicates: last wins
 //
-// Outside the fragment (not tracked, as no generated case can reach them): the
-// ARG_MAX length limits on names and assignments (about 2 MiB at the default
-// 8 MiB stack) and the 64 MiB file limit. Shortcut: such inputs are read as if
-// the limits did not exist; track lengths if a hostile fixture ever needs it.
+// Size limits. strv_env_clean_with_callback drops an assignment "key=value"
+// longer than sc_arg_max()-1 bytes (env_assignment_is_valid; the name and value
+// checks, ARG_MAX-2 and ARG_MAX-3, are implied by it),
+// https://github.com/systemd/systemd/blob/v255/src/basic/env-util.c#L28-L97 and
+// https://github.com/systemd/systemd/blob/v255/src/basic/env-util.h#L12-L16.
+// sc_arg_max() is sysconf(_SC_ARG_MAX): in glibc the larger of 131,072 and a
+// quarter of the stack limit, so 2,097,152 at the usual 8 MiB stack. The real
+// answer for a longer assignment therefore depends on the stack limit of the
+// process, and the model commits Unknown for any valid key whose assignment is
+// longer than 131,071 bytes. (A dropped assignment also removes an earlier
+// assignment of the same key, as the duplicate scan looks at it; Unknown covers
+// that too.) read_full_file refuses a file longer than READ_FULL_BYTES_MAX,
+// 64 MiB - 1, but only after its buffer is full, and the buffer is the
+// allocator's usable size, which is larger,
+// https://github.com/systemd/systemd/blob/v255/src/basic/fileio.c#L34 and #L626-L701.
+// With glibc on x86_64 a file of 67,112,942 bytes is still read and one of
+// 67,112,943 is refused (measured with oracle/harness/systemd). The model
+// refuses a file of 64 MiB + 64 KiB or more, which covers pages up to 64 KiB,
+// and reads a file between 64 MiB and that as Unknown, unless it refuses it
+// for another reason (a NUL or invalid UTF-8 refuses it either way).
 package systemd
 
 import (
@@ -64,7 +80,16 @@ type State struct {
 	Valid bool   // after '=': the key is a valid name, so value bytes are emitted
 	Pend  text   // stValue: trailing whitespace, kept only if a later byte is not whitespace
 	U     string // after '=': bytes of a UTF-8 sequence in the value not yet complete
+	Len   int    // after '=' with a valid key: bytes of "key=value" emitted so far
+	Size  int    // bytes of the file read so far
 }
+
+// Size limits (see the package comment).
+const (
+	maxAssignment    = 131072 - 1      // smallest sc_arg_max() - 1: longer may be dropped
+	readFullBytesMax = 64<<20 - 1      // READ_FULL_BYTES_MAX: longer may be refused
+	refuseFrom       = 64<<20 + 64<<10 // from this length the file is always refused
+)
 
 // Machine is the systemd model.
 type Machine struct{}
@@ -102,6 +127,9 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 	if b == 0 {
 		return reject(out, RuleNUL)
 	}
+	if s.Size++; s.Size >= refuseFrom {
+		return reject(out, RuleSize)
+	}
 	switch s.St {
 	case stPreKey:
 		switch {
@@ -114,9 +142,9 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 		switch {
 		case isNewline(b):
 			out = append(out, reader.Event{Op: reader.OpWarn, Rule: RuleNoEquals})
-			s = State{}
+			s = State{Size: s.Size}
 		case b == '=':
-			return startValue(s.Key.s, out)
+			return startValue(s.Key.s, s.Size, out)
 		default:
 			s.Key = s.Key.add(string([]byte{b})) // add, not +=: a long key would be copied once per byte
 		}
@@ -206,15 +234,16 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 // startValue handles the '=' that ends a key. From here the pair is always
 // pushed (at the next newline or at EOF), so the key's UTF-8 check, which
 // load_env_file_push does first, can be decided now.
-func startValue(key string, out []reader.Event) (State, []reader.Event) {
+func startValue(key string, size int, out []reader.Event) (State, []reader.Event) {
 	for len(key) > 0 && (key[len(key)-1] == ' ' || key[len(key)-1] == '\t') {
 		key = key[:len(key)-1]
 	}
 	if !validUTF8(key) {
 		return reject(out, RuleUTF8)
 	}
-	s := State{St: stPreValue, Valid: validName(key)}
+	s := State{St: stPreValue, Valid: validName(key), Size: size}
 	if s.Valid {
+		s.Len = len(key) + 1
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: RuleKey})
 	} else {
 		out = append(out, reader.Event{Op: reader.OpWarn, Rule: RuleName})
@@ -231,6 +260,7 @@ func appendByte(s State, b byte, out []reader.Event, rule reader.RuleID) (State,
 	}
 	s.U = u
 	if s.Valid {
+		s.Len++
 		out = append(out, reader.Event{Op: reader.OpByte, B: b, Rule: rule})
 	}
 	return s, out
@@ -240,6 +270,7 @@ func appendByte(s State, b byte, out []reader.Event, rule reader.RuleID) (State,
 // Pend is only spaces and tabs, already checked as UTF-8 when they arrived.
 func flush(s State, out []reader.Event) (State, []reader.Event) {
 	if s.Valid {
+		s.Len += len(s.Pend.s)
 		switch len(s.Pend.s) {
 		case 0:
 		case 1:
@@ -253,30 +284,53 @@ func flush(s State, out []reader.Event) (State, []reader.Event) {
 }
 
 // push ends the assignment: pending whitespace is trimmed, an unfinished UTF-8
-// sequence refuses the file, and a valid key is committed.
+// sequence refuses the file, and a valid key is committed: as Unknown when the
+// assignment is too long for the smallest ARG_MAX.
 func push(s State, out []reader.Event, rule reader.RuleID) (State, []reader.Event) {
 	if s.U != "" {
 		return reject(out, RuleUTF8)
 	}
-	if s.Valid {
+	switch {
+	case s.Valid && s.Len > maxAssignment:
+		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: RuleArgMax})
+	case s.Valid:
 		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: rule})
 	}
-	return State{}, out
+	return State{Size: s.Size}, out
 }
 
 func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
 	s := st.(State)
 	switch s.St {
+	case stDead:
+		return out
 	case stPreValue, stValue, stValueEscape, stSingleQuote, stDoubleQuote, stDoubleQuoteEscape:
-		_, out = push(s, out, RuleEOF)
+		if s, out = push(s, out, RuleEOF); s.St == stDead {
+			return out
+		}
+	}
+	if s.Size > readFullBytesMax {
+		out = append(out, reader.Event{Op: reader.OpUnknown, Rule: RuleSize})
 	}
 	return out
 }
 
 // Canon implements reader.Bounded: Pend is the only buffer that may be emitted
 // later, and beyond room+1 bytes only its being non-empty matters.
+//
+// Canon also zeroes the two length counters, Len and Size, or every byte would
+// make a new state and the prover's search would never close. The prover then
+// searches the model without its size limits. Both limits only change a
+// reading whose assignment is over 131,071 bytes or whose file is 64 MiB or
+// more, into Unknown or a refusal; on every shorter file the two models read
+// the same. A prover spelling is short (the value is at most 64 KiB by
+// default), and every caller that reports one reads it back with reader.Run,
+// limits included (prove.ReadsBack). An IMPOSSIBLE answer covers every spelling
+// that stays under the limits, the only ones whose real reading does not depend
+// on the stack limit or the allocator.
 func (Machine) Canon(st reader.State, room int) reader.State {
 	s := st.(State)
+	s.Len, s.Size = 0, 0
 	if room < 0 {
 		room = 0
 	}
@@ -287,7 +341,8 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	return s
 }
 
-// validName is env_name_is_valid without the ARG_MAX bound.
+// validName is env_name_is_valid without the ARG_MAX bound, which push applies
+// to the whole assignment.
 func validName(k string) bool {
 	if k == "" || k[0] >= '0' && k[0] <= '9' {
 		return false

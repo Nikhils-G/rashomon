@@ -34,6 +34,8 @@ const (
 	RuleEOL         reader.RuleID = "systemd/eol"
 	RuleEOF         reader.RuleID = "systemd/eof"
 	RuleDup         reader.RuleID = "systemd/dup"
+	RuleArgMax      reader.RuleID = "systemd/arg-max"
+	RuleSize        reader.RuleID = "systemd/size"
 )
 
 func init() {
@@ -57,6 +59,8 @@ func init() {
 		reader.Rule{ID: RuleDQContinue, Text: "Inside double quotes a backslash before LF drops both.", Source: envFile + "#L233"},
 		reader.Rule{ID: RuleEOL, Text: "Outside quotes CR or LF ends the assignment; K= gives an empty value.", Source: envFile + "#L98-L117"},
 		reader.Rule{ID: RuleEOF, Text: "At the end of the file a started assignment is kept, so an unterminated quote takes the rest of the file.", Source: envFile + "#L257-L283"},
+		reader.Rule{ID: RuleArgMax, Text: "An assignment longer than ARG_MAX-1 bytes is dropped, and ARG_MAX depends on the stack limit (2 MiB at an 8 MiB stack, never under 128 KiB), so one over 131,071 bytes is Unknown.", Source: envUtil + "#L78-L97"},
+		reader.Rule{ID: RuleSize, Text: "A file longer than READ_FULL_BYTES_MAX (64 MiB - 1) is refused once the read buffer, rounded up by the allocator, is full: 64 MiB + 64 KiB or more is refused, between that and 64 MiB is Unknown.", Source: fileio + "#L626-L701"},
 		reader.Rule{ID: RuleDup, Text: "When a key is assigned twice the last assignment wins.", Source: envUtil + "#L373-L403"},
 	)
 }

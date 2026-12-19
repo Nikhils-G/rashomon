@@ -1,3 +1,4 @@
+// Benchmarks and a linear-time check of reader.Run over every model.
 package all_test
 
 // Benchmarks and a linear-time check for reader.Run over every model, on three

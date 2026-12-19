@@ -1,7 +1,8 @@
 // Tests for the compose model. Table cases come from compose-go v2.9.1
 // dotenv/godotenv_test.go (TestParsing L312-L417, TestLinesToIgnore L444,
 // TestUnterminatedQuotes L427, TestUTF8BOM L673, TestInherited* L495-L567,
-// godotenv_var_expansion_test.go) and from prep/readers-node-compose-dockerrun.md §2.
+// godotenv_var_expansion_test.go) and from the parser itself, dotenv/parser.go
+// and template/template.go, whose lines rules.go links per rule.
 // Expected outcomes were also checked against the real compose-go (oracle/goreal).
 package compose
 
@@ -151,7 +152,7 @@ var cases = []struct {
 	{"c5 lead not folding", "A=$\u0141\n", ok(val("A", "$\u0141"))},
 }
 
-// The five facts verified on 17 Dec against the real programs.
+// The five demo.env lines (corpus.FactLines), as in the real readings of family F (testdata/real/F-0000000-0000006.jsonl.gz).
 var facts = []struct{ line, key, want string }{
 	{"PASSWORD=p@ss#word$1", "PASSWORD", "p@ss#word$1"},
 	{`PRIVATE_KEY="line1\nline2"`, "PRIVATE_KEY", "line1\nline2"},

@@ -1,3 +1,4 @@
+// Fuzz test of the docker-run model (shared checks in models/internal/modeltest).
 package dockerrun
 
 import (

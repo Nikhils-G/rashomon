@@ -1,3 +1,4 @@
+// Fuzz test of the python-dotenv model (shared checks in models/internal/modeltest).
 package pydotenv
 
 import (

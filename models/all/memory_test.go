@@ -1,3 +1,4 @@
+// Memory checks of reader.Run over every model on huge hostile input.
 package all_test
 
 // Memory checks for reader.Run on huge hostile input: a held value (an

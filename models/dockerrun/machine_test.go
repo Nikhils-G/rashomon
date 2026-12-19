@@ -1,3 +1,5 @@
+// Tests of the docker run --env-file model: a table of cases, demo.env, the
+// sentinel shape, kvfile itself on the families, spellings and real records.
 package dockerrun
 
 import (
@@ -335,7 +337,7 @@ func TestSpellings(t *testing.T) {
 }
 
 // TestRealRecords checks the model against committed real readings when the
-// oracle wave has written them (testdata/real/*.jsonl or *.jsonl.gz).
+// driver has written them (testdata/real/*.jsonl or *.jsonl.gz).
 func TestRealRecords(t *testing.T) {
 	paths, _ := filepath.Glob(filepath.Join("..", "..", "testdata", "real", "*.jsonl*"))
 	if len(paths) == 0 {

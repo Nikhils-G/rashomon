@@ -276,7 +276,7 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 			if isQuote(r) {
 				st.q, st.raw = byte(r), text{s: string(r)}
 			} else {
-				out = emit(out, string(r), ruleUnquoted)
+				out = appendBytes(out, string(r), ruleUnquoted)
 			}
 		}
 	case mUnquoted:
@@ -380,38 +380,6 @@ func (st state) replay(text string, out []reader.Event, eof bool) (state, []read
 	return st, j.flush()
 }
 
-// joiner joins the value bytes of one burst (text read again in one call)
-// into one OpBytes per run with the same rule, so a 2 MB value is one event,
-// not two million. Each step's events go into ev, then add moves them to out.
-type joiner struct {
-	out, ev []reader.Event
-	b       []byte
-	rule    reader.RuleID
-}
-
-func (j *joiner) add() {
-	for _, e := range j.ev {
-		switch {
-		case e.Op != reader.OpByte && e.Op != reader.OpBytes:
-			j.out = append(j.flush(), e)
-			continue
-		case len(j.b) > 0 && e.Rule != j.rule:
-			j.flush()
-		}
-		j.rule = e.Rule
-		if e.Op == reader.OpByte {
-			j.b = append(j.b, e.B)
-		} else {
-			j.b = append(j.b, e.Key...)
-		}
-	}
-}
-
-func (j *joiner) flush() []reader.Event {
-	j.out, j.b = emit(j.out, string(j.b), j.rule), j.b[:0]
-	return j.out
-}
-
 // lineRestFits reports whether LINE's tail \s*(?:#.*)?$ matches right after a
 // closing quote: only non-terminator whitespace, then '#', a line terminator,
 // or (at end of input) nothing.
@@ -440,7 +408,7 @@ func (st state) putUnquoted(s string, out []reader.Event) (state, []reader.Event
 		st.raw = st.raw.add(s)
 		return st, out
 	}
-	return st, emit(out, s, ruleUnquoted)
+	return st, appendBytes(out, s, ruleUnquoted)
 }
 
 func (st state) finishUnquoted(out []reader.Event) []reader.Event {
@@ -466,7 +434,7 @@ func (st state) commitBody(v string, rule reader.RuleID, out []reader.Event) []r
 	start := 0
 	for i := 0; i < len(v); i++ {
 		if st.q == '"' && v[i] == '\\' && i+1 < len(v) && (v[i+1] == 'n' || v[i+1] == 'r') {
-			out = emit(out, v[start:i], rule)
+			out = appendBytes(out, v[start:i], rule)
 			b := byte('\n')
 			if v[i+1] == 'r' {
 				b = '\r'
@@ -477,13 +445,13 @@ func (st state) commitBody(v string, rule reader.RuleID, out []reader.Event) []r
 			continue
 		}
 		if len(esc) > 0 {
-			out, esc = emit(out, string(esc), ruleEscape), esc[:0]
+			out, esc = appendBytes(out, string(esc), ruleEscape), esc[:0]
 		}
 	}
 	if len(esc) > 0 {
-		out = emit(out, string(esc), ruleEscape)
+		out = appendBytes(out, string(esc), ruleEscape)
 	}
-	return st.commit(reader.Value, rule, emit(out, v[start:], rule))
+	return st.commit(reader.Value, rule, appendBytes(out, v[start:], rule))
 }
 
 func (st state) commitEmpty(out []reader.Event) []reader.Event {
@@ -495,17 +463,6 @@ func (st state) commit(k reader.Kind, rule reader.RuleID, out []reader.Event) []
 		return append(out, reader.Event{Op: reader.OpDrop, Rule: ruleProto})
 	}
 	return append(out, reader.Event{Op: reader.OpCommit, Kind: k, Rule: rule})
-}
-
-// emit appends s as value bytes: one OpBytes for a run, OpByte for one byte.
-func emit(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
-	switch len(s) {
-	case 0:
-		return out
-	case 1:
-		return append(out, reader.Event{Op: reader.OpByte, B: s[0], Rule: rule})
-	}
-	return append(out, reader.Event{Op: reader.OpBytes, Key: s, Rule: rule})
 }
 
 // isSpace is JS \s and String.prototype.trim's set: WhiteSpace (Zs, TAB, VT, FF,

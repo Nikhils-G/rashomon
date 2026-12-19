@@ -1,3 +1,4 @@
+// Fuzz test of the node --env-file model (shared checks in models/internal/modeltest).
 package nodeenv
 
 import (

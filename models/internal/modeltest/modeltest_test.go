@@ -1,3 +1,4 @@
+// Tests of Expand, the OpBytes-to-OpByte expansion the shared checks use.
 package modeltest
 
 import (

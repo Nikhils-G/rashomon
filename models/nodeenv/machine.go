@@ -435,49 +435,6 @@ func eachLast(list string, f func(name, value string)) {
 	}
 }
 
-// appendBytes emits s as value bytes: one OpBytes for a run, OpByte for one byte.
-func appendBytes(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
-	switch len(s) {
-	case 0:
-		return out
-	case 1:
-		return append(out, reader.Event{Op: reader.OpByte, B: s[0], Rule: rule})
-	}
-	return append(out, reader.Event{Op: reader.OpBytes, Key: s, Rule: rule})
-}
-
-// joiner joins the value bytes of one burst (a held value released at once) into
-// one OpBytes per run with the same rule, so a 2 MB value is one event, not
-// two million. Each step's events go into ev, then add moves them to out.
-type joiner struct {
-	out, ev []reader.Event
-	b       []byte
-	rule    reader.RuleID
-}
-
-func (r *joiner) add() {
-	for _, e := range r.ev {
-		switch {
-		case e.Op != reader.OpByte && e.Op != reader.OpBytes:
-			r.out = append(r.flush(), e)
-			continue
-		case len(r.b) > 0 && e.Rule != r.rule:
-			r.flush()
-		}
-		r.rule = e.Rule
-		if e.Op == reader.OpByte {
-			r.b = append(r.b, e.B)
-		} else {
-			r.b = append(r.b, e.Key...)
-		}
-	}
-}
-
-func (r *joiner) flush() []reader.Event {
-	r.out, r.b = appendBytes(r.out, string(r.b), r.rule), r.b[:0]
-	return r.out
-}
-
 func commitUnknown(out []reader.Event, key string, rule reader.RuleID) []reader.Event {
 	return append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: rule},
 		reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: rule})

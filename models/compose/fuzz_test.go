@@ -1,3 +1,4 @@
+// Fuzz test of the compose model (shared checks in models/internal/modeltest).
 package compose
 
 import (

@@ -1,8 +1,8 @@
 // Tests of the npm dotenv 18.0.10 model. Expected values come from three places,
-// cited per case: the spec prep/readers-python-npm.md section B ("spec"), the
+// cited per case: lib/main.js at v18.0.10, whose lines rules.go links ("spec"), the
 // upstream tests tests/test-parse.js and tests/test-parse-multiline.js at
 // v18.0.10 ("upstream"; their fixtures are copied in testdata/), and the real
-// package run in rashomon/js:1 on 19 Dec ("real").
+// package run in rashomon/js:1 ("real", as in oracle/kat/npm-dotenv.jsonl).
 package npmdotenv
 
 import (
@@ -137,7 +137,8 @@ func TestTable(t *testing.T) {
 	}
 }
 
-// The verified facts (17 Dec, real programs): each demo line alone, then demo.env.
+// The demo.env lines (corpus.FactLines), each alone, then demo.env, as in
+// the real readings of family F (testdata/real/F-0000000-0000006.jsonl.gz).
 func TestFacts(t *testing.T) {
 	facts := map[string]map[string]string{
 		"PASSWORD=p@ss#word$1\n":          {"PASSWORD": "p@ss"},

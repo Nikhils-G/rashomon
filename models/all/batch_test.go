@@ -1,3 +1,4 @@
+// Tests that every model's StepAll gives exactly the events of Step.
 package all_test
 
 import (
