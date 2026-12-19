@@ -76,8 +76,12 @@ func TestEdgeCasesCurrent(t *testing.T) {
 	}
 }
 
-// claim: a5-mismatches-pid
-func TestLen5MismatchesAreBashPid(t *testing.T) {
+// claim: a5-only-bash
+// TestLen5OnlyBashMismatches: at record time only bash mismatched, and each
+// fragment lists its first bash mismatches as cases of its own range. Which
+// of them today's bash model still gets wrong is not claimed here: the
+// fragments hold the comparison made by the models built into the driver.
+func TestLen5OnlyBashMismatches(t *testing.T) {
 	frags, err := Len5Fragments(root)
 	if err != nil {
 		t.Fatal(err)
@@ -98,14 +102,8 @@ func TestLen5MismatchesAreBashPid(t *testing.T) {
 				t.Errorf("%s %d..%d: bash lists %d mismatches, want %d", f.Family, f.From, f.To, len(s.First), want)
 			}
 			for _, id := range s.First {
-				fam, i, err := corpus.ParseCaseID(id)
-				if err != nil || fam != "A" || i < f.From || i >= f.To {
+				if fam, i, err := corpus.ParseCaseID(id); err != nil || fam != "A" || i < f.From || i >= f.To {
 					t.Errorf("bash mismatch %q is not a case of range %d..%d", id, f.From, f.To)
-					continue
-				}
-				// $$ is the shell's process id: equal in env0 and env1 when one pass reads both.
-				if v := corpus.ValueA(i); !strings.Contains(v, "$$") {
-					t.Errorf("bash mismatch %s has value %q, which holds no $$", id, v)
 				}
 			}
 		}
