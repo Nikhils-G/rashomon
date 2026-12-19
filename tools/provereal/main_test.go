@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/internal/claims"
@@ -35,10 +38,11 @@ var testLim = prove.Limits{MaxStates: 20_000}
 func TestGenerate(t *testing.T) {
 	vals := []value{{"x/0", []byte("abc")}, {"x/1", []byte("p@ss#word$1")}, {"x/2", []byte("abc")}}
 	sets := [][]reader.Machine{pick("compose"), pick("npm-dotenv", "docker-run"), pick("bash", "systemd")}
-	counts, ws := generate(vals, sets, testLim, 10*time.Second, 2, io.Discard)
-	// {npm-dotenv, docker-run} cannot share p@ss#word$1 (prove TestG1).
-	if counts[1][1].Status != prove.Impossible {
-		t.Errorf("npm-dotenv+docker-run on p@ss#word$1: %v", counts[1][1].Status)
+	counts, ws := generate(vals, sets, testLim, 10*time.Second, 2, true, io.Discard)
+	// {npm-dotenv, docker-run} cannot share p@ss#word$1 (prove TestG1), and
+	// certcheck accepts the certificate.
+	if a := counts[1][1]; a.Status != prove.Impossible || !a.Certified || a.CertInvalid {
+		t.Errorf("npm-dotenv+docker-run on p@ss#word$1: %+v", a)
 	}
 	perSet := make([]int, len(sets))
 	for _, w := range ws {
@@ -59,7 +63,7 @@ func TestGenerate(t *testing.T) {
 	if !reflect.DeepEqual(perSet, []int{2, 1, 2}) {
 		t.Errorf("witnesses per set %v", perSet)
 	}
-	_, again := generate(vals, sets, testLim, 10*time.Second, 1, io.Discard)
+	_, again := generate(vals, sets, testLim, 10*time.Second, 1, false, io.Discard)
 	if !reflect.DeepEqual(ws, again) {
 		t.Error("generation is not deterministic")
 	}
@@ -85,6 +89,54 @@ func TestValues(t *testing.T) {
 	}
 	if len(readerSets()) != 13 {
 		t.Errorf("%d reader sets", len(readerSets()))
+	}
+}
+
+// realisticDigest pins the 300 measured values: a change to the generator or
+// its seed fails here, and ledger/provereal/realistic.json must be run again.
+const realisticDigest = "c237ad3c94cd2ca6f5b6ee545043fc171f32673ea279c18e4ab81a0271997b42"
+
+func TestRealisticSecrets(t *testing.T) {
+	vals := realisticValues(300)
+	h := sha256.New()
+	seen := map[string]bool{}
+	for _, v := range vals {
+		fmt.Fprintf(h, "%d:%s\n", len(v.v), v.v)
+		if len(v.v) < 12 || len(v.v) > 64 || !utf8.Valid(v.v) || seen[string(v.v)] {
+			t.Errorf("%s: %d bytes, valid UTF-8 %v, repeated %v", v.id, len(v.v), utf8.Valid(v.v), seen[string(v.v)])
+		}
+		seen[string(v.v)] = true
+	}
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != realisticDigest {
+		t.Errorf("realistic values digest %s, want %s", got, realisticDigest)
+	}
+	if vals[0].id != "realistic/000" || vals[299].id != "realistic/299" || !reflect.DeepEqual(realisticValues(10), vals[:10]) {
+		t.Errorf("ids %s %s, or the first values depend on n", vals[0].id, vals[299].id)
+	}
+	// NUL joins the values, so "\x00 " is a leading blank and " \x00" a trailing one.
+	all := ""
+	for _, v := range vals {
+		all += "\x00" + string(v.v)
+	}
+	all += "\x00"
+	for c := byte(0x21); c < 0x7f; c++ {
+		if !strings.ContainsRune(all, rune(c)) {
+			t.Errorf("no value holds %q", c)
+		}
+	}
+	for _, s := range []string{"eyJ", "==", "${", " #", "\x00 ", " \x00", "\t", "😀", "\u00a0", "\u2028", "\r", "\n", "postgres://u:"} {
+		if !strings.Contains(all, s) {
+			t.Errorf("no value holds %q", s)
+		}
+	}
+	var names []string
+	for _, s := range realisticSets() {
+		names = append(names, setName(s))
+	}
+	want := []string{setName(reader.All()), "python-dotenv+npm-dotenv+node-env-file+compose+bash+systemd",
+		"python-dotenv+compose", "npm-dotenv+node-env-file", "bash+systemd", "compose+docker-run"}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("sets %v", names)
 	}
 }
 
@@ -115,7 +167,7 @@ func TestReadRealAndTally(t *testing.T) {
 	// bash has no harness here, so its witnesses stay unchecked.
 	vals := []value{{"x/0", []byte("abc")}, {"x/1", []byte("hello")}}
 	sets := [][]reader.Machine{pick("compose"), pick("systemd"), pick("compose", "systemd"), pick("bash")}
-	counts, ws := generate(vals, sets, testLim, 10*time.Second, 2, io.Discard)
+	counts, ws := generate(vals, sets, testLim, 10*time.Second, 2, false, io.Discard)
 	if len(ws) != 8 {
 		t.Fatalf("%d witnesses", len(ws))
 	}
@@ -183,18 +235,18 @@ func TestAnswersFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "work", "answers.json")
 	vals := []value{{"x/0", []byte("abc")}, {"x/1", []byte("a b")}}
 	sets := [][]reader.Machine{pick("compose"), pick("bash", "systemd")}
-	c1, w1, err := solve(path, vals, sets, testLim, 10*time.Second, 2, io.Discard)
+	c1, w1, err := solve(path, vals, sets, testLim, 10*time.Second, 2, false, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("answers file: %v %v", fi, err)
 	}
-	c2, w2, err := solve(path, vals, sets, testLim, 10*time.Second, 2, io.Discard)
+	c2, w2, err := solve(path, vals, sets, testLim, 10*time.Second, 2, false, io.Discard)
 	if err != nil || !reflect.DeepEqual(c1, c2) || !reflect.DeepEqual(w1, w2) {
 		t.Errorf("reloaded answers differ: %v", err)
 	}
-	if _, _, err := solve(path, vals[:1], sets, testLim, 10*time.Second, 2, io.Discard); err == nil {
+	if _, _, err := solve(path, vals[:1], sets, testLim, 10*time.Second, 2, false, io.Discard); err == nil {
 		t.Error("answers for other values were reused")
 	}
 }

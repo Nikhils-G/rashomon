@@ -35,13 +35,19 @@ type ProveRealSet struct {
 	RealChecked  int      `json:"real_checked"`
 	RealOK       int      `json:"real_ok"`
 	RealMismatch int      `json:"real_mismatch"`
+	Certified    int      `json:"certified,omitempty"`    // realistic sample: IMPOSSIBLE answers whose certificates all pass certcheck
+	CertInvalid  int      `json:"cert_invalid,omitempty"` // and those with one missing or rejected (the rest: none found in the limits)
 }
+
+// SampleRealistic marks a fragment of tools/provereal -sample realistic.
+const SampleRealistic = "realistic"
 
 // ProveRealFragment is one run of tools/provereal.
 type ProveRealFragment struct {
 	Name             string          `json:"name"`
-	Probe            bool            `json:"probe"` // a small sample, not the measurement
-	Dry              bool            `json:"dry"`   // models only, no real program ran
+	Sample           string          `json:"sample,omitempty"` // SampleRealistic, or empty: family A, demo.env, 20 secrets
+	Probe            bool            `json:"probe"`            // a small sample, not the measurement
+	Dry              bool            `json:"dry"`              // models only, no real program ran
 	Start            string          `json:"start"`
 	Seconds          float64         `json:"seconds"`
 	ImagesLockSHA256 string          `json:"images_lock_sha256"`
@@ -83,8 +89,8 @@ func parseProveReal(b []byte) (ProveRealFragment, error) {
 	if err := dec.Decode(&f); err != nil {
 		return f, err
 	}
-	if f.Name == "" || len(f.Sets) == 0 {
-		return f, fmt.Errorf("no name or no sets")
+	if f.Name == "" || len(f.Sets) == 0 || (f.Sample != "" && f.Sample != SampleRealistic) {
+		return f, fmt.Errorf("no name, no sets or an unknown sample")
 	}
 	mismatches := 0
 	for _, s := range f.Sets {
@@ -93,6 +99,8 @@ func parseProveReal(b []byte) (ProveRealFragment, error) {
 			return f, fmt.Errorf("set %s: %d values, %d SAT + %d IMPOSSIBLE + %d UNDECIDED (fragment: %d values)", s.Set, s.Values, s.SAT, s.Impossible, s.Undecided, f.Values)
 		case s.Witnesses > s.SAT || s.ModelOK > s.Witnesses || s.RealChecked > s.Witnesses || s.RealOK+s.RealMismatch != s.RealChecked:
 			return f, fmt.Errorf("set %s: witness counts do not add up", s.Set)
+		case s.Certified+s.CertInvalid > s.Impossible:
+			return f, fmt.Errorf("set %s: %d certified + %d invalid, but %d IMPOSSIBLE", s.Set, s.Certified, s.CertInvalid, s.Impossible)
 		case f.Dry && s.RealChecked > 0:
 			return f, fmt.Errorf("set %s: a dry run checked %d witnesses with real programs", s.Set, s.RealChecked)
 		}
@@ -105,34 +113,40 @@ func parseProveReal(b []byte) (ProveRealFragment, error) {
 }
 
 // proveRealClaims adds the prover-versus-real claims from the fragments that
-// are neither probes nor dry runs; with none, it adds nothing. Witnesses and
-// mismatches are summed over fragments, values is the largest value count,
-// sets the number of distinct reader sets.
+// are neither probes nor dry runs, prover-real-* from the family A sample and
+// prover-realistic-* from the realistic one; with none, it adds nothing.
+// Witnesses and mismatches are summed, values is the largest value count.
 func proveRealClaims(m map[string]int64, frags []ProveRealFragment) {
-	sets := map[string]bool{}
-	var values, witnesses, mismatches, impossible, undecided int64
-	n := 0
-	for _, f := range frags {
-		if f.Probe || f.Dry {
+	for _, g := range []struct{ prefix, sample string }{{"prover-real-", ""}, {"prover-realistic-", SampleRealistic}} {
+		sets := map[string]bool{}
+		var values, witnesses, mismatches, impossible, certified, undecided int64
+		n := 0
+		for _, f := range frags {
+			if f.Probe || f.Dry || f.Sample != g.sample {
+				continue
+			}
+			n++
+			values = max(values, int64(f.Values))
+			for _, s := range f.Sets {
+				sets[s.Set] = true
+				witnesses += int64(s.RealChecked)
+				mismatches += int64(s.RealMismatch)
+				impossible += int64(s.Impossible)
+				certified += int64(s.Certified)
+				undecided += int64(s.Undecided)
+			}
+		}
+		if n == 0 {
 			continue
 		}
-		n++
-		values = max(values, int64(f.Values))
-		for _, s := range f.Sets {
-			sets[s.Set] = true
-			witnesses += int64(s.RealChecked)
-			mismatches += int64(s.RealMismatch)
-			impossible += int64(s.Impossible)
-			undecided += int64(s.Undecided)
+		m[g.prefix+"values"] = values
+		m[g.prefix+"sets"] = int64(len(sets))
+		m[g.prefix+"witnesses"] = witnesses
+		m[g.prefix+"mismatches"] = mismatches
+		m[g.prefix+"impossible"] = impossible // answers with no line to read back
+		m[g.prefix+"undecided"] = undecided
+		if g.sample == SampleRealistic { // only this sample checks certificates
+			m[g.prefix+"certified"] = certified
 		}
 	}
-	if n == 0 {
-		return
-	}
-	m["prover-real-values"] = values
-	m["prover-real-sets"] = int64(len(sets))
-	m["prover-real-witnesses"] = witnesses
-	m["prover-real-mismatches"] = mismatches
-	m["prover-real-impossible"] = impossible // answers with no line to read back
-	m["prover-real-undecided"] = undecided
 }

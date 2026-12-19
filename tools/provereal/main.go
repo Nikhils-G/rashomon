@@ -10,6 +10,9 @@
 // with case ids and lengths only, never value bytes.
 //
 //	nice -n 15 go run ./tools/provereal [-dry] [-probe] [-every K] [-name all]
+//	nice -n 15 go run ./tools/provereal -sample realistic [-n 300]
+//
+// -sample realistic: realistic.go's values and sets, certificates checked too.
 //
 // -dry reads the witnesses back with the models only. A real run takes the
 // driver lock (/dev/shm/rashomon-driver.lock, waiting for it) unless -probe,
@@ -58,6 +61,8 @@ func run(args []string, stderr io.Writer) int {
 	dry := fl.Bool("dry", false, "models only: no real program runs")
 	probe := fl.Bool("probe", false, "a probe: at most 300 witnesses (spread evenly), no driver lock")
 	every := fl.Int("every", 1, "take every k-th family A value only")
+	sample := fl.String("sample", "", "realistic: -n seeded realistic secrets, 6 reader sets, certificates checked, -name realistic (default: family A, demo.env, 20 secrets, 13 sets)")
+	n := fl.Int("n", 300, "values of -sample realistic")
 	harness := fl.String("harness", "", "absolute harness directory (default: oracle/harness of the checkout this tool was built from)")
 	shard := fl.Int("shard", 2000, "files per harness call")
 	workers := fl.Int("workers", 4, "harness processes at once")
@@ -69,8 +74,14 @@ func run(args []string, stderr io.Writer) int {
 		return 2
 	}
 	fail := func(err error) int { fmt.Fprintln(stderr, "provereal:", err); return 1 }
-	if *every < 1 || *shard < 1 || *workers < 1 || *solvers < 1 || *states < 1 || *timeout <= 0 {
-		return fail(errors.New("-every, -shard, -workers, -solvers, -max-states and -timeout must be positive"))
+	if *every < 1 || *n < 1 || *shard < 1 || *workers < 1 || *solvers < 1 || *states < 1 || *timeout <= 0 {
+		return fail(errors.New("-every, -n, -shard, -workers, -solvers, -max-states and -timeout must be positive"))
+	}
+	if *sample != "" && *sample != claims.SampleRealistic {
+		return fail(fmt.Errorf("bad -sample %q (realistic, or none)", *sample))
+	}
+	if *sample != "" && *name == "all" {
+		*name = *sample // never overwrite all.json with another sample
 	}
 	if *dry && *probe {
 		return fail(errors.New("-dry and -probe exclude each other"))
@@ -100,11 +111,14 @@ func run(args []string, stderr io.Writer) int {
 
 	t0 := time.Now()
 	vals, err := values(*root, *every)
+	sets := readerSets()
+	if *sample != "" {
+		vals, sets, err = realisticValues(*n), realisticSets(), nil
+	}
 	if err != nil {
 		return fail(err)
 	}
-	sets := readerSets()
-	frag := claims.ProveRealFragment{Name: *name, Probe: *probe, Dry: *dry, Start: t0.UTC().Format(time.RFC3339),
+	frag := claims.ProveRealFragment{Name: *name, Sample: *sample, Probe: *probe, Dry: *dry, Start: t0.UTC().Format(time.RFC3339),
 		MaxStates: *states, TimeoutSeconds: timeout.Seconds(), Values: len(vals)}
 	if b, err := os.ReadFile(filepath.Join(*root, "oracle", "images.lock")); err == nil {
 		frag.ImagesLockSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
@@ -112,7 +126,7 @@ func run(args []string, stderr io.Writer) int {
 	if h, err := claims.SourceHash(*root); err == nil {
 		frag.SourceSHA256 = h
 	}
-	counts, ws, err := solve(*cache, vals, sets, prove.Limits{MaxStates: *states}, *timeout, *solvers, stderr)
+	counts, ws, err := solve(*cache, vals, sets, prove.Limits{MaxStates: *states}, *timeout, *solvers, *sample != "", stderr)
 	if err != nil {
 		return fail(err)
 	}
@@ -133,8 +147,8 @@ func run(args []string, stderr io.Writer) int {
 		return fail(err)
 	}
 	for _, s := range frag.Sets {
-		fmt.Fprintf(stderr, "%-50s sat %5d  impossible %5d  undecided %5d (timed out %d)  witnesses %5d  model ok %5d  real %5d ok %5d mismatch %d\n",
-			s.Set, s.SAT, s.Impossible, s.Undecided, s.TimedOut, s.Witnesses, s.ModelOK, s.RealChecked, s.RealOK, s.RealMismatch)
+		fmt.Fprintf(stderr, "%-50s sat %5d  impossible %5d (certified %d, invalid %d)  undecided %5d (timed out %d)  witnesses %5d  model ok %5d  real %5d ok %5d mismatch %d\n",
+			s.Set, s.SAT, s.Impossible, s.Certified, s.CertInvalid, s.Undecided, s.TimedOut, s.Witnesses, s.ModelOK, s.RealChecked, s.RealOK, s.RealMismatch)
 	}
 	fmt.Fprintf(stderr, "provereal: wrote ledger/provereal/%s.json in %.1f s\n", frag.Name, frag.Seconds)
 	return 0
@@ -210,14 +224,6 @@ var secrets = []string{
 // four pairs.
 func readerSets() [][]reader.Machine {
 	all := reader.All()
-	get := func(names ...string) []reader.Machine {
-		var ms []reader.Machine
-		for _, n := range names {
-			m, _ := reader.Get(n)
-			ms = append(ms, m)
-		}
-		return ms
-	}
 	sets := [][]reader.Machine{all, nil}
 	for _, m := range all {
 		if m.Name() != "docker-run" {
@@ -227,8 +233,17 @@ func readerSets() [][]reader.Machine {
 	for _, m := range all {
 		sets = append(sets, []reader.Machine{m})
 	}
-	return append(sets, get("npm-dotenv", "compose"), get("python-dotenv", "node-env-file"),
-		get("bash", "systemd"), get("compose", "systemd"))
+	return append(sets, machines("npm-dotenv", "compose"), machines("python-dotenv", "node-env-file"),
+		machines("bash", "systemd"), machines("compose", "systemd"))
+}
+
+// machines returns the models of the named readers.
+func machines(names ...string) (ms []reader.Machine) {
+	for _, n := range names {
+		m, _ := reader.Get(n)
+		ms = append(ms, m)
+	}
+	return ms
 }
 
 func setName(ms []reader.Machine) string {
@@ -251,15 +266,16 @@ type witness struct {
 
 // answer is the prover's answer for one (set, value).
 type answer struct {
-	Status   prove.Status
-	TimedOut bool
-	Took     time.Duration
+	Status                 prove.Status
+	TimedOut               bool
+	Took                   time.Duration
+	Certified, CertInvalid bool `json:",omitempty"` // with certify, of an IMPOSSIBLE answer (see certified)
 }
 
-// generate runs prove.Solve for every (set, value) with workers goroutines.
-// Witnesses come out in set order, then value order, one per distinct (set,
-// file); each is also read back by the models.
-func generate(vals []value, sets [][]reader.Machine, lim prove.Limits, timeout time.Duration, workers int, log io.Writer) ([][]answer, []witness) {
+// generate runs prove.Solve (and with certify, certified) for every (set,
+// value) with workers goroutines. Witnesses come out in set order, then value
+// order, one per distinct (set, file); each is also read back by the models.
+func generate(vals []value, sets [][]reader.Machine, lim prove.Limits, timeout time.Duration, workers int, certify bool, log io.Writer) ([][]answer, []witness) {
 	counts := make([][]answer, len(sets))
 	spell := make([][][]byte, len(sets))
 	for s := range sets {
@@ -280,9 +296,13 @@ func generate(vals []value, sets [][]reader.Machine, lim prove.Limits, timeout t
 				t0 := time.Now()
 				l.Deadline = t0.Add(timeout)
 				r := prove.Solve(key, vals[v].v, sets[s], l)
-				counts[s][v] = answer{r.Status, strings.Contains(r.Reason, "time limit"), time.Since(t0)}
+				counts[s][v] = answer{Status: r.Status, TimedOut: strings.Contains(r.Reason, "time limit"), Took: time.Since(t0)}
 				if r.Status == prove.SAT {
 					spell[s][v] = r.Spelling
+				}
+				if certify && r.Status == prove.Impossible {
+					l.Deadline = time.Now().Add(timeout)
+					counts[s][v].Certified, counts[s][v].CertInvalid = certified(vals[v].v, sets[s], l)
 				}
 				mu.Lock()
 				done++
@@ -339,7 +359,7 @@ func slowest(w io.Writer, counts [][]answer, vals []value, sets [][]reader.Machi
 		}
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].d > all[j].d })
-	fmt.Fprintf(w, "provereal: solve time by group: A %s, demo %s, secret %s\n", group["A"].Round(time.Second), group["demo"].Round(time.Second), group["secret"].Round(time.Second))
+	fmt.Fprintf(w, "provereal: solve time by group: A %s, demo %s, secret %s, realistic %s\n", group["A"].Round(time.Second), group["demo"].Round(time.Second), group["secret"].Round(time.Second), group["realistic"].Round(time.Second))
 	for _, o := range all[:min(10, len(all))] {
 		fmt.Fprintf(w, "  %6.1f s  %-12s %s  %v\n", o.d.Seconds(), vals[o.v].id, setName(sets[o.s]), counts[o.s][o.v].Status)
 	}
@@ -354,6 +374,23 @@ func modelsReadBack(file, v []byte, set []reader.Machine) bool {
 		}
 	}
 	return true
+}
+
+// certified checks an IMPOSSIBLE answer as rashomon prove does (the minimal
+// sets, a certificate each, certcheck on each): certified, all accepted;
+// invalid, one missing or rejected; neither, no minimal set within limits.
+func certified(v []byte, set []reader.Machine, lim prove.Limits) (certified, invalid bool) {
+	c := prove.MinimalConflicts(key, v, set, lim)
+	for i, idx := range c.Minimal {
+		var sub []reader.Machine
+		for _, k := range idx {
+			sub = append(sub, set[k])
+		}
+		if cert, ok := prove.Certificate(key, v, sub, c.Proofs[i]); !ok || certcheck.Check(cert, v) != nil {
+			return false, true
+		}
+	}
+	return len(c.Minimal) > 0, false
 }
 
 // answers is the -answers file: every answer and witness of one generation,
@@ -384,8 +421,8 @@ func answersKey(vals []value, sets [][]reader.Machine, lim prove.Limits, timeout
 
 // solve loads the answers from path when it exists and matches, else runs
 // generate and, with a path, saves them there.
-func solve(path string, vals []value, sets [][]reader.Machine, lim prove.Limits, timeout time.Duration, workers int, log io.Writer) ([][]answer, []witness, error) {
-	k := answersKey(vals, sets, lim, timeout)
+func solve(path string, vals []value, sets [][]reader.Machine, lim prove.Limits, timeout time.Duration, workers int, certify bool, log io.Writer) ([][]answer, []witness, error) {
+	k := answersKey(vals, sets, lim, timeout) // certify comes with the realistic values
 	if path != "" {
 		b, err := os.ReadFile(path)
 		switch {
@@ -407,7 +444,7 @@ func solve(path string, vals []value, sets [][]reader.Machine, lim prove.Limits,
 			return nil, nil, err
 		}
 	}
-	counts, ws := generate(vals, sets, lim, timeout, workers, log)
+	counts, ws := generate(vals, sets, lim, timeout, workers, certify, log)
 	if path == "" {
 		return counts, ws, nil
 	}
@@ -559,6 +596,12 @@ func tally(frag *claims.ProveRealFragment, counts [][]answer, ws []witness, vals
 			}
 			if a.TimedOut {
 				c.TimedOut++
+			}
+			if a.Certified {
+				c.Certified++
+			}
+			if a.CertInvalid {
+				c.CertInvalid++
 			}
 		}
 	}

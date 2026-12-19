@@ -39,12 +39,17 @@ func TestProveRealFragments(t *testing.T) {
 	}
 	write("all.json", goodProveReal)
 	write("probe.json", strings.Replace(goodProveReal, `"probe":false`, `"probe":true`, 1))
+	// The realistic sample gives its own claims and leaves prover-real-* alone.
+	realistic := strings.NewReplacer(`"name":"all"`, `"name":"realistic","sample":"realistic"`,
+		`"impossible":1,"undecided":0,`, `"impossible":1,"undecided":0,"certified":1,`).Replace(goodProveReal)
+	write("realistic.json", realistic)
 	fs, err := ProveRealFragments(root)
-	if err != nil || len(fs) != 2 {
+	if err != nil || len(fs) != 3 {
 		t.Fatalf("%d fragments, %v", len(fs), err)
 	}
 	proveRealClaims(m, fs)
-	want := map[string]int64{"prover-real-values": 3, "prover-real-sets": 2, "prover-real-witnesses": 3, "prover-real-mismatches": 1, "prover-real-impossible": 2, "prover-real-undecided": 1}
+	want := map[string]int64{"prover-real-values": 3, "prover-real-sets": 2, "prover-real-witnesses": 3, "prover-real-mismatches": 1, "prover-real-impossible": 2, "prover-real-undecided": 1,
+		"prover-realistic-values": 3, "prover-realistic-sets": 2, "prover-realistic-witnesses": 3, "prover-realistic-mismatches": 1, "prover-realistic-impossible": 2, "prover-realistic-certified": 1, "prover-realistic-undecided": 1}
 	for k, v := range want {
 		if m[k] != v {
 			t.Errorf("%s = %d, want %d", k, m[k], v)
@@ -56,7 +61,7 @@ func TestProveRealFragments(t *testing.T) {
 
 	// The probe alone gives no claims.
 	m = map[string]int64{}
-	proveRealClaims(m, fs[1:])
+	proveRealClaims(m, fs[1:2])
 	if len(m) != 0 {
 		t.Errorf("probe gave claims: %v", m)
 	}
@@ -68,6 +73,8 @@ func TestProveRealFragments(t *testing.T) {
 		"list too short":     strings.Replace(goodProveReal, `[{"set":"bash","case":"A/0000007","len":1}]`, `[]`, 1),
 		"dry with real runs": strings.Replace(goodProveReal, `"dry":false`, `"dry":true`, 1),
 		"no sets":            `{"name":"x","values":0,"sets":[]}`,
+		"unknown sample":     strings.Replace(goodProveReal, `"name":"all"`, `"name":"all","sample":"other"`, 1),
+		"too many certified": strings.Replace(realistic, `"certified":1`, `"certified":1,"cert_invalid":1`, 1),
 	} {
 		write("bad.json", bad)
 		if _, err := ProveRealFragments(root); err == nil {
@@ -88,10 +95,12 @@ func TestProveRealNoMismatches(t *testing.T) {
 		t.Fatal("no measured fragment in ledger/provereal (probe and dry runs do not count)")
 	}
 	lock := imagesLock(t)
+	realistic := false
 	for _, f := range frags {
 		if f.Probe || f.Dry {
 			continue
 		}
+		realistic = realistic || f.Sample == SampleRealistic
 		if f.ImagesLockSHA256 != lock {
 			t.Errorf("%s was measured with other pinned images (images.lock %s, now %s): run tools/provereal again", f.Name, f.ImagesLockSHA256, lock)
 		}
@@ -102,9 +111,20 @@ func TestProveRealNoMismatches(t *testing.T) {
 			if s.RealChecked != s.Witnesses || s.RealMismatch != 0 {
 				t.Errorf("%s, set %s: %d witnesses, %d read by the real programs, %d mismatches", f.Name, s.Set, s.Witnesses, s.RealChecked, s.RealMismatch)
 			}
+			if s.CertInvalid != 0 {
+				t.Errorf("%s, set %s: %d IMPOSSIBLE answers with a certificate missing or rejected by certcheck", f.Name, s.Set, s.CertInvalid)
+			}
 		}
 		for _, c := range f.FirstMismatches {
 			t.Errorf("%s: mismatch %s %s (%d bytes)", f.Name, c.Set, c.Case, c.Len)
 		}
+	}
+	// Absent until measured; once ledger.json has its numbers, required.
+	ledger, err := LoadLedger(filepath.Join(root, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ledger["prover-realistic-values"]; ok && !realistic {
+		t.Error("ledger.json has prover-realistic-* but ledger/provereal has no measured realistic fragment")
 	}
 }
