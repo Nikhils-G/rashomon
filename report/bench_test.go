@@ -1,3 +1,4 @@
+// Benchmarks of check on large generated files.
 package report_test
 
 import (

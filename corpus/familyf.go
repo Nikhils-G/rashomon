@@ -1,3 +1,5 @@
+// Family F: the five headline lines of demo.env, one case each, plus the
+// whole file.
 package corpus
 
 import (

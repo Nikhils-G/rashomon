@@ -3,8 +3,9 @@
 // It writes the table as text or JSON (text.go, json.go). Values are hidden
 // behind a per-run HMAC fingerprint unless the caller asks to show them.
 //
-// It mirrors no upstream code: it only folds reader.Outcome values produced by
-// the models (reader.Run) into groups.
+// It mirrors no upstream code: it only folds the models' readings into groups.
+// It reads each file with readAll, a copy of reader.Run's fold that keeps every
+// commit in order (TestReadAllIsRun holds the two together).
 package report
 
 import (

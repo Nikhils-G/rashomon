@@ -97,7 +97,7 @@ const (
 	OpExec             // the reader ran or tried to run a command
 	OpStop             // later input has no effect (bash stops sourcing at a syntax error)
 	OpReject           // the reader refuses the whole file: Outcome.OK = false
-	OpWarn             // the reader reported a problem and went on (for explain; not compared)
+	OpWarn             // the reader reported a problem and went on (documents the upstream warning; Run ignores it, so it is never compared)
 	// OpEnvRefuse: the reader refuses the whole file in some environments but
 	// not in others (compose and bash ${C:?msg} with C unset). The file's effect
 	// then depends on the environment, so every key becomes Env (PROTOCOL merge rule).
@@ -117,8 +117,8 @@ const (
 // RuleID names one rule of one reader, for example "bash/squote". See Rule.
 type RuleID string
 
-// Event is one step of a reading. Every event carries the rule that produced it,
-// so explain can show which upstream line decided each byte.
+// Event is one step of a reading. Every event carries the rule that produced it
+// (see Rule); the model tests use Trace to check which rule decided each byte.
 type Event struct {
 	Op   Op
 	Key  string // OpBegin: the key
@@ -165,7 +165,9 @@ type Batcher interface {
 	StepAll(s State, src []byte, out []Event) (State, []Event)
 }
 
-// Rule documents one rule of one reader.
+// Rule documents one rule of one reader. The registry is documentation of the
+// models, checked by their tests (the rules their events name must be registered);
+// no command prints it.
 type Rule struct {
 	ID     RuleID
 	Text   string // one plain sentence
@@ -197,7 +199,8 @@ func All() []Machine {
 	return out
 }
 
-// AddRules registers rule documentation. Each model's rules_<reader>.go calls it from init.
+// AddRules registers rule documentation. Each model's rules.go (models/<reader>/rules.go)
+// calls it from init.
 func AddRules(rs ...Rule) {
 	for _, r := range rs {
 		rules[r.ID] = r

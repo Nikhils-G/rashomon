@@ -1,3 +1,5 @@
+// Tests of Run and Trace on a tiny test-only reader, and of the record
+// letters of Kind.
 package reader
 
 import "testing"

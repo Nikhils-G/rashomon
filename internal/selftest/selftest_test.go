@@ -1,3 +1,5 @@
+// Tests of the embedded copy of the real readings: byte-identical to
+// testdata/real, replayed without a mismatch, and able to report one.
 package selftest
 
 import (
@@ -188,7 +190,9 @@ func TestRunMatchesTheModels(t *testing.T) {
 			t.Errorf("%s: nothing matched", n)
 		}
 	}
-	if d > 30*time.Second {
+	// A wall-clock bound flakes on a slow or shared machine, so it is opt-in,
+	// like models/all TestLinearTime: RASHOMON_PERF=1 go test ./internal/selftest
+	if os.Getenv("RASHOMON_PERF") == "1" && d > 30*time.Second {
 		t.Errorf("selftest took %v, over 30 s", d)
 	}
 }

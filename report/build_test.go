@@ -1,3 +1,5 @@
+// Tests that Build equals a plain reference fold over reader.Run, and that
+// readAll (its copy of the fold) is reader.Run.
 package report
 
 import (

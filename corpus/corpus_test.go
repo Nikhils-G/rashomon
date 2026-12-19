@@ -1,3 +1,5 @@
+// Tests of the generated families (counts, order, determinism), case ids,
+// the canonical record format and the chunk digests.
 package corpus
 
 import (

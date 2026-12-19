@@ -1,3 +1,5 @@
+// The generated input families A, A2, B, C and E, the symbols and tokens
+// they are built from, and the sentinel line every case ends with.
 package corpus
 
 import (

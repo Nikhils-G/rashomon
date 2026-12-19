@@ -1,3 +1,4 @@
+// Test that one OpBytes event means exactly a run of OpByte events.
 package reader
 
 import "testing"

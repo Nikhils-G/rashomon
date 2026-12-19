@@ -1,3 +1,4 @@
+// Run and Trace: the fold of a model's events into an Outcome.
 package reader
 
 // Run reads a whole file with a machine and returns its Outcome.
@@ -6,7 +7,8 @@ func Run(m Machine, src []byte) Outcome {
 	return o
 }
 
-// Trace is Run, but it also returns every event, in order, for explain.
+// Trace is Run, but it also returns every event, in order. Tests use it to
+// check which rule produced each byte; no command uses it.
 func Trace(m Machine, src []byte) (Outcome, []Event) {
 	return run(m, src, true)
 }

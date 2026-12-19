@@ -1,3 +1,4 @@
+// Tests of escaping, fingerprints, grouping and the exit rule of check.
 package report_test
 
 import (
