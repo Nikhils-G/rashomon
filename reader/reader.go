@@ -61,11 +61,15 @@ type Outcome struct {
 	OK   bool  // false: the reader refused the whole file and set nothing
 	Exec bool  // reading the file ran, or tried to run, a command (bash)
 	Vars []Var // one entry per key, sorted by key bytes
+	// Unknown (models only): the model could not follow the file to its end,
+	// so the file's whole effect (Exec, later keys) is unknown. Such a reading
+	// is an abstention. Real-program records never set it.
+	Unknown bool
 }
 
 // Equal reports whether two outcomes are identical, byte for byte.
 func (o Outcome) Equal(p Outcome) bool {
-	if o.OK != p.OK || o.Exec != p.Exec || len(o.Vars) != len(p.Vars) {
+	if o.OK != p.OK || o.Exec != p.Exec || o.Unknown != p.Unknown || len(o.Vars) != len(p.Vars) {
 		return false
 	}
 	for i := range o.Vars {
@@ -98,6 +102,11 @@ const (
 	// not in others (compose and bash ${C:?msg} with C unset). The file's effect
 	// then depends on the environment, so every key becomes Env (PROTOCOL merge rule).
 	OpEnvRefuse
+	// OpUnknown: the model cannot follow the file from here on (bash after a
+	// pipe, a redirection or a construct outside its fragment), so it does not
+	// know whether a command runs or which later keys are set. Run sets
+	// Outcome.Unknown; such a reading is an abstention, never a match.
+	OpUnknown
 )
 
 // RuleID names one rule of one reader, for example "bash/squote". See Rule.

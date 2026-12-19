@@ -23,6 +23,7 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 		exec    bool
 		stopped bool
 		envRef  bool
+		unknown bool
 	)
 	// apply folds a batch of events into the result. It returns false when the
 	// file is refused.
@@ -60,6 +61,8 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 				return false
 			case OpEnvRefuse:
 				envRef = true
+			case OpUnknown:
+				unknown = true
 			}
 		}
 		return true
@@ -72,21 +75,21 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 			st, buf = bm.StepAll(st, src[:n], buf[:0])
 			src = src[n:]
 			if !apply(buf) {
-				return Outcome{OK: false, Exec: exec}, trace
+				return Outcome{OK: false, Exec: exec, Unknown: unknown}, trace
 			}
 		}
 	} else {
 		for _, b := range src {
 			st, buf = m.Step(st, b, buf[:0])
 			if !apply(buf) {
-				return Outcome{OK: false, Exec: exec}, trace
+				return Outcome{OK: false, Exec: exec, Unknown: unknown}, trace
 			}
 		}
 	}
 	if !apply(m.End(st, buf[:0])) {
-		return Outcome{OK: false, Exec: exec}, trace
+		return Outcome{OK: false, Exec: exec, Unknown: unknown}, trace
 	}
-	out := Outcome{OK: true, Exec: exec, Vars: make([]Var, 0, len(vars))}
+	out := Outcome{OK: true, Exec: exec, Vars: make([]Var, 0, len(vars)), Unknown: unknown}
 	for _, v := range vars {
 		if envRef && v.Kind != Unknown { // an abstention stays visible
 			v = Var{Key: v.Key, Kind: Env}

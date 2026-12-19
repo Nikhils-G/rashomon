@@ -197,10 +197,8 @@ func replayFile(path string, o ReplayOptions, rep *ReplayReport, covered map[str
 		}
 		fam, i, _ := ParseCaseID(rec.Case) // ParseRecord checked it
 		for name, out := range rec.Out {
-			for _, v := range out.Vars {
-				if v.Kind == reader.Unknown {
-					return fmt.Errorf("%s:%d: real reading %s/%s holds Unknown, which only models may emit", path, n, rec.Case, name)
-				}
+			if Abstains(out) {
+				return fmt.Errorf("%s:%d: real reading %s/%s holds Unknown, which only models may emit", path, n, rec.Case, name)
 			}
 		}
 		file, err := o.Source.File(fam, i)
@@ -238,15 +236,27 @@ func replayFile(path string, o ReplayOptions, rep *ReplayReport, covered map[str
 }
 
 // CompareOutcome follows the PROTOCOL abstention rule: if the model reads any
-// key as Unknown, the whole case is an abstention (abstain true, not compared);
-// otherwise every field must be identical.
+// key as Unknown, or could not follow the whole file (Outcome.Unknown), the
+// case is an abstention (abstain true, not compared); otherwise every field
+// must be identical.
 func CompareOutcome(real, model reader.Outcome) (match, abstain bool) {
-	for _, m := range model.Vars {
-		if m.Kind == reader.Unknown {
-			return true, true
-		}
+	if Abstains(model) {
+		return true, true
 	}
 	return real.Equal(model), false
+}
+
+// Abstains reports whether a model's reading is an abstention.
+func Abstains(o reader.Outcome) bool {
+	if o.Unknown {
+		return true
+	}
+	for _, v := range o.Vars {
+		if v.Kind == reader.Unknown {
+			return true
+		}
+	}
+	return false
 }
 
 func lessMismatch(a, b Mismatch) bool {
@@ -429,11 +439,8 @@ func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, q
 			rec := Record{Case: id, Out: map[string]reader.Outcome{}}
 			if !quar[id][d.Reader] {
 				out := reader.Run(byName[d.Reader], file)
-				for _, v := range out.Vars {
-					if v.Kind == reader.Unknown {
-						res[k].Abstained++
-						break
-					}
+				if Abstains(out) {
+					res[k].Abstained++
 				}
 				rec.Out[d.Reader] = out
 			}

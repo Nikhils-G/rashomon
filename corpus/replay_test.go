@@ -9,6 +9,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -183,12 +184,34 @@ func TestReplayFixtureIsCurrent(t *testing.T) {
 	buildFixture(t, tmp)
 	names, _ := filepath.Glob(filepath.Join(tmp, "*"))
 	for _, p := range names {
-		want, _ := os.ReadFile(p)
-		got, err := os.ReadFile(filepath.Join(fixtureDir, filepath.Base(p)))
-		if err != nil || !bytes.Equal(got, want) {
+		want := fixtureContent(t, p)
+		got := fixtureContent(t, filepath.Join(fixtureDir, filepath.Base(p)))
+		if got == nil || !bytes.Equal(got, want) {
 			t.Errorf("%s/%s is stale or missing; run go test ./corpus -run Fixture -update", fixtureDir, filepath.Base(p))
 		}
 	}
+}
+
+// fixtureContent reads a fixture file, decompressing .gz files: compress/flate
+// output differs between Go releases, so only the content may be compared.
+func fixtureContent(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	if !strings.HasSuffix(path, ".gz") {
+		return b
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	out, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return out
 }
 
 func TestReplayFixture(t *testing.T) {
