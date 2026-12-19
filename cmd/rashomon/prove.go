@@ -105,7 +105,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(code, "%s: %v", report.Escape(path), err)
 	}
-	value, err := targetValue(asM[0], src, *key)
+	value, err := report.TargetValue(asM[0], src, *key)
 	if err != nil {
 		return fail(exitInput, "%s: %v", report.Escape(path), err)
 	}
@@ -196,29 +196,6 @@ func progress(w io.Writer, timeout time.Duration) (stop func()) {
 		}
 	}()
 	return func() { once.Do(func() { close(done); <-quit }) }
-}
-
-// targetValue is what m reads for key in src; it must be a plain value, read
-// without running a command and with the model following the whole file.
-func targetValue(m reader.Machine, src []byte, key string) ([]byte, error) {
-	o := reader.Run(m, src)
-	switch {
-	case !o.OK:
-		return nil, fmt.Errorf("%s refuses the whole file", m.Name())
-	case o.Exec:
-		return nil, fmt.Errorf("%s runs a command while reading the file, so its value of %s is not the file's to give", m.Name(), report.KeyText(key))
-	case o.Unknown:
-		return nil, fmt.Errorf("the %s model cannot follow the whole file (it abstains)", m.Name())
-	}
-	for _, v := range o.Vars {
-		if v.Key == key {
-			if v.Kind != reader.Value {
-				return nil, fmt.Errorf("%s reads %s as %s, not as a value", m.Name(), report.KeyText(key), v.Kind)
-			}
-			return []byte(v.Val), nil
-		}
-	}
-	return nil, fmt.Errorf("%s does not set %s", m.Name(), report.KeyText(key))
 }
 
 // decide runs the prover, fills doc and returns the exit code, and for an

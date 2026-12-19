@@ -60,7 +60,7 @@ func runVerifyCert(args []string, stdout, stderr io.Writer) int {
 	var values [][]byte
 	by := map[string][]string{}
 	for _, m := range reader.All() {
-		if v, err := targetValue(m, src, *key); err == nil {
+		if v, err := report.TargetValue(m, src, *key); err == nil {
 			if by[string(v)] == nil {
 				values = append(values, v)
 			}

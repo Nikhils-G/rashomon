@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the playground: the commit stamp in the page footer, web/test.cjs
+# Tests the playground: the Go API's own tests, the commit stamp in the page footer, web/test.cjs
 # against the built wasm and the CLI, then,
 # if a Chromium-family browser is installed, web/headless.cjs on the page.
 # Run web/build.sh first. Optional: DOTENV_PKG=<node_modules/dotenv dir> also
@@ -10,6 +10,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 (cd "$root" && go build -buildvcs=false -o "$tmp/rashomon" ./cmd/rashomon)
+# The page's Go API, natively (oracle/web/api_test.go).
+(cd "$root/oracle/web" && go test -count=1 -buildvcs=false .)
 # The page names the commit it was built from (web/build.sh), and it is this checkout's.
 stamp="$(grep -oE 'Built from commit <span id="commit">[0-9a-f]+(-dirty)?</span>' "$root/dist/rashomon.html" | sed -E 's/.*">([^<]*)<.*/\1/')"
 [ -n "$stamp" ] || { echo "FAIL: dist/rashomon.html has no commit stamp" >&2; exit 1; }

@@ -192,24 +192,6 @@ func selectReaders(list []string) ([]reader.Machine, error) {
 	return ms, nil
 }
 
-// targetValue is what m reads for key in src; it must be a plain value
-// (the same rule as cmd/rashomon prove).
-func targetValue(m reader.Machine, src []byte, key string) ([]byte, error) {
-	o := reader.Run(m, src)
-	if !o.OK {
-		return nil, fmt.Errorf("%s refuses the whole file", m.Name())
-	}
-	for _, v := range o.Vars {
-		if v.Key == key {
-			if v.Kind != reader.Value {
-				return nil, fmt.Errorf("%s reads %s as %s, not as a value", m.Name(), report.KeyText(key), v.Kind)
-			}
-			return []byte(v.Val), nil
-		}
-	}
-	return nil, fmt.Errorf("%s does not set %s", m.Name(), report.KeyText(key))
-}
-
 type proveOpts struct {
 	KeyB64    string   `json:"key_b64"`
 	As        string   `json:"as"`
@@ -253,7 +235,7 @@ func proveKey(src []byte, optsJSON string) string {
 	if err != nil {
 		return errJSON(err)
 	}
-	value, err := targetValue(asM, src, key)
+	value, err := report.TargetValue(asM, src, key)
 	if err != nil {
 		return errJSON(err)
 	}
