@@ -36,6 +36,26 @@ func TestSplitFixTimeout(t *testing.T) {
 	}
 }
 
+// TestMixedQuoteSecret pins the README Not-handled row: a value holding $ and
+// a single quote is UNDECIDED for {python-dotenv, bash} (bash keeps a quote
+// open across later lines, so the search does not close), and fix --split
+// still writes files every reader reads back, but exits 5 because the layout
+// is not proven the smallest. If the prover learns to decide it, this test
+// fails and the row goes.
+func TestMixedQuoteSecret(t *testing.T) {
+	realModels(t)
+	f := writeEnv(t, "APP_NAME=shop\nJWT_SECRET=\"abc$def'ghi\"\nPORT=8080\n")
+	out, errOut, code := runCLI("prove", f, "--key", "JWT_SECRET", "--as", "python-dotenv", "--for", "python-dotenv,bash", "--timeout", "2s")
+	if code != exitUndecided || !strings.Contains(out, "UNDECIDED: time limit reached") {
+		t.Errorf("prove: exit %d %s\n%s", code, errOut, out)
+	}
+	out, errOut, code = runCLI("fix", f, "--as", "python-dotenv", "--split", "--timeout", "3s")
+	backs := strings.Count(out, "model read-back: ")
+	if code != exitUndecided || !strings.Contains(out, "maybe not the minimum") || backs < 2 || strings.Count(out, "model read-back: every reader reads every key as intended") != backs {
+		t.Errorf("fix --split: exit %d %s\n%s", code, errOut, out)
+	}
+}
+
 // TestSentinelKeyZ: a key named Z (the usual sentinel's) is an ordinary key.
 func TestSentinelKeyZ(t *testing.T) {
 	realModels(t)
