@@ -13,7 +13,7 @@
 const READERS = ["python-dotenv", "npm-dotenv", "node-env-file", "compose", "docker-run", "bash", "systemd"];
 const LABEL = { "python-dotenv": "python-dotenv", "npm-dotenv": "npm dotenv", "node-env-file": "node --env-file", compose: "compose", "docker-run": "docker run", bash: "bash", systemd: "systemd" };
 const REAL = ["npm-dotenv", "compose", "docker-run"];
-const WORDS = { value: "value", "no-value": "no value", env: "depends on the environment", exec: "runs a command", refused: "refused", unknown: "unknown", "not-set": "not set", read: "read" };
+const WORDS = { value: "value", "no-value": "no value", env: "depends on the environment", exec: "runs a command", refused: "refused", "env-refused": "refused in some environments", unknown: "unknown", "not-set": "not set", read: "read" };
 const KIND = { v: "value", n: "no-value", e: "env", u: "unknown" };
 
 function esc(s) {
@@ -141,14 +141,17 @@ function renderTable(a, show, ledger) {
 
 // commands: how to reproduce one reader's reading on your machine. They read
 // ./case.env; a built-in example is rebuilt from base64 first. Typed values
-// never go on a command line: the user downloads case.env instead.
+// never go on a command line: the user downloads case.env instead. Images are
+// pinned by digest (oracle/images.lock); containers run unprivileged, offline.
+const BASH_IMAGE = "bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e";
+const RUN = "docker run --rm --user 65534 --security-opt no-new-privileges --cap-drop ALL --network none";
 const COMMANDS = {
   "python-dotenv": `python3 -c 'import json, dotenv; print(json.dumps(dotenv.dotenv_values("case.env")))'   # pip install python-dotenv==1.2.4`,
   "npm-dotenv": `node -e 'console.log(require("dotenv").parse(require("fs").readFileSync("case.env")))'   # npm install dotenv@18.0.10`,
   "node-env-file": `env -i "$(command -v node)" --env-file=case.env -p 'JSON.stringify(process.env)'   # Node 24.19.0`,
-  compose: `printf 'services:\\n  s:\\n    image: alpine\\n    env_file: ./case.env\\n' | docker compose --project-directory . -f - config   # Compose 2.40.3`,
-  "docker-run": `docker run --rm --network none --env-file case.env alpine:3.20 env   # Docker 29.1.3`,
-  bash: `docker run --rm --network none --cap-drop ALL --read-only -v "$PWD/case.env:/case.env:ro" bash:5.2.21 bash --norc --noprofile -c 'set -a; . /case.env; env'`,
+  compose: `printf 'services:\\n  s:\\n    image: ${BASH_IMAGE}\\n    env_file: ./case.env\\n' | docker compose --project-directory . -f - config   # Compose 2.40.3`,
+  "docker-run": `${RUN} --env-file case.env ${BASH_IMAGE} env   # Docker 29.1.3`,
+  bash: `${RUN} --read-only -v "$PWD/case.env:/case.env:ro" ${BASH_IMAGE} bash --norc --noprofile -c 'set -a; . /case.env; env'`,
   systemd: `systemd-run --user --pipe --wait -p EnvironmentFile="$PWD/case.env" /usr/bin/env   # systemd 255`,
 };
 
@@ -165,7 +168,7 @@ function renderProve(p, show) {
   if (p.status === "sat") {
     const line = show ? '<code class="val">"' + esc(p.line) + '"</code>' : "(hidden, " + unb64(p.line_b64).length + "-byte line: turn on show values)";
     return "<p><strong>SAT</strong>: every selected reader reads this line as that value: " + line + "</p><p class=note>" +
-      (p.shortest ? "shortest over all 256 bytes" : "found over a restricted alphabet, maybe not the shortest") + "; " + p.states + " states searched; read back by every model.</p>";
+      (p.shortest ? "shortest within the fragment, over all 256 bytes" : "found over a restricted alphabet, maybe not the shortest within the fragment") + "; " + p.states + " states searched; read back by every model.</p>";
   }
   if (p.status === "impossible") {
     let h = "<p><strong>IMPOSSIBLE</strong>: no single line works for all these readers. Minimal conflicting reader sets:</p><ul>";
