@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -84,6 +85,19 @@ func Fingerprint(key []byte, v string) string {
 type Options struct {
 	ShowValues bool
 	FPKey      []byte // nil: a fresh random key
+
+	mac hash.Hash // HMAC under FPKey, made once per output: hmac.New per value was slow
+}
+
+// fp is Fingerprint(o.key(), v).
+func (o *Options) fp(v string) string {
+	if o.mac == nil {
+		o.mac = hmac.New(sha256.New, o.key())
+	}
+	o.mac.Reset()
+	o.mac.Write([]byte(v))
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(o.mac.Sum(sum[:0])[:3])
 }
 
 func (o *Options) key() []byte {

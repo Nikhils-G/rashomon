@@ -11,8 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/prove"
@@ -162,10 +165,14 @@ func (fx *fixer) file(rep report.Report, g uint32) File {
 			f.Readers = append(f.Readers, m)
 		}
 	}
+	// Keys are independent (fx is only read here): decide them side by side.
+	if len(rep.Keys) > 0 {
+		f.Keys = make([]Key, len(rep.Keys))
+	}
+	eds := make([]*edit, len(rep.Keys))
+	each(len(rep.Keys), func(i int) { f.Keys[i], eds[i] = fx.key(rep.Keys[i], g, f.Readers) })
 	var edits []edit
-	for _, row := range rep.Keys {
-		k, ed := fx.key(row, g, f.Readers)
-		f.Keys = append(f.Keys, k)
+	for _, ed := range eds {
 		if ed != nil {
 			edits = append(edits, *ed)
 		}
@@ -444,23 +451,44 @@ func locate(src []byte, m reader.Machine) map[string]entry {
 			out[b.key] = entry{why: "its value does not follow its KEY="}
 			continue
 		}
-		for _, o := range begins {
-			if o != b && o.at >= e.start && o.at < hi {
+		// begins are in input order: only those from e.start on can fall in [e.start, hi).
+		for j := sort.Search(len(begins), func(j int) bool { return begins[j].at >= e.start }); j < len(begins) && begins[j].at < hi; j++ {
+			if begins[j] != b {
 				e = entry{why: "it shares its lines with another assignment"}
 				break
 			}
 		}
 		out[b.key] = e
 	}
-	// Two entries whose lines overlap (a reader that commits late) are left alone.
+	unshare(out)
+	return out
+}
+
+// unshare leaves alone every located entry whose lines overlap another's (a
+// reader that commits late). Sorted by start, entry i overlaps an earlier one
+// exactly when it starts before the furthest earlier end, and a later one
+// exactly when the next entry starts before its own end.
+func unshare(out map[string]entry) {
+	var located []string
 	for k, e := range out {
-		for k2, e2 := range out {
-			if k != k2 && e.why == "" && e2.why == "" && e.start < e2.end+len(e2.eol) && e2.start < e.end+len(e.eol) {
-				out[k], out[k2] = entry{why: "it shares its lines with another assignment"}, entry{why: "it shares its lines with another assignment"}
-			}
+		if e.why == "" {
+			located = append(located, k)
 		}
 	}
-	return out
+	sort.Slice(located, func(i, j int) bool { return out[located[i]].start < out[located[j]].start })
+	stop := func(e entry) int { return e.end + len(e.eol) }
+	var shared []string
+	far := -1
+	for i, k := range located {
+		e := out[k]
+		if (i > 0 && e.start < far) || (i+1 < len(located) && out[located[i+1]].start < stop(e)) {
+			shared = append(shared, k)
+		}
+		far = max(far, stop(e))
+	}
+	for _, k := range shared {
+		out[k] = entry{why: "it shares its lines with another assignment"}
+	}
 }
 
 // findComment looks for an inline comment in the key's value: the first '#'
@@ -484,6 +512,23 @@ func (fx *fixer) findComment(key string, value []byte) {
 			return
 		}
 	}
+}
+
+// each calls fn(0) .. fn(n-1) on GOMAXPROCS goroutines and waits for all
+// (a copy of split's; not worth an exported helper).
+func each(n int, fn func(i int)) {
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < min(n, runtime.GOMAXPROCS(0)); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := int(next.Add(1) - 1); i < n; i = int(next.Add(1) - 1) {
+				fn(i)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func names(ms []reader.Machine) []string {

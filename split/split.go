@@ -11,6 +11,9 @@ package split
 
 import (
 	"math/bits"
+	"runtime"
+	"sync"
+	"sync/atomic"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
 	"github.com/Nikhils-G/rashomon/prove"
@@ -52,28 +55,70 @@ func mask(set []int) uint32 {
 var checkCert = certcheck.Check
 
 // Analyze runs prove.MinimalConflicts for every key and checks every proof.
+// Keys are independent, so they run side by side on GOMAXPROCS goroutines.
 func Analyze(wants []Want, readers []reader.Machine, lim prove.Limits) Facts {
 	f := Facts{Readers: readers}
-	for _, w := range wants {
-		k := Key{Want: w}
-		c := prove.MinimalConflicts(w.Key, w.Value, readers, lim)
-		k.C = prove.Conflicts{Undecided: c.Undecided}
-		for i, set := range c.Minimal {
-			sub := make([]reader.Machine, len(set))
-			for j, r := range set {
-				sub[j] = readers[r]
-			}
-			cert, ok := prove.Certificate(w.Key, w.Value, sub, c.Proofs[i])
-			if !ok || checkCert(cert, w.Value) != nil {
-				k.Unproved = append(k.Unproved, set)
-				continue
-			}
-			k.C.Minimal = append(k.C.Minimal, set)
-			k.C.Proofs = append(k.C.Proofs, c.Proofs[i])
-		}
-		f.Keys = append(f.Keys, k)
+	if len(wants) > 0 {
+		f.Keys = make([]Key, len(wants))
 	}
+	each(len(wants), func(i int) { f.Keys[i] = analyze(wants[i], readers, lim) })
 	return f
+}
+
+func analyze(w Want, readers []reader.Machine, lim prove.Limits) Key {
+	k := Key{Want: w}
+	var c prove.Conflicts
+	if !cheapSAT(w, readers) {
+		c = prove.MinimalConflicts(w.Key, w.Value, readers, lim)
+	}
+	k.C = prove.Conflicts{Undecided: c.Undecided}
+	for i, set := range c.Minimal {
+		sub := make([]reader.Machine, len(set))
+		for j, r := range set {
+			sub[j] = readers[r]
+		}
+		cert, ok := prove.Certificate(w.Key, w.Value, sub, c.Proofs[i])
+		if !ok || checkCert(cert, w.Value) != nil {
+			k.Unproved = append(k.Unproved, set)
+			continue
+		}
+		k.C.Minimal = append(k.C.Minimal, set)
+		k.C.Proofs = append(k.C.Proofs, c.Proofs[i])
+	}
+	return k
+}
+
+// each calls fn(0) .. fn(n-1) on GOMAXPROCS goroutines and waits for all.
+func each(n int, fn func(i int)) {
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < min(n, runtime.GOMAXPROCS(0)); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := int(next.Add(1) - 1); i < n; i = int(next.Add(1) - 1) {
+				fn(i)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// cheapSAT reports whether one of MinimalConflicts' first spellings (the value
+// bare, in single or double quotes) reads back for every reader. Then it reads
+// back for every subset too, so MinimalConflicts would search nothing and
+// return an empty Conflicts; this skips its 2^n subset loop (most keys).
+func cheapSAT(w Want, readers []reader.Machine) bool {
+	if len(readers) > prove.MaxReaders {
+		return false
+	}
+	v := string(w.Value)
+	for _, s := range []string{v, "'" + v + "'", `"` + v + `"`} {
+		if prove.ReadsBack(w.Key, w.Value, []byte(s), readers) {
+			return true
+		}
+	}
+	return false
 }
 
 // Status says whether the readers in m have a common spelling. MinimalConflicts

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -158,9 +159,21 @@ func readInput(path string, max int64) ([]byte, int, error) {
 	if limit < math.MaxInt64 {
 		limit++ // one byte more than allowed tells "exactly max" from "over max"
 	}
-	src, err := io.ReadAll(io.LimitReader(f, limit))
-	if err != nil {
-		return nil, exitInput, plainErr(err)
+	// Sized from fstat: io.ReadAll's doubling held up to twice the file.
+	src := make([]byte, 0, min(fi2.Size(), max)+1)
+	lr := io.LimitReader(f, limit)
+	for {
+		if len(src) == cap(src) {
+			src = slices.Grow(src, 64<<10) // the file grew since fstat
+		}
+		n, err := lr.Read(src[len(src):cap(src)])
+		src = src[:len(src)+n]
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, exitInput, plainErr(err)
+		}
 	}
 	if int64(len(src)) > max {
 		return nil, exitLimit, fmt.Errorf("over --max-bytes %d", max)

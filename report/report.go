@@ -8,7 +8,9 @@
 package report
 
 import (
-	"sort"
+	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/Nikhils-G/rashomon/reader"
 )
@@ -90,35 +92,82 @@ func (r Report) Agree() bool {
 	return true
 }
 
-// Build runs every machine over src and groups the readings.
+// Build runs every machine over src and groups the readings. The machines run
+// side by side, at most GOMAXPROCS at a time (models keep no shared state),
+// and each reading joins the key table as soon as it is done.
 func Build(src []byte, ms []reader.Machine) Report {
 	rep := Report{Readers: make([]string, len(ms)), Keys: []Row{}}
-	outs := make([]reader.Outcome, len(ms))
-	vars := make([]map[string]reader.Var, len(ms))
+	rs := make([]readout, len(ms))
 	execs := make([]map[string]bool, len(ms))
-	keys := map[string]bool{}
+	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+	done := make(chan int, len(ms))
 	for i, m := range ms {
 		rep.Readers[i] = m.Name()
-		outs[i] = reader.Run(m, src)
-		vars[i] = make(map[string]reader.Var, len(outs[i].Vars))
-		for _, v := range outs[i].Vars {
-			vars[i][v.Key] = v
-			keys[v.Key] = true
+		go func() {
+			sem <- struct{}{}
+			rs[i] = readAll(m, src)
+			if rs[i].exec {
+				execs[i] = execKeys(m, src)
+			}
+			<-sem
+			done <- i
+		}()
+	}
+
+	// One table of every key for all readers: last[i][id] is 1 + the index of
+	// reader i's last commit of key id (0: not set), so a later commit wins as
+	// in reader.Run; isExec[i][id] marks the keys of execKeys.
+	ids := map[string]int32{}
+	var keys []string
+	id := func(k string) int32 {
+		n, ok := ids[k]
+		if !ok {
+			n = int32(len(keys))
+			ids[k] = n
+			keys = append(keys, k)
 		}
-		if outs[i].Exec {
-			execs[i] = execKeys(m, src)
+		return n
+	}
+	last := make([][]int32, len(ms))
+	isExec := make([]map[int32]bool, len(ms))
+	var prev []reader.Var
+	var prevID, cur []int32
+	for range ms {
+		i := <-done
+		r := rs[i]
+		cur = make([]int32, len(r.commits))
+		for j, v := range r.commits {
+			// Readers mostly commit the same keys in the same order: comparing
+			// with the previous reader's j-th commit saves most map lookups.
+			var n int32
+			if j < len(prev) && prev[j].Key == v.Key {
+				n = prevID[j]
+			} else {
+				n = id(v.Key)
+			}
+			cur[j] = n
+			for int(n) >= len(last[i]) {
+				last[i] = append(last[i], 0)
+			}
+			last[i][n] = int32(j + 1)
+		}
+		if len(r.commits) > 0 {
+			prev, prevID = r.commits, cur
+		}
+		if execs[i] != nil {
+			isExec[i] = map[int32]bool{}
 			for k := range execs[i] {
-				keys[k] = true
+				isExec[i][id(k)] = true
 			}
 		}
 	}
 
 	file := make([]Reading, len(ms))
-	for i, o := range outs {
+	for i, r := range rs {
 		switch {
-		case o.Exec:
+		case r.exec:
 			file[i] = Reading{Status: Exec}
-		case !o.OK:
+		case !r.ok:
 			file[i] = Reading{Status: Refused}
 		default:
 			file[i] = Reading{Status: Read}
@@ -126,33 +175,41 @@ func Build(src []byte, ms []reader.Machine) Report {
 	}
 	rep.File = group("", rep.Readers, file)
 
-	sorted := make([]string, 0, len(keys))
-	for k := range keys {
-		sorted = append(sorted, k)
+	order := make([]int32, len(keys))
+	for n := range order {
+		order[n] = int32(n)
 	}
-	sort.Strings(sorted) // byte order, as reader.SortVars
+	// byte order, as reader.SortVars and sort.Strings
+	slices.SortFunc(order, func(a, b int32) int { return strings.Compare(keys[a], keys[b]) })
+	rep.Keys = make([]Row, 0, len(keys))
 	per := make([]Reading, len(ms))
-	for _, k := range sorted {
-		for i, o := range outs {
-			per[i] = keyReading(o, vars[i], execs[i], k)
+	for _, n := range order {
+		for i, r := range rs {
+			var v *reader.Var
+			if int(n) < len(last[i]) && last[i][n] > 0 {
+				v = &r.commits[last[i][n]-1]
+			}
+			per[i] = keyReading(r, v, isExec[i][n])
 		}
-		rep.Keys = append(rep.Keys, group(k, rep.Readers, per))
+		rep.Keys = append(rep.Keys, group(keys[n], rep.Readers, per))
 	}
 	return rep
 }
 
 // keyReading ranks a command run first: it is the most important fact about a
 // key, and a refused file still may have run one.
-func keyReading(o reader.Outcome, vars map[string]reader.Var, execs map[string]bool, key string) Reading {
-	if execs[key] {
+func keyReading(r readout, v *reader.Var, exec bool) Reading {
+	if exec {
 		return Reading{Status: Exec}
 	}
-	if !o.OK {
+	if !r.ok {
 		return Reading{Status: Refused}
 	}
-	v, ok := vars[key]
-	if !ok {
+	if v == nil {
 		return Reading{Status: NotSet}
+	}
+	if r.envRef && v.Kind != reader.Unknown { // an abstention stays visible
+		return Reading{Status: Env}
 	}
 	switch v.Kind {
 	case reader.Value:
@@ -169,15 +226,30 @@ func keyReading(o reader.Outcome, vars map[string]reader.Var, execs map[string]b
 // their first reader. Readings compare by the value bytes, never by fingerprint.
 func group(key string, names []string, rs []Reading) Row {
 	row := Row{Key: key}
-	idx := map[Reading]int{}
-	for i, r := range rs {
-		g, ok := idx[r]
-		if !ok {
-			g = len(row.Groups)
-			idx[r] = g
+	var at [8]int
+	gi := at[:0] // the group of each reader; a scan beats a map per row
+	for _, r := range rs {
+		g := 0
+		for g < len(row.Groups) && row.Groups[g].Reading != r {
+			g++
+		}
+		if g == len(row.Groups) {
 			row.Groups = append(row.Groups, Group{Reading: r})
 		}
-		row.Groups[g].Readers = append(row.Groups[g].Readers, names[i])
+		gi = append(gi, g)
+	}
+	// One backing array for every group's Readers: a million rows made
+	// millions of small appends.
+	all, n := make([]string, len(rs)), 0
+	for g := range row.Groups {
+		from := n
+		for i, gr := range gi {
+			if gr == g {
+				all[n] = names[i]
+				n++
+			}
+		}
+		row.Groups[g].Readers = all[from:n:n]
 	}
 	known := 0
 	for _, g := range row.Groups {
@@ -194,6 +266,87 @@ func group(key string, names []string, rs []Reading) Row {
 		row.Verdict = Undecided
 	}
 	return row
+}
+
+// readout is reader.Run's Outcome before its map and sort: every commit in
+// order (a later one of a key wins), nothing for a refused file.
+type readout struct {
+	ok, exec, envRef bool
+	commits          []reader.Var
+}
+
+// readAll folds m's events over src exactly as reader.Run does
+// (TestReadAllIsRun holds it to that), but leaves deduplication and sorting to
+// Build, which does them once for all readers: on a file of a million keys the
+// per-reader map and sort were most of the time of check.
+func readAll(m reader.Machine, src []byte) readout {
+	var (
+		r       readout
+		curKey  string
+		curVal  []byte
+		inAssgn bool
+		stopped bool
+	)
+	apply := func(evs []reader.Event) bool {
+		for _, e := range evs {
+			if stopped {
+				return true
+			}
+			switch e.Op {
+			case reader.OpBegin:
+				curKey, curVal, inAssgn = e.Key, curVal[:0], true
+			case reader.OpByte:
+				if inAssgn {
+					curVal = append(curVal, e.B)
+				}
+			case reader.OpCommit:
+				if inAssgn {
+					v := reader.Var{Key: curKey, Kind: e.Kind}
+					if e.Kind == reader.Value {
+						v.Val = string(curVal)
+					}
+					r.commits = append(r.commits, v)
+				}
+				inAssgn = false
+			case reader.OpDrop:
+				inAssgn = false
+			case reader.OpExec:
+				r.exec = true
+			case reader.OpStop:
+				stopped = true
+			case reader.OpReject:
+				return false
+			case reader.OpEnvRefuse:
+				r.envRef = true
+			}
+		}
+		return true
+	}
+	st := m.Start()
+	var buf []reader.Event
+	if bm, ok := m.(reader.Batcher); ok {
+		const chunk = 64 << 10 // as reader.Run: a small event buffer, an early stop on refusal
+		for len(src) > 0 {
+			n := min(chunk, len(src))
+			st, buf = bm.StepAll(st, src[:n], buf[:0])
+			src = src[n:]
+			if !apply(buf) {
+				return readout{exec: r.exec}
+			}
+		}
+	} else {
+		for _, b := range src {
+			st, buf = m.Step(st, b, buf[:0])
+			if !apply(buf) {
+				return readout{exec: r.exec}
+			}
+		}
+	}
+	if !apply(m.End(st, buf[:0])) {
+		return readout{exec: r.exec}
+	}
+	r.ok = true
+	return r
 }
 
 // execKeys replays m over src and returns the keys a command run belongs to:

@@ -3,6 +3,7 @@ package fix
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -297,5 +298,36 @@ func TestWriteFiles(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(p); string(got) != "new\n" {
 		t.Errorf("the file changed: %q", got)
+	}
+}
+
+// TestUnshare: the sweep marks exactly the entries that overlap some other
+// located entry, pair by pair (and leaves unlocated ones as they are).
+func TestUnshare(t *testing.T) {
+	rng := rand.New(rand.NewSource(20261219))
+	for c := 0; c < 2000; c++ {
+		out := map[string]entry{}
+		for i := rng.Intn(8); i >= 0; i-- {
+			start := rng.Intn(60)
+			e := entry{start: start, end: start + 2 + rng.Intn(10), eol: []string{"", "\n", "\r\n"}[rng.Intn(3)]}
+			if rng.Intn(5) == 0 {
+				e = entry{why: "2 assignments"}
+			}
+			out[string(rune('a'+i))] = e
+		}
+		want := map[string]entry{}
+		for k, e := range out {
+			want[k] = e
+			for k2, e2 := range out {
+				if k != k2 && e.why == "" && e2.why == "" && e.start < e2.end+len(e2.eol) && e2.start < e.end+len(e.eol) {
+					want[k] = entry{why: "it shares its lines with another assignment"}
+				}
+			}
+		}
+		in := fmt.Sprint(out)
+		unshare(out)
+		if fmt.Sprint(out) != fmt.Sprint(want) {
+			t.Fatalf("unshare(%s) = %v, want %v", in, out, want)
+		}
 	}
 }

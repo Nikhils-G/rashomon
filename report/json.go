@@ -85,7 +85,7 @@ func toJSONRow(row Row, o *Options) jsonRow {
 				esc, b64 := Escape(g.Val), base64.StdEncoding.EncodeToString([]byte(g.Val))
 				rd.Value, rd.ValueB64 = &esc, &b64
 			} else {
-				rd.FP = Fingerprint(o.key(), g.Val)
+				rd.FP = o.fp(g.Val)
 			}
 		}
 		jr.Readings = append(jr.Readings, rd)

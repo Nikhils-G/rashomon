@@ -4,9 +4,11 @@ import (
 	"math/bits"
 	"math/rand"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
+	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/models/bash"
 	"github.com/Nikhils-G/rashomon/models/compose"
 	"github.com/Nikhils-G/rashomon/models/dockerrun"
@@ -340,4 +342,38 @@ func TestUndecidedIsNeverShared(t *testing.T) {
 	if st := k.Status(3); st != prove.Undecided {
 		t.Errorf("a superset of an unproved conflict: %v", st)
 	}
+}
+
+// TestCheapSAT: whenever cheapSAT skips the prover, MinimalConflicts would
+// have returned an empty Conflicts (every 7th of the first 4,000 family A values and
+// random syntax values, all 7 models).
+func TestCheapSAT(t *testing.T) {
+	ms := []reader.Machine{pydotenv.Machine{}, npmdotenv.Machine{}, nodeenv.Machine{}, compose.Machine{}, dockerrun.Machine{}, bash.Machine{}, systemd.Machine{}}
+	var vals [][]byte
+	for i := 0; i < 4000; i += 7 {
+		vals = append(vals, []byte(corpus.ValueA(i)))
+	}
+	rng := rand.New(rand.NewSource(20261219))
+	for i := 0; i < 300; i++ {
+		v := make([]byte, 1+rng.Intn(6))
+		for j := range v {
+			v[j] = "ab #'\"\\$=~`"[rng.Intn(11)]
+		}
+		vals = append(vals, v)
+	}
+	skipped := 0
+	for _, v := range vals {
+		w := Want{Key: "K", Value: v}
+		if !cheapSAT(w, ms) {
+			continue
+		}
+		skipped++
+		if c := prove.MinimalConflicts(w.Key, w.Value, ms, prove.Limits{MaxStates: 2_000}); !reflect.DeepEqual(c, prove.Conflicts{}) {
+			t.Fatalf("value %q: cheapSAT holds but MinimalConflicts gives %+v", v, c)
+		}
+	}
+	if skipped == 0 {
+		t.Fatal("cheapSAT never held")
+	}
+	t.Logf("%d of %d values skip the prover", skipped, len(vals))
 }
