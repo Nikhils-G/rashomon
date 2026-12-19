@@ -19,6 +19,15 @@
 // (docs/PROTOCOL.md "Sandbox (bash only)"). PATH=/mnt is empty, so any command
 // the case tries reaches the handler. One sh.Frame per case goes to stdout.
 //
+// env1 differs from env0 in what it perturbs: the case env (v1_<name> values),
+// the positional parameters v1_1..v1_9, and the process id. Both containers
+// hand out ids in the same order, so on its own a value holding $$ often read
+// the same in both. So env1 starts and reaps throwaway processes (/bin/true,
+// not under noexec.so): 64 before the slot's first case, more than the few ids
+// the Go runtime's own threads may take in one run and not the other, then one
+// before each case, so the gap only grows. Every env1 case's bash then gets a
+// process id other than the one the same case gets in env0.
+//
 // Cases run in `slots` parallel slots, each with its own dirs /w/c<k> (cwd) and
 // /w/o<k> (outputs). Each slot first runs an empty file as its baseline, since
 // PWD differs per slot. This replaces a bash loop around busybox `timeout`,
@@ -174,16 +183,46 @@ func slot(k int, mode, disable string, bl, args []string, jobs <-chan job, frame
 		return err
 	}
 	frames <- b
+	if mode == "env1" {
+		if err := burnPids(64); err != nil {
+			return err
+		}
+	}
 	for j := range jobs {
 		env, err := sh.CaseEnv("/shard", mode, j.id)
 		if err != nil {
 			return err
+		}
+		if mode == "env1" {
+			if err := burnPids(1); err != nil {
+				return err
+			}
 		}
 		b, err := one(k, j.id, j.file, disable, env, args)
 		if err != nil {
 			return err
 		}
 		frames <- b
+	}
+	return nil
+}
+
+// burnPids starts and reaps n throwaway processes, so every later process id
+// in env1 is higher than it would be (see the header: $$).
+func burnPids(n int) error {
+	for ; n > 0; n-- {
+		pid, err := syscall.ForkExec("/bin/true", []string{"true"}, &syscall.ProcAttr{})
+		if err != nil {
+			return fmt.Errorf("throwaway process: %v", err)
+		}
+		for {
+			if _, err = syscall.Wait4(pid, nil, 0, nil); err != syscall.EINTR {
+				break
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("throwaway process: %v", err)
+		}
 	}
 	return nil
 }
