@@ -154,6 +154,17 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 
 // Canon caps the undecided buffers for the prover. A double-quoted buffer keeps
 // 2*(room+1) bytes because \n expansion emits one byte for two.
+//
+// A quote buffer is cut only when the kept part holds no '\n' and no NUL, and
+// the assignment is committed (not held, not __proto__, both of which drop it
+// and let the following lines matter). Then every ending emits more than room
+// bytes: the closing quote emits the whole buffer (at least limit bytes, or
+// limit/2 for '"'; invalid UTF-8 only grows into U+FFFD), and an unclosed quote
+// emits the quote and its first line, which holds the kept part (the file-wide
+// trim cannot reach it: the prover's file always ends with the sentinel line).
+// A cut unclosed quote at End emits the kept part and commits exactly as the
+// uncut one would (same key, same collision check), then refuses the reading,
+// because the lines after it are lost; the value is too long either way.
 func (Machine) Canon(s reader.State, room int) reader.State {
 	st := s.(State)
 	if len(st.ws.s) > room+1 {
@@ -163,8 +174,10 @@ func (Machine) Canon(s reader.State, room int) reader.State {
 	if st.quote == '"' {
 		limit = 2 * (room + 1)
 	}
-	if st.mode == mQuote && len(st.buf.s) > limit {
-		st.buf, st.capped = text{s: st.buf.s[:limit]}, true
+	if st.mode == mQuote && len(st.buf.s) > limit && !st.hold && !strings.ContainsAny(st.buf.s[:limit], "\n\x00") {
+		if name, _ := envName(st.key.s); name != "__proto__" {
+			st.buf, st.capped = text{s: st.buf.s[:limit]}, true
+		}
 	}
 	st.key, st.buf, st.names, st.ws = st.key.plain(), st.buf.plain(), st.names.plain(), st.ws.plain()
 	return st
@@ -290,6 +303,11 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 		// No closing quote anywhere: the value is the quote and the rest of its line,
 		// and the lines after it are parsed as statements (L242-L258).
 		if st.capped {
+			st, out = st.value(st.quote, ruleCapped, out)
+			for i := 0; i < len(st.buf.s); i++ {
+				st, out = st.value(st.buf.s[i], ruleCapped, out)
+			}
+			st, out = st.commit(out, ruleCapped)
 			out = append(out, reader.Event{Op: reader.OpWarn, Rule: ruleCapped},
 				reader.Event{Op: reader.OpReject, Rule: ruleCapped})
 			return st, out

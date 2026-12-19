@@ -20,12 +20,17 @@ const Syntax = "\t\n\r !\"#$&'()*+-:;<=>?[\\]^`{|}~nrt"
 // Restricted is the fallback alphabet: the bytes of the value plus Syntax.
 func Restricted(value []byte) []byte { return append([]byte(Syntax), value...) }
 
-// Solve runs Search over all 256 bytes. When that stops at the state limit, it
-// searches again over Restricted(value). A restricted search can only add a SAT
-// answer (Result.Alphabet is then set); otherwise the exact answer is returned,
-// with the restricted search's reason appended.
+// Solve first tries a few spellings people write (see quick). When none reads
+// back, it runs Search over all 256 bytes, and when that stops at the state
+// limit, it searches again over Restricted(value). A restricted search can only
+// add a SAT answer (Result.Alphabet is then set); otherwise the exact answer is
+// returned, with the restricted search's reason appended. IMPOSSIBLE therefore
+// only ever comes from the exhaustive search, with its Tree for a certificate.
 func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Result {
-	lim.Alphabet = nil
+	lim.Alphabet, lim.maxLen = nil, 0
+	if r, ok := quick(key, value, readers, lim); ok {
+		return r
+	}
 	r := Search(key, value, readers, lim)
 	if r.Status != Undecided || !strings.HasPrefix(r.Reason, "state limit") {
 		return r
@@ -37,6 +42,90 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 	}
 	r.Reason += "; then, over the restricted alphabet: " + r2.Reason
 	return r
+}
+
+// shortStates bounds the shortness check after a quick witness, so that a
+// witness costs about a second at most; Limits.MaxStates still applies.
+const shortStates = 20_000
+
+// candidates are the spellings quick tries: the value bare, in single quotes,
+// in double quotes, and in double quotes with a backslash before each \ " $
+// and ` (the escapes bash, python-dotenv and systemd need there).
+func candidates(value []byte) [][]byte {
+	v := string(value)
+	var esc strings.Builder
+	for _, c := range value {
+		if strings.IndexByte("\\\"$`", c) >= 0 {
+			esc.WriteByte('\\')
+		}
+		esc.WriteByte(c)
+	}
+	out := [][]byte{value, []byte(`"` + v + `"`), []byte("'" + v + "'")}
+	if e := `"` + esc.String() + `"`; e != `"`+v+`"` {
+		out = append(out, []byte(e))
+	}
+	return out // by length, then by byte order: '"' < '\''
+}
+
+// quick returns the first candidate that every reader reads back.
+//
+// Lower bound. No modelled reader emits more value bytes than the spelling has
+// bytes, with one exception: a byte that a UTF-8 repair replaces (npm-dotenv,
+// node-env-file, compose; python-dotenv refuses the file) becomes U+FFFD,
+// three bytes. Escapes (\n, \x41, $'\u00e9', \$, $$) and line-end rewrites
+// (CRLF and CR to LF) only ever shrink, an expansion makes the key Env (dead
+// for the prover), and
+// npm-dotenv's backtracking re-reads text for later lines, never twice for the
+// key's value. The bytes after the spelling ("\n" + corpus.Sentinel) never
+// reach the key's value in an accepting reading: they start a new line, and a
+// quote left open to swallow them would also swallow Z=end. So every spelling
+// has at least len(value) - 2*k bytes, k = the number of U+FFFD in the value
+// (TestLowerBound checks this on random spellings of every model).
+//
+// A bare value that reads back therefore is the shortest when k == 0 (among
+// equally short spellings it is not necessarily the first in byte order).
+// Otherwise a breadth-first search over spellings shorter than the witness,
+// limited to shortStates tuples, decides: a shorter SAT replaces the witness;
+// an exhausted search with no Unknown proves it shortest; else the witness is
+// returned with Shortest false, the Alphabet of the last check and a Reason.
+func quick(key string, value []byte, readers []reader.Machine, lim Limits) (Result, bool) {
+	var w []byte
+	for _, c := range candidates(value) {
+		if ReadsBack(key, value, c, readers) {
+			w = c
+			break
+		}
+	}
+	if w == nil || len(readers) == 0 || len(readers) > MaxReaders {
+		return Result{}, false
+	}
+	if len(w) <= len(value)-2*strings.Count(string(value), "\uFFFD") {
+		return Result{Status: SAT, Spelling: w, Shortest: true}, true
+	}
+	if lim.MaxStates <= 0 || lim.MaxStates > shortStates {
+		lim.MaxStates = shortStates
+	}
+	lim.maxLen = len(w)
+	// Only a search that ran out of shorter spellings, with no Unknown, proves w shortest.
+	exhausted := func(r Result) bool {
+		return r.Status == Undecided && r.Unknown == nil && strings.HasPrefix(r.Reason, "no spelling shorter than")
+	}
+	r := Search(key, value, readers, lim)
+	if exhausted(r) {
+		return Result{Status: SAT, Spelling: w, Shortest: true, Tree: r.Tree}, true
+	}
+	if r.Status != SAT {
+		lim.Alphabet = Restricted(value)
+		r = Search(key, value, readers, lim)
+	}
+	switch {
+	case r.Status == SAT:
+		return r, true
+	case exhausted(r):
+		return Result{Status: SAT, Spelling: w, Alphabet: r.Alphabet, Tree: r.Tree}, true
+	}
+	return Result{Status: SAT, Spelling: w, Alphabet: r.Alphabet, Tree: r.Tree,
+		Reason: "maybe not the shortest: the check for a shorter spelling stopped: " + r.Reason}, true
 }
 
 // ReadsBack reports whether every reader reads key + "=" + s + "\n" +

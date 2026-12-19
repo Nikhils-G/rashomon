@@ -366,9 +366,21 @@ func TestCanon(t *testing.T) {
 	if v := reader.Run(m, []byte("K="+q.raw.s)); len(v.Vars[0].Val) <= 3 {
 		t.Fatalf("capped value fits in room: %q", v.Vars[0].Val)
 	}
-	// States without a value buffer are left alone.
-	if s := feed("K='abc"); m.Canon(s, 0) != s {
-		t.Fatal("Canon changed an open-quote state")
+	// An open quote keeps room+1 plain characters; two spellings that differ
+	// only beyond them meet, and both still read too long.
+	if a, b := m.Canon(feed("K='abcdef"), 2), m.Canon(feed("K='abcxyz"), 2); a != b || a.(state).raw.s != "abc" {
+		t.Fatalf("open quote not capped: %+v %+v", a, b)
+	}
+	// Not cut: a '\\' (an escaped quote may end it early), a space or line end
+	// in the kept part, "KEY=\n" before the quote, or the key __proto__.
+	for _, src := range []string{`K='a\bcdef`, "K='a bcdef", "K='a\nbcdef", "K=\n'abcdef", "__proto__='abcdef"} {
+		if s := feed(src); m.Canon(s, 2).(state).raw != s.(state).raw.plain() {
+			t.Errorf("%q: open quote cut", src)
+		}
+	}
+	// After the closing quote, the blanks keep room+1 characters.
+	if c := m.Canon(feed("K='a'"+strings.Repeat("\u3000", 9)), 2).(state); c.raw.s != "a'"+strings.Repeat("\u3000", 3) {
+		t.Fatalf("blanks after the closing quote: %q", c.raw.s)
 	}
 }
 

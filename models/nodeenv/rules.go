@@ -60,6 +60,6 @@ func init() {
 		reader.Rule{ID: ruleDefer, Text: "The empty key, an array-index key and NODE_OPTIONS are set only at end of input, once the file is known to be clean UTF-8 (read by util.parseEnv) and not read by node --env-file.", Source: src + "#L87-L104"},
 		reader.Rule{ID: ruleCollide, Text: "In a file read by node --env-file, keys that may map to one environment name are set in sorted key order, not file order, so the model abstains.", Source: src + "#L67-L85"},
 		reader.Rule{ID: ruleNodeOptions, Text: "In a file read by node --env-file, NODE_OPTIONS from the file is applied to node itself, so the model abstains.", Source: srcCLI + "#L909-L910"},
-		reader.Rule{ID: ruleCapped, Text: "Prover only: an unclosed quote whose buffer was capped cannot say what the following lines set, so the reading is refused.", Source: src + "#L242-L258"},
+		reader.Rule{ID: ruleCapped, Text: "Prover only: an unclosed quote whose buffer was capped commits the capped text, which is already too long, and cannot say what the following lines set, so the reading is refused.", Source: src + "#L242-L258"},
 	)
 }

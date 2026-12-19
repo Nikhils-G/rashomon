@@ -11,10 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
+	"github.com/Nikhils-G/rashomon/models/compose"
 	"github.com/Nikhils-G/rashomon/models/dockerrun"
 	"github.com/Nikhils-G/rashomon/models/npmdotenv"
+	"github.com/Nikhils-G/rashomon/models/pydotenv"
 	"github.com/Nikhils-G/rashomon/prove"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/report/reporttest"
@@ -49,6 +52,24 @@ func TestProveSAT(t *testing.T) {
 	}
 	if doc.Status != "sat" || doc.LineB64 == nil || *doc.LineB64 != base64.StdEncoding.EncodeToString([]byte("K=qz")) || !doc.Shortest {
 		t.Errorf("json doc: %+v", doc)
+	}
+}
+
+// TestProveSecret: an ordinary secret that the bare value spells is SAT at once
+// and proven shortest (it was UNDECIDED after 500,000 states, 47 s).
+func TestProveSecret(t *testing.T) {
+	reader.Register(pydotenv.Machine{})
+	reader.Register(npmdotenv.Machine{})
+	reader.Register(compose.Machine{})
+	defer reporttest.RegisterSeven()
+	f := writeEnv(t, "S1=hunter2-zz9\n")
+	t0 := time.Now()
+	out, errOut, code := runCLI("prove", f, "--key", "S1", "--as", "compose", "--for", "python-dotenv,npm-dotenv,compose", "--show-values")
+	if code != exitAgree || !strings.Contains(out, `line "S1=hunter2-zz9"`) || !strings.Contains(out, "shortest over all 256 bytes") {
+		t.Fatalf("code %d\n%s%s", code, out, errOut)
+	}
+	if d := time.Since(t0); d > time.Second {
+		t.Errorf("took %v", d)
 	}
 }
 

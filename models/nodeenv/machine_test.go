@@ -326,6 +326,13 @@ func TestCanon(t *testing.T) {
 	if o := runCanon("K='abcdefgh\nZ=end", 2); o.OK {
 		t.Errorf("capped unclosed quote read as %+v, want a refusal", o)
 	}
+	// Not cut, because the lines after an unclosed quote then still matter: a
+	// line end or NUL in the kept part, a held key, __proto__.
+	for _, src := range []string{"K='v\n#xxxxxxxx\nZ=end\n", "K='v\x00xxxxxxxx\nZ=end\n", "6='xxxxxxxx\nZ=end\n", "__proto__='xxxxxxxx\nZ=end\n"} {
+		if got, want := runCanon(src, 2), reader.Run(m, []byte(src)); !got.Equal(want) {
+			t.Errorf("%q with Canon(2): %+v, want %+v", src, got, want)
+		}
+	}
 }
 
 // TestRules: every rule has a sentence and a permalink at the pinned tag.

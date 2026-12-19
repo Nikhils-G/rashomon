@@ -45,6 +45,9 @@ type Limits struct {
 	// Restricted). An exhausted restricted search is Undecided, never Impossible:
 	// a spelling might need a byte outside it.
 	Alphabet []byte
+	// maxLen, when positive, limits the search to spellings shorter than maxLen
+	// bytes (Solve's shortness check). One that runs out of them is Undecided.
+	maxLen int
 }
 
 const (
@@ -57,10 +60,11 @@ const (
 // Result is the answer of Search.
 type Result struct {
 	Status   Status
-	Spelling []byte   // SAT: shortest spelling, ties by byte order; the line is key + "=" + Spelling
-	Reason   string   // Undecided: why
+	Spelling []byte   // SAT: the line is key + "=" + Spelling; Search finds the shortest, ties by byte order
+	Shortest bool     // SAT: no shorter spelling exists over all 256 bytes (Alphabet is then nil)
+	Reason   string   // Undecided: why; SAT and not Shortest: why it may not be the shortest
 	Unknown  []string // names of the readers that answered Unknown on a tuple that might have lived, in input order
-	Alphabet []byte   // the bytes tried, sorted; nil means all 256. A SAT spelling is then shortest only over these
+	Alphabet []byte   // the bytes tried, sorted; nil means all 256. A SAT spelling is then shortest at most over these
 	Tree     Tree     // the explored tuples, for certificates
 }
 
@@ -306,8 +310,12 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	}
 	tuples := []tuple{root}
 	seen := map[tuple]int32{root: 0}
+	depth := []int32{0} // spelling length of each tuple
 	next := make([]slot, len(lanes))
 	for q := 0; q < len(tuples); q++ {
+		if lim.maxLen > 0 && int(depth[q])+1 >= lim.maxLen {
+			break // breadth-first: every later tuple is at least as deep
+		}
 		cur := tuples[q]
 	bytes:
 		for _, b := range alpha {
@@ -337,6 +345,7 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 			}
 			seen[child] = int32(len(tuples))
 			tuples = append(tuples, child)
+			depth = append(depth, depth[q]+1)
 			res.Tree.Parent = append(res.Tree.Parent, int32(q))
 			res.Tree.Byte = append(res.Tree.Byte, b)
 			if acceptsAll(lanes, child) {
@@ -344,6 +353,10 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 				return finish(lanes, res)
 			}
 		}
+	}
+	if lim.maxLen > 0 {
+		res.Reason = fmt.Sprintf("no spelling shorter than %d bytes", lim.maxLen)
+		return finish(lanes, res)
 	}
 	if res.Alphabet != nil {
 		res.Reason = fmt.Sprintf("no spelling found over the %d-byte alphabet %q", len(alpha), alpha)
@@ -384,6 +397,7 @@ func acceptsAll(lanes []*lane, t tuple) bool {
 
 // finish fills Unknown and turns an Impossible with Unknowns into Undecided.
 func finish(lanes []*lane, res Result) Result {
+	res.Shortest = res.Status == SAT && res.Alphabet == nil
 	for _, l := range lanes {
 		if l.unknown {
 			res.Unknown = append(res.Unknown, l.m.Name())
@@ -413,7 +427,7 @@ type Conflicts struct {
 // Impossible ones. Supersets of a known conflict are skipped: adding a reader
 // can only kill more tuples, so they are Impossible too and not minimal. A
 // subset that reads back a spelling already known to work for some readers
-// (the value bare, in single or double quotes, or any SAT found so far) is SAT
+// (one of Solve's candidates, or any SAT found so far) is SAT
 // without a search; otherwise it is decided by Solve.
 func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Limits) Conflicts {
 	var c Conflicts
@@ -426,8 +440,7 @@ func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Li
 		c.Undecided = [][]int{all}
 		return c
 	}
-	v := string(value)
-	pool := [][]byte{value, []byte("'" + v + "'"), []byte(`"` + v + `"`)}
+	pool := candidates(value)
 	var known []int
 	for size := 1; size <= n; size++ {
 	masks:

@@ -21,9 +21,9 @@
 // Fragment boundary. Everything above is modelled exactly, with one exception:
 // an unquoted value whose trimmed text holds U+2028 or U+2029 inside commits
 // Unknown, because there L43's /m flag lets the quote-strip regex match at
-// inner line starts. Known limit for the prover: while a quote is open the
-// state holds the quoted text (it is needed for the replay), so Canon cannot
-// cap it; only unquoted values are canonicalized.
+// inner line starts. For the prover, Canon caps unquoted buffers and, where a
+// sound bound exists, quoted ones (see Canon): an open quote keeps its whole
+// text otherwise, because the replay needs it.
 package npmdotenv
 
 import (
@@ -115,14 +115,54 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 // emitted only if more value follows. A quote-first value of more than 2*room+5
 // bytes reads as more than room bytes (stripping removes 2 bytes, and an \n
 // escape turns 2 bytes into 1), so cutting it keeps the value too long.
+//
+// It also caps two buffers of a quoted value (mQuoted), except for __proto__
+// (whose drop lets later lines matter) and after "KEY=\n" (sawNL: a failed
+// quote then commits the empty value and re-reads every line of raw):
+//
+//   - An open quote whose first room+1 bytes are all plain characters (not
+//     whitespace, a quote, '#' or '\') keeps only those. Every way the
+//     assignment can end then commits a value that holds them, so one of more
+//     than room bytes: (a) the closing quote: the body, and no \n or \r escape
+//     can shrink a prefix without '\'; (b) a backtrack: only to an escaped quote,
+//     which needs a '\', so beyond the prefix; (c) the unquoted alternative:
+//     q + raw up to the first line end or '#', none of which is in the prefix;
+//     trim and L43's quote strip (also its /m form, where the model says
+//     Unknown) remove only whitespace and quote characters. So the reading is
+//     dead at that commit whatever the cut text held (the commit of another key
+//     kills too), and the cut state is dead there as well: its raw is the same
+//     prefix plus at most the character just read.
+//   - After the closing quote, the whitespace that follows it keeps room+1
+//     characters. Only the unquoted alternative (c) uses its exact content, and
+//     there it is followed by a non-space character, so all of it is emitted
+//     in a value: more than room+1 characters make that value too long either
+//     way. Committing the body (a), a backtrack's lineRestFits and its replay
+//     in mSkip, and any re-read line where it is skipped as blanks do not
+//     depend on how many there are.
 func (Machine) Canon(s reader.State, room int) reader.State {
 	st := s.(state)
 	st.ws, st.raw = st.ws.plain(), st.raw.plain()
-	if st.mode != mUnquoted {
-		return st
-	}
 	if room < 0 {
 		room = 0
+	}
+	switch {
+	case st.mode == mQuoted && st.key != "__proto__" && !st.sawNL:
+		if n := plainPrefix(st.raw.s, room+1); st.close == 0 && n < len(st.raw.s) {
+			st.raw = text{s: st.raw.s[:n]}
+		}
+		if st.close > 0 {
+			ws, n := st.raw.s[st.close:], 0
+			for i := range ws {
+				if n == room+1 {
+					st.raw = text{s: st.raw.s[:st.close+i]}
+					break
+				}
+				n++
+			}
+		}
+		return st
+	case st.mode != mUnquoted:
+		return st
 	}
 	if len(st.ws.s) > room+1 {
 		st.ws = text{s: st.ws.s[:room+1]}
@@ -131,6 +171,22 @@ func (Machine) Canon(s reader.State, room int) reader.State {
 		st.raw = text{s: st.raw.s[:2*room+6]}
 	}
 	return st
+}
+
+// plainPrefix returns the length of the shortest prefix of s that holds at
+// least want bytes, all in plain characters: ones that no reading of a quoted
+// value can drop, shrink or end at (not whitespace, a quote, '#' or '\\'; a
+// character is emitted as its UTF-8 bytes). It returns len(s) if there is none.
+func plainPrefix(s string, want int) int {
+	for i, r := range s {
+		if i >= want {
+			return i
+		}
+		if isSpace(r) || isQuote(r) || r == '#' || r == '\\' {
+			return len(s)
+		}
+	}
+	return len(s)
 }
 
 // normalize applies L27: "\r\n" and a lone "\r" both become "\n".

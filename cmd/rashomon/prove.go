@@ -44,7 +44,7 @@ type proveDoc struct {
 	LineLen     int        `json:"line_len,omitempty"`
 	LineFP      string     `json:"line_fp,omitempty"`
 	Alphabet    int        `json:"alphabet,omitempty"` // sat over a restricted alphabet: its size
-	Shortest    bool       `json:"shortest,omitempty"` // sat: shortest over all 256 bytes
+	Shortest    bool       `json:"shortest,omitempty"` // sat: proven shortest over all 256 bytes
 	Minimal     [][]string `json:"minimal,omitempty"`
 	Undecided   [][]string `json:"undecided_sets,omitempty"`
 	Certificate string     `json:"certificate,omitempty"` // escaped path
@@ -158,7 +158,7 @@ func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show b
 		}
 		line := key + "=" + string(r.Spelling)
 		doc.Status, doc.LineLen, doc.LineFP = "sat", len(line), report.Fingerprint(fpKey, line)
-		doc.Alphabet, doc.Shortest = len(r.Alphabet), r.Alphabet == nil
+		doc.Alphabet, doc.Shortest, doc.Reason = len(r.Alphabet), r.Shortest, r.Reason
 		if show {
 			esc, raw := report.Escape(line), b64([]byte(line))
 			doc.Line, doc.LineB64 = &esc, &raw
@@ -209,9 +209,12 @@ func writeProveText(w io.Writer, d proveDoc) error {
 		} else {
 			fmt.Fprintf(&b, "  line len=%d fp=%s (--show-values prints it)\n", d.LineLen, d.LineFP)
 		}
-		if d.Shortest {
+		switch {
+		case d.Shortest:
 			fmt.Fprintf(&b, "  shortest over all 256 bytes; %d states searched\n", d.States)
-		} else {
+		case d.Reason != "":
+			fmt.Fprintf(&b, "  %s; %d states searched\n", report.Escape(d.Reason), d.States)
+		default:
 			fmt.Fprintf(&b, "  found over a restricted alphabet of %d bytes, so maybe not the shortest; %d states searched\n", d.Alphabet, d.States)
 		}
 	case "impossible":
