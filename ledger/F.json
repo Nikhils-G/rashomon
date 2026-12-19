@@ -4,17 +4,19 @@
   "to": 6,
   "cases": 6,
   "twice": true,
+  "twice_cases": 6,
   "quarantined": 0,
   "records": "testdata/real/F-0000000-0000006.jsonl.gz",
   "readers": {
     "bash": {
-      "version": "bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e",
+      "version": "bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e sandbox v2 noexec.so sha256:58d2e12ade155388e29df6f5adbc8933246fd9bc779ef92191328dbc0daff9ab",
       "refused": 0,
       "exec": 2,
       "kinds": {
         "e": 2,
         "v": 8
-      }
+      },
+      "harness_seconds": 6.882559090999999
     },
     "compose": {
       "version": "github.com/compose-spec/compose-go/v2 v2.9.1 go1.26.6",
@@ -22,7 +24,8 @@
       "exec": 0,
       "kinds": {
         "v": 10
-      }
+      },
+      "harness_seconds": 0.087534769
     },
     "docker-run": {
       "version": "github.com/docker/cli v29.1.3+incompatible go1.26.6",
@@ -30,7 +33,8 @@
       "exec": 0,
       "kinds": {
         "v": 10
-      }
+      },
+      "harness_seconds": 0.087636991
     },
     "node-env-file": {
       "version": "node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
@@ -38,7 +42,8 @@
       "exec": 0,
       "kinds": {
         "v": 10
-      }
+      },
+      "harness_seconds": 2.420132392
     },
     "npm-dotenv": {
       "version": "npm-dotenv: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
@@ -46,7 +51,8 @@
       "exec": 0,
       "kinds": {
         "v": 10
-      }
+      },
+      "harness_seconds": 2.0239207009999998
     },
     "python-dotenv": {
       "version": "python-dotenv 1.2.4 python 3.12.16 image sha256:49f9bee9fcd6f624a3507c97f86c8395238741c0e825a8f9a49070320cce797e",
@@ -54,7 +60,8 @@
       "exec": 0,
       "kinds": {
         "v": 10
-      }
+      },
+      "harness_seconds": 2.5070960839999996
     },
     "systemd": {
       "version": "libsystemd-shared 255.4-1ubuntu8.19",
@@ -62,7 +69,8 @@
       "exec": 0,
       "kinds": {
         "v": 10
-      }
+      },
+      "harness_seconds": 0.374065612
     }
   },
   "images_lock": [
@@ -87,10 +95,10 @@
     "version node-env-file node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
     "version compose github.com/compose-spec/compose-go/v2 v2.9.1 go1.26.6",
     "version docker-run github.com/docker/cli v29.1.3+incompatible go1.26.6",
-    "version bash bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e",
+    "version bash bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e sandbox v2 noexec.so sha256:58d2e12ade155388e29df6f5adbc8933246fd9bc779ef92191328dbc0daff9ab",
     "version systemd libsystemd-shared 255.4-1ubuntu8.19"
   ],
-  "images_lock_sha256": "0fd996071589e49d62bfd44c8163e5bebec03f0c871377b71f5e4901cb366a44",
-  "started": "2026-12-18T21:52:52Z",
-  "seconds": 6.320440124
+  "images_lock_sha256": "3b4c557b2a61ded34267430cbb8444cc0a3848b8385b9aee426fdd017193fd2b",
+  "started": "2026-12-19T08:14:13Z",
+  "seconds": 5.929244101
 }

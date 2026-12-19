@@ -27,7 +27,7 @@ Every cell is what the real program read, from the committed records in `testdat
 | `PASSWORD=p@ss#word$1` | `p@ss#word$1` | `p@ss` | `p@ss` | `p@ss#word$1` | `p@ss#word$1` | depends on the environment | `p@ss#word$1` |
 | `PRIVATE_KEY="line1\nline2"` | `line1` *newline* `line2` | `line1` *newline* `line2` | `line1` *newline* `line2` | `line1` *newline* `line2` | `"line1\nline2"` | `line1\nline2` | `line1\nline2` |
 | `QUOTED="abc"` | `abc` | `abc` | `abc` | `abc` | `"abc"` | `abc` | `abc` |
-| `CMD=$(echo ran-a-command)` | `$(echo ran-a-command)` | `$(echo ran-a-command)` | `$(echo ran-a-command)` | `$(echo ran-a-command)` | `$(echo ran-a-command)` | **runs the command** | `$(echo ran-a-command)` |
+| `CMD=$(whoami)` | `$(whoami)` | `$(whoami)` | `$(whoami)` | `$(whoami)` | `$(whoami)` | **runs the command** | `$(whoami)` |
 | `NOTE=hello # comment` | `hello` | `hello` | `hello` | `hello` | `hello # comment` | `hello` | `hello # comment` |
 <!-- headline:end -->
 
@@ -65,22 +65,22 @@ file: differs
   reads it        python-dotenv npm-dotenv node-env-file compose docker-run systemd
   runs a command  bash
 CMD: differs
-  value len=21 fp=909dc8  python-dotenv npm-dotenv node-env-file compose docker-run systemd
-  runs a command          bash
+  value len=9 fp=946d38  python-dotenv npm-dotenv node-env-file compose docker-run systemd
+  runs a command         bash
 NOTE: differs
-  value len=5 fp=69d0a7   python-dotenv npm-dotenv node-env-file compose bash
-  value len=15 fp=b9c1f6  docker-run systemd
+  value len=5 fp=da6d0b   python-dotenv npm-dotenv node-env-file compose bash
+  value len=15 fp=a5e13a  docker-run systemd
 PASSWORD: differs
-  value len=11 fp=779f6c      python-dotenv compose docker-run systemd
-  value len=4 fp=4de0a5       npm-dotenv node-env-file
+  value len=11 fp=9b3f26      python-dotenv compose docker-run systemd
+  value len=4 fp=4b5527       npm-dotenv node-env-file
   depends on the environment  bash
 PRIVATE_KEY: differs
-  value len=11 fp=572ea9  python-dotenv npm-dotenv node-env-file compose
-  value len=14 fp=0f030c  docker-run
-  value len=12 fp=885eb2  bash systemd
+  value len=11 fp=5e85cd  python-dotenv npm-dotenv node-env-file compose
+  value len=14 fp=1cc77e  docker-run
+  value len=12 fp=4ebff0  bash systemd
 QUOTED: differs
-  value len=3 fp=ffefc3  python-dotenv npm-dotenv node-env-file compose bash systemd
-  value len=5 fp=b91801  docker-run
+  value len=3 fp=c51752  python-dotenv npm-dotenv node-env-file compose bash systemd
+  value len=5 fp=4e832d  docker-run
 
 5 keys: 0 match, 5 differ, 0 unknown
 ```
@@ -226,10 +226,10 @@ values: hidden (--show-values prints the new lines)
 layout: 2 file(s), the minimum
 
 file demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
-  CMD          REWRITTEN   line len=27 fp=d983c8
-  NOTE         REWRITTEN   line len=20 fp=38642c
-  PASSWORD     REWRITTEN   line len=22 fp=c38e0e
-  PRIVATE_KEY  REWRITTEN   line len=25 fp=7785d0
+  CMD          REWRITTEN   line len=15 fp=85c347
+  NOTE         REWRITTEN   line len=20 fp=cb2d60
+  PASSWORD     REWRITTEN   line len=22 fp=c05e36
+  PRIVATE_KEY  REWRITTEN   line len=25 fp=d760ab
   QUOTED       KEPT
   model read-back: every reader reads every key as intended
   wire it in:
@@ -242,10 +242,10 @@ file demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
 
 file demo.env.docker-run: docker-run
   CMD          KEPT
-  NOTE         REWRITTEN   line len=20 fp=38642c
+  NOTE         REWRITTEN   line len=20 fp=cb2d60
   PASSWORD     KEPT
   PRIVATE_KEY  OMITTED     no reader of this file can hold the value (a one-reader proof each, certificate checked); pass it another way (docker run -e, or base64)
-  QUOTED       REWRITTEN   line len=10 fp=a01c18
+  QUOTED       REWRITTEN   line len=10 fp=b03018
   model read-back: every reader reads every key as intended
   wire it in:
     docker-run     docker run --env-file demo.env.docker-run IMAGE
@@ -290,10 +290,10 @@ npm-dotenv           8628          0          3    0.03%            0
 node-env-file        8631          0          0    0.00%            0
 compose              8629          0          2    0.02%            0
 docker-run           8631          0          0    0.00%            0
-bash                 8576          0         55    0.64%            0
+bash                 8575          0         56    0.65%            0
 systemd              8631          0          0    0.00%            0
 mismatches: 0
-PASS: no model disagrees with a real reading (60 readings abstained) (1.6 s)
+PASS: no model disagrees with a real reading (61 readings abstained) (2.0 s)
 ```
 
 ### spot
@@ -336,7 +336,7 @@ The models are checked against the real programs, never against other models or 
 | cases read by the seven real programs, each in two environments | 168,631 <!-- claim:real-cases --> |
 | model readings compared with the real readings | 1,180,417 <!-- claim:models-real-readings --> |
 | readings where a model disagrees with the real program | 0 <!-- claim:models-real-mismatches --> |
-| readings where a model said "unknown" instead of guessing (counted, not compared) | 1,323 <!-- claim:models-real-abstentions --> |
+| readings where a model said "unknown" instead of guessing (counted, not compared) | 1,271 <!-- claim:models-real-abstentions --> |
 | families recorded twice, with the two runs compared case by case | 3 <!-- claim:real-families-twice --> |
 | cases quarantined because the two runs, or the two environments, disagreed | 0 <!-- claim:real-quarantined --> |
 
@@ -382,7 +382,7 @@ A model that says unknown on the way kills that path too, but turns the answer i
 - **The fragment.** Spellings outside it are not searched, so a shorter or working spelling of that kind may exist (`prove TestSelfReferenceIsOutsideFragment`). That covers a wrong byte later dropped, a key set twice, and a self-reference. It also covers a spelling that commits another key, such as one that sets `Z=end` itself on an earlier line. And it covers a spelling with a line or file past systemd's limits, for example a later line of another key over 131,071 bytes, which systemd may drop depending on its stack size.
 - **The exhaustive check is bounded:** every value up to length 5 over 20 symbols (up to length 4 as committed records, length 5 as digests), and the hostile fixtures. Bytes outside the 20 symbols are covered by the fixtures only.
 - **Only the pinned versions** (`oracle/images.lock`), and only on Linux.
-- **bash is measured in a sandbox where no program can start.** The committed records were taken with sandbox v1: an empty `PATH`, every builtin the harness does not need disabled, and `command_not_found_handle` marking each attempt. Sandbox v2 (committed, `oracle/harness/bash-v2`, and taking over from v1 when the length-5 run ends) also preloads a small library that refuses every `exec` in bash and in every child, by name or by path, and marks the attempt. v2 reads the committed A records up to length 3, F and every D fixture exactly as v1 did (`go test -tags real ./oracle/sh2`, Docker). A line that would run a command is reported as running one; what the command would have printed is not modelled. See [docs/PROTOCOL.md](docs/PROTOCOL.md#sandbox-bash-only).
+- **bash is measured in a sandbox where no program can start.** A preloaded library refuses every `exec` in bash and in every child, by name or by path, and marks the attempt; builtins (`export`, `readonly`, `unset`, `echo` and the rest) run as in real bash, except five that could reach the harness itself. Families D and F are recorded with this sandbox (v2). Family A and the length-5 digests were recorded with its predecessor, which disabled the builtins too; v2 reads family A up to length 3 byte for byte the same (`go test -tags real ./oracle/sh2`, Docker), and family A holds no command by path and no builtin name. A line that would run a program is reported as running a command; what the program would have printed is not modelled. See [docs/PROTOCOL.md](docs/PROTOCOL.md#sandbox-bash-only).
 
 ## Threat model
 
@@ -406,7 +406,7 @@ What Rashomon does **not** defend against:
 
 **Covered:** [EDGE_CASES.md](EDGE_CASES.md) lists all 204 <!-- claim:hostile-fixtures --> hostile fixtures in `testdata/hostile` in 7 <!-- claim:hostile-categories --> categories (ambiguous quoting and expansion, malformed lines, commands, Unicode, CRLF, empty files, size limits), each with its reason and what the seven real programs read; the real programs do not all agree on 170 <!-- claim:edge-cases-differ --> of them. It is generated from the committed records, and `go test ./internal/claims` fails when it is stale.
 
-**Also covered, with known answers from real bash** (`oracle/kat/bash-v2-extra.jsonl`, checked by `models/bash TestKATv2Extra` and `TestSpecialVariables`): the variables bash sets itself. `UID` and `EUID` are readonly in a fresh shell, so `UID=1000` from a compose `.env` reads as depending on the environment for bash and `check` exits 1; `PPID`, `SHELLOPTS`, `BASHOPTS` and `BASH_VERSINFO` are never set; `GROUPS`, `RANDOM` and the other arrays and dynamic names ignore the assignment; `$IFS`, `$BASH_VERSION`, `$OPTIND` and `${10}` read exactly; values that vary (`$RANDOM`, `$LINENO`, `$PPID`, `SHLVL`) and mode switches (`POSIXLY_CORRECT`, `BASH_COMPAT`, an assignment to `IFS`) read as unknown.
+**Also covered, with known answers from real bash** (`oracle/kat/bash-v2-extra.jsonl`, checked by `models/bash TestKATv2Extra` and `TestSpecialVariables`): the variables bash sets itself. `UID` and `EUID` are readonly in a fresh shell, so `UID=1000` from a compose `.env` reads as depending on the environment for bash and `check` exits 1; `PPID`, `SHELLOPTS`, `BASHOPTS` and `BASH_VERSINFO` are never set; `GROUPS`, `RANDOM` and the other arrays and dynamic names ignore the assignment; `$IFS`, `$BASH_VERSION`, `$OPTIND` and `${10}` read exactly; values that vary (`$RANDOM`, `$LINENO`, `$PPID`, `SHLVL`) and mode switches (`POSIXLY_CORRECT`, `BASH_COMPAT`, an assignment to `IFS`) read as unknown. The builtins people write in `.env` files read exactly: `export KEY=value` (also several names in one export, and `export KEY` alone), `declare` and `typeset` without options, `readonly` and a later assignment to that name (which fails), `unset`, `:`, `true`, `false` and `echo`; any other builtin use is unknown, and so is brace expansion in an export value (real bash turns `export A={a,b}` into `A=b`) (`models/bash TestBuiltins`).
 
 <a id="not-handled"></a>**Not handled**, each with the test that shows what happens instead:
 
@@ -474,7 +474,7 @@ make len5                  # A values of length 5, range by range (Docker; hours
 - **Go, not Rust.** compose-go and docker/cli's `kvfile` are Go, so the real parsers run in-process from the same language (and in the browser, compiled to WebAssembly), and the `docker run` model is diffed against a verbatim copy of kvfile inside `go test`. The root module uses only the standard library, builds one static binary, and the suite runs offline.
 - **Models as byte state machines.** Each reader is a `Step(state, byte)` function over a comparable state. `check` folds its events, and the prover uses the same states as map keys to search every spelling. One model serves both, so what `check` shows and what `prove` proves come from the same code.
 - **The real programs are the oracle.** Pinned versions, run by harnesses in containers, read in two environments, and run twice. A model is only ever compared with a real program's reading.
-- **bash in a sandbox where no program can start.** No network, a read-only root, an empty `PATH`, every builtin the harness does not need disabled, and (sandbox v2) a preloaded library that refuses every exec in bash and its children, by name or by path. Each attempt is marked and the program never runs. `.env` input is never executed on the host.
+- **bash in a sandbox where no program can start.** No network, a read-only root, an empty `PATH`, and a preloaded library that refuses every exec in bash and its children, by name or by path. Each attempt is marked and the program never runs. Builtins such as `export` run as in real bash, so `export KEY=value` is read as the assignment it is. `.env` input is never executed on the host.
 - **Values masked.** Length and a per-run fingerprint by default in the output of every subcommand that reads a file (`fix --stdout` prints the fixed file, by request), values never taken from argv, every key and value escaped before it reaches the terminal.
 - **Certificates are secrets.** They spell part of the value, so they are written only when asked (`--cert`), with mode 0600, never over an existing file, and bind the value with a salted HMAC rather than a plain hash.
 

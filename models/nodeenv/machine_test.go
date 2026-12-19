@@ -151,7 +151,7 @@ var facts = []struct{ line, key, val string }{
 	{"PASSWORD=p@ss#word$1", "PASSWORD", "p@ss"},
 	{"PRIVATE_KEY=\"line1\\nline2\"", "PRIVATE_KEY", "line1\nline2"},
 	{"QUOTED=\"abc\"", "QUOTED", "abc"},
-	{"CMD=$(echo ran-a-command)", "CMD", "$(echo ran-a-command)"},
+	{"CMD=$(whoami)", "CMD", "$(whoami)"},
 	{"NOTE=hello # comment", "NOTE", "hello"},
 }
 

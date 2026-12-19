@@ -182,7 +182,7 @@ func TestFacts(t *testing.T) {
 		{"PASSWORD=p@ss#word$1", v("PASSWORD", "p@ss#word$1")},
 		{`PRIVATE_KEY="line1\nline2"`, v("PRIVATE_KEY", "line1\nline2")},
 		{`QUOTED="abc"`, v("QUOTED", "abc")},
-		{"CMD=$(echo ran-a-command)", v("CMD", "$(echo ran-a-command)")},
+		{"CMD=$(whoami)", v("CMD", "$(whoami)")},
 		{"NOTE=hello # comment", v("NOTE", "hello")},
 	}
 	var all []reader.Var

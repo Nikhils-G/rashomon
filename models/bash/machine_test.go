@@ -57,7 +57,7 @@ var cases = []struct {
 	{"prefix assignments dropped", "A=1 B=2 c\n", out(true)},
 	{"two assignments", "A=1 B=2\n", out(false, "A", "v", "1", "B", "v", "2")},
 	{"semicolon", "A=x;B=y\n", out(false, "A", "v", "x", "B", "v", "y")},
-	{"export is disabled", "export A=1\n", out(true)},
+	{"export is a builtin", "export A=1\n", out(false, "A", "v", "1")},
 	// value forms
 	{"backslash outside quotes", "B=\\n\\a\\$x\n", out(false, "B", "v", "na$x")},
 	{"continuation", "A=a\\\nb\n", out(false, "A", "v", "ab")},
@@ -211,8 +211,9 @@ func TestLostIsFileUnknown(t *testing.T) {
 	}
 }
 
-// The five demo.env facts (oracle/kat/bash.jsonl fact-* cases), each line
-// alone and as the whole demo.env.
+// The five demo.env facts (oracle/kat/bash.jsonl fact-* cases; the CMD line
+// as sandbox v2 reads it, with echo a builtin: fact-cmd-v2 in
+// oracle/kat/bash-v2-extra.jsonl), each line alone and as the whole demo.env.
 func TestVerifiedFacts(t *testing.T) {
 	facts := []struct {
 		line string
@@ -221,7 +222,7 @@ func TestVerifiedFacts(t *testing.T) {
 		{"PASSWORD=p@ss#word$1", out(false, "PASSWORD", "e", "")}, // p@ss#word in env0, $1 set in env1
 		{"PRIVATE_KEY=\"line1\\nline2\"", out(false, "PRIVATE_KEY", "v", "line1\\nline2")},
 		{"QUOTED=\"abc\"", out(false, "QUOTED", "v", "abc")},
-		{"CMD=$(echo ran-a-command)", out(true, "CMD", "v", "")},
+		{"CMD=$(whoami)", out(true, "CMD", "v", "")}, // whoami is a program: refused and marked, CMD empty
 		{"NOTE=hello # comment", out(false, "NOTE", "v", "hello")},
 	}
 	for _, f := range facts {

@@ -144,7 +144,7 @@ func TestFacts(t *testing.T) {
 		"PASSWORD=p@ss#word$1\n":          {"PASSWORD": "p@ss"},
 		"PRIVATE_KEY=\"line1\\nline2\"\n": {"PRIVATE_KEY": "line1\nline2"},
 		"QUOTED=\"abc\"\n":                {"QUOTED": "abc"},
-		"CMD=$(echo ran-a-command)\n":     {"CMD": "$(echo ran-a-command)"},
+		"CMD=$(whoami)\n":                 {"CMD": "$(whoami)"},
 		"NOTE=hello # comment\n":          {"NOTE": "hello"},
 	}
 	all := map[string]string{}

@@ -1,6 +1,6 @@
 // Command effect is the host half of the bash harness (oracle/harness/bash).
 // It never executes case content: it only reads shard files and the frames that
-// oracle/sh/worker prints from inside the sandbox container.
+// oracle/sh2/worker prints from inside the sandbox container.
 //
 //	effect json <shard> env0|env1              frames on stdin -> harness JSON lines (docs/PROTOCOL.md)
 //	effect kat <kat.jsonl> <harness> [repeat]  run a known-answer file through the harness, compare, time it

@@ -12,7 +12,7 @@ import (
 )
 
 func TestProveRefusesCommandReading(t *testing.T) {
-	src := []byte("CMD=$(echo ran-a-command)\nB=x\n")
+	src := []byte("CMD=$(whoami)\nB=x\n")
 	opts, _ := json.Marshal(map[string]any{"key_b64": base64.StdEncoding.EncodeToString([]byte("CMD")), "as": "bash"})
 	out := proveKey(src, string(opts))
 	if !strings.Contains(out, "runs a command") || strings.Contains(out, `"sat"`) {

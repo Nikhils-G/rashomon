@@ -5,7 +5,7 @@ values: hidden (--show-values prints the new lines)
 layout: 2 file(s), the minimum
 
 file ../../demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
-  CMD          REWRITTEN   line len=27 fp=4bf2e0
+  CMD          REWRITTEN   line len=15 fp=f01207
   NOTE         REWRITTEN   line len=20 fp=f6a859
   PASSWORD     REWRITTEN   line len=22 fp=ef405c
   PRIVATE_KEY  REWRITTEN   line len=25 fp=0b8037

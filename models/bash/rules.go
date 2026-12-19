@@ -47,7 +47,7 @@ var ruleIDs = [nRules]reader.RuleID{
 
 func init() {
 	reader.AddRules(
-		reader.Rule{ID: ruleIDs[rAssign], Text: "A word NAME=value before any command word is an assignment; set -a exports it.", Source: src + "general.c?h=bash-5.2 (legal_identifier, assignment)"},
+		reader.Rule{ID: ruleIDs[rAssign], Text: "A word NAME=value before any command word, or after export, declare, typeset or readonly, is an assignment; set -a exports it. A name readonly made keeps its value.", Source: src + "general.c?h=bash-5.2 (legal_identifier, assignment)"},
 		reader.Rule{ID: ruleIDs[rSQuote], Text: "Inside single quotes every byte is literal, newlines included, until the next single quote.", Source: src + "parse.y?h=bash-5.2 (parse_matched_pair)"},
 		reader.Rule{ID: ruleIDs[rDQuote], Text: "Inside double quotes bytes are literal except backslash, dollar, backquote and the closing quote.", Source: src + "parse.y?h=bash-5.2 (parse_matched_pair)"},
 		reader.Rule{ID: ruleIDs[rDQEscape], Text: "In double quotes a backslash is removed only before $, `, \", \\ or newline; otherwise both bytes stay.", Source: src + "subst.c?h=bash-5.2 (expand_word_internal, case '\\\\')"},
@@ -56,9 +56,9 @@ func init() {
 		reader.Rule{ID: ruleIDs[rAnsiC], Text: "$'...' decodes C escapes such as \\n, \\t, \\a; an unknown escape keeps the backslash.", Source: src + "lib/sh/strtrans.c?h=bash-5.2 (ansicstr)"},
 		reader.Rule{ID: ruleIDs[rTilde], Text: "An unquoted ~ at the start of a value (or after :) becomes $HOME, or a user's home directory; otherwise it stays literal.", Source: src + "subst.c?h=bash-5.2 (expand_word_internal, case '~'; bash_tilde_find_word)"},
 		reader.Rule{ID: ruleIDs[rParam], Text: "$NAME, ${NAME}, $1, $#, $$ and the like expand to the environment's value, so the value depends on the environment.", Source: src + "subst.c?h=bash-5.2 (param_expand)"},
-		reader.Rule{ID: ruleIDs[rCmdSubst], Text: "$(...) and backquotes run their command; in the sandbox every command is unavailable, so they expand to nothing and the file is Exec.", Source: src + "subst.c?h=bash-5.2 (command_substitute)"},
+		reader.Rule{ID: ruleIDs[rCmdSubst], Text: "$(...) and backquotes run their command: a program is refused in the sandbox, so it expands to nothing and the file is Exec; echo, a builtin, gives its words.", Source: src + "subst.c?h=bash-5.2 (command_substitute)"},
 		reader.Rule{ID: ruleIDs[rComment], Text: "A # at the start of a word starts a comment that runs to the end of the line.", Source: src + "parse.y?h=bash-5.2 (read_token, shellcomment)"},
-		reader.Rule{ID: ruleIDs[rCommand], Text: "A word that is not an assignment is a command; in the sandbox it is not found, so the file is Exec.", Source: src + "execute_cmd.c?h=bash-5.2 (execute_disk_command, command_not_found_handle)"},
+		reader.Rule{ID: ruleIDs[rCommand], Text: "A word that is not an assignment is a command; in the sandbox a program is not found or refused, so the file is Exec. The builtins : true false echo export declare typeset readonly unset start no program.", Source: src + "execute_cmd.c?h=bash-5.2 (execute_disk_command, command_not_found_handle)"},
 		reader.Rule{ID: ruleIDs[rPrefix], Text: "Assignments before a command word only go into that command's environment, so the shell keeps none of them.", Source: src + "execute_cmd.c?h=bash-5.2 (execute_simple_command)"},
 		reader.Rule{ID: ruleIDs[rSeparator], Text: "; ends a simple command; an empty command before ; (or ;;) is a syntax error.", Source: src + "parse.y?h=bash-5.2 (simple_list1)"},
 		reader.Rule{ID: ruleIDs[rSyntax], Text: "A syntax error (unexpected token, quote open at end of file) discards the whole command line and stops sourcing; earlier lines stay set.", Source: src + "builtins/evalstring.c?h=bash-5.2 (parse_and_execute)"},

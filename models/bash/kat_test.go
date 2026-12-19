@@ -32,7 +32,15 @@ func TestKATv2Extra(t *testing.T) {
 		// bash's own variables the model reads as unknown (models/bash/special.go)
 		"sv-hash-k": true, "sv-hash-uid": true, "sv-hash-ifs": true, "sv-bash-ref2": true,
 		"sv-uid-then": true, "sv-optind-abc": true, "sv-shlvl": true, "sv-lineno": true,
-		"sv-ifs-assign": true}
+		"sv-ifs-assign": true,
+		// builtins and $(...) forms outside the fragment (models/bash/builtin_test.go)
+		"bi-readonly-line": true, "bi-export-brace": true, "bi-export-same-cmd": true, "bi-export-func": true,
+		"bi-prefix-before": true, "bi-unset-handler": true, "bi-readonly-export": true, "bi-indirect": true,
+		"pol-echo-procfd": true, "pol-noclobber": true, "pol-exit": true, "pol-return": true, "pol-cd": true,
+		"pol-read": true, "pol-trap": true, "pol-source": true, "pol-eval": true, "pol-set-a-off": true,
+		"p-func-quote-closed": true, "p-cont-word": true, "p-subshell-brace-word": true, "echo-cmd": true,
+		"backticks-builtins-v2": true, "temp-for-builtin-v2": true, "timeout-v2": true, "builtin-set-v2": true,
+		"echo-options": true, "echo-lines": true, "export-alone-subst": true}
 	type katCase struct {
 		Name, File, Env string
 		Want            struct {
@@ -98,7 +106,7 @@ func TestKATv2Extra(t *testing.T) {
 		}
 	}
 	t.Logf("%d known answers read without abstaining, %d of them merged from env0 and env1", known, merged)
-	if known < 40 {
+	if known < 120 {
 		t.Errorf("only %d known answers read without abstaining", known)
 	}
 }

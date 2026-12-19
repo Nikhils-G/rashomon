@@ -164,7 +164,7 @@ func TestProveImpossible(t *testing.T) {
 func TestProveExecAndUnknown(t *testing.T) {
 	reader.Register(bash.Machine{})
 	defer reporttest.RegisterSeven()
-	f := writeEnv(t, "CMD=$(echo ran-a-command)\nA=1\n")
+	f := writeEnv(t, "CMD=$(whoami)\nA=1\n")
 	if out, errOut, code := runCLI("prove", f, "--key", "CMD", "--as", "bash"); code != exitInput || !strings.Contains(errOut, "runs a command") {
 		t.Errorf("exec: code %d\n%s%s", code, out, errOut)
 	}

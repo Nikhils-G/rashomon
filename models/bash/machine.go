@@ -1,5 +1,6 @@
 // Package bash models bash 5.2.21 sourcing a .env file with "set -a; . ./case.env"
-// in the Rashomon sandbox, where every command is unavailable (docs/PROTOCOL.md).
+// in the Rashomon sandbox v2, where every program start is refused and most
+// builtins run as in real bash (oracle/sh2/worker lists the five it disables).
 // It mirrors, at the bash-5.2 tag: parse.y (shell_getc, read_token, parse_matched_pair),
 // subst.c (expand_word_internal, param_expand, bash_tilde_find_word),
 // lib/sh/strtrans.c (ansicstr), builtins/evalfile.c (_evalfile NUL loop) and
@@ -12,6 +13,16 @@
 //     assignments; ";" separates simple commands; "#" at a word start is a comment.
 //     A command named by a path (/usr/bin/id, ./x) is the same: the sandbox refuses
 //     every program start, so bash reports it not found or not executable (Exec).
+//
+//   - Builtins (no Exec): export, declare and typeset with NAME=value and NAME words
+//     (NAME=value values expand as assignments, plus brace expansion: unknown);
+//     readonly the same, and a later assignment to that name fails like UID's;
+//     unset NAME of a name the file did not set (it is then empty in env1 too);
+//     : true false echo with any words; $(echo words) and `echo words` give the words.
+//     kill, enable, suspend, ulimit and umask are disabled in the sandbox: commands.
+//
+//   - Inside $(...): comments, a lone $, a line continuation between words, and the
+//     syntax errors "( ;", "( }", "{ }" and a quote after "NAME (".
 //
 //   - Unquoted bytes, backslash escapes, line continuation, single quotes, double quotes
 //     (\$ \` \" \\ \newline), $'...' with the simple C escapes, $"..." (C locale).
@@ -57,7 +68,9 @@
 // and groups, arithmetic, ${...} operators, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
 // $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
 // and ., command words that may expand to nothing, substitutions holding anything
-// else, more than 256 NUL bytes.
+// else, more than 256 NUL bytes; every other builtin, and builtins with options,
+// quotes, expansions or assignments before them, unset of a name the file set,
+// echo and export inside a substitution but $(echo plain words).
 // After such a construct the model is "lost": it emits OpUnknown (whether a command runs
 // and which keys later lines set is no longer known, so the whole reading is an
 // abstention), commits Unknown for the keys of that line and for every later line that
@@ -95,10 +108,13 @@ const (
 	mSeek       // looking for the closing byte of a construct we cannot parse
 	mSkipLine   // after an error inside NAME=(...): the rest of the line is discarded (seek: the bad byte while its peek is pending)
 	mComment
-	mTilde  // after ~ at a value start: the tilde prefix
-	mArr    // inside NAME=( ... ), between elements
-	mArrEnd // just after the ) of NAME=(...)
-	mFunc   // after NAME ( in command position: only ")" may follow (seek ')' inside $(...))
+	mTilde     // after ~ at a value start: the tilde prefix
+	mArr       // inside NAME=( ... ), between elements
+	mArrEnd    // just after the ) of NAME=(...)
+	mFunc      // after NAME ( in command position: only ")" may follow (seek ')' inside $(...))
+	mSubNote   // a comment inside $(...): up to the newline
+	mSubDollar // a $ inside $(...): a lone $ is a plain word
+	mSubEsc    // a backslash inside $(...)
 	mLost
 	mDead
 )
@@ -178,7 +194,41 @@ type state struct {
 	unk                     bool   // a key was committed Unknown
 	roLine                  bool   // a readonly assignment failed on this line: bash discards the rest of it
 	idw                     string // the raw input's current identifier run, while it may be a watched name (special.go)
+	bi                      uint8  // the builtin the current simple command runs (biNone: none so far)
+	ros, unsets             text   // sets of the names the file made readonly / unset (and has not set since)
+	biLine                  bool   // readonly or unset took effect on this line
+	subSeek                 bool   // mSeek is inside $(...): a syntax error there makes bash exit
+	inner, innerBI          bool   // innerRun: the text of a substitution / a builtin that may print ran there
 }
+
+// Builtins bash runs without starting a program (sandbox v2 leaves them
+// enabled, oracle/sh2/worker). The model reads the simple forms exactly:
+// export, declare and typeset with NAME=value and NAME words, readonly the
+// same (and the name stays readonly), unset NAME, and : true false echo with
+// any arguments (echo only writes to stdout). Every other use of a builtin is
+// outside the fragment.
+// kill, enable, suspend, ulimit and umask are disabled in the sandbox, so
+// they read as commands, like any other name.
+const (
+	biNone     uint8 = iota
+	biNoop           // : true false echo
+	biExport         // export declare typeset
+	biReadonly       // readonly
+	biUnset          // unset
+	biOther          // any other enabled builtin
+)
+
+var builtins = map[string]uint8{":": biNoop, "true": biNoop, "false": biNoop, "echo": biNoop,
+	"export": biExport, "declare": biExport, "typeset": biExport, "readonly": biReadonly, "unset": biUnset,
+	"[": biOther, "alias": biOther, "bg": biOther, "bind": biOther, "break": biOther, "builtin": biOther,
+	"caller": biOther, "cd": biOther, "command": biOther, "compgen": biOther, "complete": biOther,
+	"compopt": biOther, "continue": biOther, "dirs": biOther, "disown": biOther,
+	"eval": biOther, "exit": biOther, "fc": biOther, "fg": biOther, "getopts": biOther, "hash": biOther,
+	"help": biOther, "history": biOther, "jobs": biOther, "let": biOther, "local": biOther,
+	"logout": biOther, "mapfile": biOther, "popd": biOther, "printf": biOther, "pushd": biOther,
+	"pwd": biOther, "read": biOther, "readarray": biOther, "return": biOther, "set": biOther,
+	"shift": biOther, "shopt": biOther, "source": biOther, "test": biOther, "times": biOther,
+	"trap": biOther, "type": biOther, "unalias": biOther, "wait": biOther}
 
 // maxName is wire.MaxEnv1Name: env1 sets no name longer than this.
 const maxName = 1024
@@ -277,6 +327,7 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	}
 	s.val, s.vrule, s.defs, s.arrs, s.dvals = s.val.plain(), s.vrule.plain(), s.defs.plain(), s.arrs.plain(), s.dvals.plain()
 	s.name, s.sub, s.lostName = s.name.plain(), s.sub.plain(), s.lostName.plain()
+	s.ros, s.unsets = s.ros.plain(), s.unsets.plain()
 	s.sc, s.pend = text{s: capList(s.sc.s, room)}, text{s: capList(s.pend.s, room)}
 	return s
 }
@@ -359,7 +410,9 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		case b == '\\':
 			s.esc = true // a continuation keeps the name going
 		default:
-			s.toCmd()
+			if s.bi == biNone || !isMeta(b) {
+				s.toCmd() // a builtin's NAME argument ends at a meta byte; anything else is not one
+			}
 			return s.word(b, out)
 		}
 	case mWord:
@@ -427,16 +480,32 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			return s.closeSub(true, out)
 		case '(':
 			// The parser reads $(...) with the line, so an error at this ( exits bash.
-			_, stopped, lost, mode := innerRun(s.sub.s+"(", false)
+			_, stopped, lost, in := innerRun(s.sub.s+"(", false)
 			switch {
 			case stopped && !lost:
 				return s.comsubExit(out)
-			case mode == mFunc:
+			case in.mode == mFunc:
 				s.mode, s.seek = mFunc, ')'
+			case in.mode == mSeek && in.seek == '(':
+				s.mode, s.seek, s.subSeek = mSeek, '(', true // a subshell: its first token decides
 			default:
 				s.mode, s.seek = mSeek, ')'
 			}
-		case '\'', '"', '\\', '`', '$', '#':
+		case '#', '$', '\\':
+			if s.subError() {
+				return s.comsubExit(out)
+			}
+			switch {
+			case b == '$':
+				s.mode = mSubDollar
+			case b == '\\':
+				s.mode = mSubEsc
+			case s.subWordStart():
+				s.mode = mSubNote
+			default:
+				s.mode, s.seek = mSeek, ')'
+			}
+		case '\'', '"', '`':
 			// Only bash's full grammar finds the closing ) now; an end of file
 			// with no ) left is still certain: a syntax error.
 			if s.subError() {
@@ -446,6 +515,30 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		default:
 			s.sub = s.sub.add(str(b))
 		}
+	case mSubNote:
+		// parse_comsub reads $(...) with the real parser, so a ) in a comment
+		// does not close it; the comment's text does not matter.
+		if b == '\n' {
+			s.sub, s.mode = s.sub.add("\n"), mParen
+		}
+	case mSubDollar:
+		if isMeta(b) && b != '(' {
+			s.sub, s.mode = s.sub.add("$"), mParen // a $ before a blank or an operator is a plain word
+			return s.step(b, out)
+		}
+		s.mode, s.seek = mSeek, ')'
+		return s.step(b, out)
+	case mSubEsc:
+		switch {
+		case b == '\n' && s.subWordStart():
+			s.mode = mParen // a line continuation between words
+			return out
+		case b == '\n':
+			// Inside a word: $(}\<LF> makes bash exit, $(a\<LF>b) runs ab.
+			return s.lose(out) // shortcut: only the continuation between words is probed
+		}
+		s.mode, s.seek = mSeek, ')'
+		return s.step(b, out)
 	case mBack:
 		switch b {
 		case '`':
@@ -464,14 +557,30 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			s.sub = s.sub.add("\\" + str(b))
 		}
 	case mSeek:
-		if s.seek == '{' {
+		switch s.seek {
+		case '{', '(': // the first token of a group or of a subshell
 			switch {
 			case isBlank(b) || b == '\n':
 				return out
-			case b == ';' || b == '&' || b == '|':
-				return s.syntax(out) // "{ ;": a group needs a command first
+			case b == ';' || s.seek == '{' && (b == '&' || b == '|'):
+				return s.seekError(out) // "{ ;", "( ;": a list needs a command first
+			case b == '}':
+				s.seek = 'g' // a reserved word, if a blank or an operator follows
+				return out
+			case b == '(' && s.seek == '{':
+				s.seek = '(' // a subshell in the group
+				return out
 			}
-			s.seek = '}'
+			if s.seek == '{' {
+				s.seek = '}'
+			} else {
+				s.seek = ')'
+			}
+		case 'g':
+			if isMeta(b) {
+				return s.seekError(out) // "{ }", "( }"
+			}
+			return s.lose(out)
 		}
 		if b == s.seek || b == '(' || b == ')' {
 			return s.lose(out)
@@ -483,6 +592,10 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			s.esc = true
 		case b == ')':
 			return s.lose(out) // a function definition
+		case s.seek == ')' && (b == '\'' || b == '"' || b == '`'):
+			// The next token is quoted: bash reads it whole first, so only an end
+			// of file inside it is certain (an EOF error, not an exit).
+			s.mode, s.seek = mSeek, b
 		case s.seek == ')':
 			return s.comsubExit(out)
 		default:
@@ -545,8 +658,8 @@ func (s *state) blank(b byte, out []reader.Event) []reader.Event {
 	case b == '(':
 		switch {
 		case !s.scAny:
-			s.mode, s.seek = mSeek, ')' // a subshell
-		case s.scCmd && s.nwords == 1:
+			s.mode, s.seek = mSeek, '(' // a subshell
+		case (s.scCmd || s.bi != biNone) && s.nwords == 1:
 			s.mode, s.seek = mFunc, 0
 		default:
 			return s.syntax(out)
@@ -570,7 +683,7 @@ func (s *state) startWord() {
 	if s.nwords < 2 {
 		s.nwords++
 	}
-	if s.scCmd {
+	if s.scCmd || s.bi == biNoop {
 		s.wtype, s.mode = wArg, mWord
 	} else {
 		s.wtype, s.mode = wName, mName
@@ -596,8 +709,8 @@ func (s *state) word(b byte, out []reader.Event) []reader.Event {
 		s.mode, s.tilde = mTilde, ""
 		return out
 	}
-	if s.wtype == wAssign && b == '(' && s.val.s == "" && !s.lit && s.exp == 0 {
-		if assignClass[s.key] != aPlain {
+	if s.wtype == wAssign && b == '(' && s.val.s == "" && !s.lit && s.exp == 0 && !s.failed {
+		if assignClass[s.key] != aPlain || s.bi != biNone {
 			return s.lose(out) // an array of one of bash's own variables
 		}
 		s.mode, s.akey, s.wtype = mArr, s.key, wElem // NAME=( is an array
@@ -631,6 +744,9 @@ func (s *state) word(b byte, out []reader.Event) []reader.Event {
 	case '$':
 		s.dollar, s.cmdQuoted = true, true
 	default:
+		if b == '{' && s.wtype == wAssign && s.bi != biNone {
+			s.unknown() // a builtin's arguments get brace expansion: export A={a,b} sets A=b
+		}
 		s.add(b, rAssign)
 		if b == ':' && s.wtype == wAssign {
 			s.tildeOK = true
@@ -708,6 +824,8 @@ func (s *state) dollarByte(b byte, out []reader.Event) []reader.Event {
 		s.ret, s.mode = s.mode, mParam
 	case isNameStart(b):
 		s.ret, s.mode, s.pname = s.mode, mParam, str(b) // named decides the expansion
+	case (b == '@' || b == '*') && s.bi != biNone:
+		s.unknown() // how a builtin's NAME=value argument joins the positional parameters is not probed
 	case b >= '1' && b <= '9' || b == '@' || b == '*':
 		s.env(xVar)
 	case b == '#' || b == '$':
@@ -792,6 +910,8 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 				s.env(xFull)
 			case s.brace == bDigit && len(s.pname) > 1:
 				s.exp |= xSubst // only $1..$9 are ever set: ${10} and up are empty in both envs
+			case s.brace == bVar1 && s.bi != biNone:
+				s.unknown()
 			default:
 				s.env(xVar)
 			}
@@ -847,7 +967,7 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 // parameter_brace_expand_error). The whole file then depends on the environment.
 func (s *state) required(out []reader.Event) []reader.Event {
 	n := s.pname
-	if len(n) > maxName || special(n) || s.isSet(n) || s.abs1 || s.wtype == wAssign && strings.HasPrefix(s.key, n) {
+	if len(n) > maxName || special(n) || s.isSet(n) || inSet(s.unsets, n) || s.abs1 || s.wtype == wAssign && strings.HasPrefix(s.key, n) {
 		// Set by the file, unset in env1 too, or a key env1 may leave unchanged.
 		return s.lose(out)
 	}
@@ -894,6 +1014,11 @@ func (s *state) named(plain bool, out []reader.Event) []reader.Event {
 		return out
 	}
 	switch {
+	case !s.isSet(n) && inSet(s.unsets, n):
+		if !plain {
+			s.unknown()
+		}
+		s.exp |= xSubst // unset by the file: empty in both envs
 	case !s.isSet(n):
 		if plain {
 			s.env(xVar)
@@ -913,7 +1038,8 @@ func (s *state) named(plain bool, out []reader.Event) []reader.Event {
 // that value is not exact (Env, Unknown or an array).
 func (s *state) fileExpand(name string, rule uint8) {
 	v, ok := s.fileVal(name)
-	if !ok {
+	if !ok || s.bi != biNone && holds(s.sc.s, name) {
+		// A builtin's words are all expanded before it assigns any of them.
 		s.unknown()
 		return
 	}
@@ -1032,6 +1158,8 @@ func (s *state) tildeResolve() {
 	switch {
 	case s.tilde == "" && s.isSet("HOME"):
 		s.fileExpand("HOME", rTilde) // the file's own HOME (an empty one gives "")
+	case s.tilde == "" && inSet(s.unsets, "HOME"):
+		s.unknown() // bash falls back to the passwd entry
 	case s.tilde == "":
 		s.env(xFull) // $HOME
 		if s.wtype == wAssign && strings.HasPrefix(s.key, "HOME") {
@@ -1101,17 +1229,38 @@ func (s *state) execNow(rule uint8, out []reader.Event) []reader.Event {
 func (s *state) endWord(out []reader.Event) []reader.Event {
 	switch s.wtype {
 	case wName:
+		if s.bi != biNone {
+			if out = s.nameArg(out); s.mode == mLost {
+				return out
+			}
+			break
+		}
 		s.toCmd()
 		fallthrough
 	case wCmd:
 		switch {
+		case s.bi != biNone:
+			return s.lose(out) // a builtin argument that is not NAME or NAME=value: options, quotes, expansions
 		case !s.cmdQuoted && s.cmd == "}" && s.nwords == 1:
 			return s.syntax(out)
 		case !s.cmdQuoted && s.cmd == "{" && s.nwords == 1:
 			s.mode, s.seek = mSeek, '{' // a group: only a missing } or no command is certain
 			return out
-		case !s.lit && s.exp&xUnk != 0 || !s.cmdQuoted && reserved[s.cmd] && (s.nwords == 1 || s.cmd != "{" && s.cmd != "}"):
-			return s.lose(out) // a keyword, exec or .
+		case s.exp&xUnk != 0 && mayBeBuiltin(s.cmd) || !s.cmdQuoted && reserved[s.cmd] && (s.nwords == 1 || s.cmd != "{" && s.cmd != "}"):
+			return s.lose(out) // a keyword, exec or ., or a word that may spell a builtin
+		case builtins[s.cmd] != biNone:
+			if s.inner && s.cmd != ":" && s.cmd != "true" && s.cmd != "false" {
+				// It may print (echo, export alone): closeSub abstains. Read on as a
+				// command, so a later syntax error in the text is still found.
+				s.innerBI, s.scCmd, s.pexecRule = true, true, rCommand
+				break
+			}
+			if builtins[s.cmd] == biOther || s.exp != 0 || s.cmdQuoted || s.sc.s != "" {
+				// Not modelled; or the name holds an expansion (export$X is export in
+				// env0 only), is quoted, or follows assignments (temporary for a builtin).
+				return s.lose(out)
+			}
+			s.bi = builtins[s.cmd]
 		case !s.lit && s.exp&xFull == 0:
 			// The word expands to nothing (in env0 at least), so no command runs there.
 			s.scSoft = 1
@@ -1123,6 +1272,13 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 			s.pexecRule = rCommand
 		}
 	case wAssign:
+		if s.bi == biUnset || s.bi != biNone && (assignClass[s.key] != aPlain || inSet(s.ros, s.key)) {
+			return s.lose(out) // unset A=1; export of one of bash's own variables or a readonly one
+		}
+		if s.bi == biNone && inSet(s.ros, s.key) && !s.failed {
+			s.roLine = true // readonly: the assignment fails and bash drops the rest of the line
+			break
+		}
 		if c := assignClass[s.key]; c != aPlain && !s.failed {
 			var keep bool
 			if out, keep = s.specialAssign(c, out); s.mode == mLost {
@@ -1138,6 +1294,9 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		}
 		if !s.failed {
 			s.sc = put(s.sc, s.key, s.kind, s.val.s, s.vrule.s)
+			if s.bi == biReadonly && !s.discard && !inSet(s.ros, s.key) {
+				s.ros, s.biLine = addSet(s.ros, s.key), true
+			}
 		}
 	}
 	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, text{}, "", text{}, text{}, ""
@@ -1180,6 +1339,71 @@ func (s *state) specialAssign(c uint8, out []reader.Event) (o []reader.Event, ke
 	return s.lose(out), false // aMode, or an integer value that arithmetic may change
 }
 
+// mayBeBuiltin reports whether a command word whose literal bytes are lit
+// may, with unknown expansions added, spell a builtin or the name . : those
+// are at most 9 bytes of a-z, ':', '[' and '.'.
+func mayBeBuiltin(lit string) bool {
+	if len(lit) > 9 {
+		return false
+	}
+	for i := 0; i < len(lit); i++ {
+		if c := lit[i]; (c < 'a' || c > 'z') && c != ':' && c != '[' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// nameArg finishes a NAME argument of export, declare, typeset, readonly or
+// unset. export NAME does nothing to the environment: with set -a every name
+// the file set is exported already, and a name it did not set has no value in
+// env0 and its imported value in env1. Names bash sets itself (some held as
+// unexported shell variables) and the worker's own function are outside.
+func (s *state) nameArg(out []reader.Event) []reader.Event {
+	n := s.name.s
+	if special(n) || n == "_" || n == "command_not_found_handle" ||
+		s.bi == biUnset && (s.isSet(n) || inSet(s.ros, n)) {
+		return s.lose(out) // unset of a key the file set: reader.Run cannot delete it
+	}
+	switch {
+	case s.discard: // an earlier command of this line failed: this one never runs
+	case s.bi == biReadonly && !inSet(s.ros, n):
+		s.ros, s.biLine = addSet(s.ros, n), true
+	case s.bi == biUnset && !inSet(s.unsets, n):
+		s.unsets, s.biLine = addSet(s.unsets, n), true
+	}
+	return out
+}
+
+// seekError is a syntax error found while seeking: inside $(...) bash exits.
+func (s *state) seekError(out []reader.Event) []reader.Event {
+	if s.subSeek {
+		return s.comsubExit(out)
+	}
+	return s.syntax(out)
+}
+
+// subWordStart reports whether the $(... text read so far ends between words.
+func (s *state) subWordStart() bool {
+	return s.sub.s == "" || isMeta(s.sub.s[len(s.sub.s)-1])
+}
+
+// echoOut is the output of a $(...) or `...` text that is only `echo` and
+// plain words (no option, quote, expansion or glob byte): the words joined by
+// one space; the substitution strips the newline echo ends with.
+func echoOut(sub string) (string, bool) {
+	words := strings.FieldsFunc(sub, func(r rune) bool { return r == ' ' || r == '\t' })
+	if len(words) == 0 || words[0] != "echo" || len(words) > 1 && words[1][0] == '-' {
+		return "", false
+	}
+	for i := 0; i < len(sub); i++ {
+		if !isPlain(sub[i]) && !isBlank(sub[i]) {
+			return "", false
+		}
+	}
+	return strings.Join(words[1:], " "), true
+}
+
 // endSC finishes a simple command.
 func (s *state) endSC() {
 	if !s.discard {
@@ -1195,7 +1419,7 @@ func (s *state) endSC() {
 			s.pexec = true
 		}
 	}
-	s.sc, s.scAny, s.scCmd, s.scExec, s.scDiscard, s.scSoft, s.nwords = text{}, false, false, false, false, 0, 0
+	s.sc, s.scAny, s.scCmd, s.scExec, s.scDiscard, s.scSoft, s.nwords, s.bi = text{}, false, false, false, false, 0, 0, biNone
 }
 
 // flush runs the finished command line: its assignments and commands take effect.
@@ -1238,7 +1462,7 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 	if s.pexec {
 		out = append(out, ev(reader.OpExec, s.pexecRule))
 	}
-	s.pend, s.pexec, s.discard, s.roLine = text{}, false, false, false
+	s.pend, s.pexec, s.discard, s.roLine, s.biLine = text{}, false, false, false, false
 	s.mode = mBlank
 	return out
 }
@@ -1300,7 +1524,7 @@ func (s *state) end(out []reader.Event) []reader.Event {
 		return s.lose(out) // a backslash at end of file
 	}
 	switch s.mode {
-	case mParen:
+	case mParen, mSubNote, mSubDollar, mSubEsc:
 		if s.subError() {
 			return s.comsubExit(out)
 		}
@@ -1310,7 +1534,12 @@ func (s *state) end(out []reader.Event) []reader.Event {
 			return s.lose(out) // shortcut: end of file in a function header inside $( is not probed
 		}
 		return s.syntax(out)
-	case mSQ, mDQ, mAnsi, mAnsiEsc, mParenStart, mBack, mBackEsc, mBrace, mSeek, mArr:
+	case mSeek:
+		if s.seek == 'g' {
+			return s.lose(out) // shortcut: "( }" right at the end of file is not probed
+		}
+		return s.syntax(out)
+	case mSQ, mDQ, mAnsi, mAnsiEsc, mParenStart, mBack, mBackEsc, mBrace, mArr:
 		return s.syntax(out) // unexpected EOF while looking for the closing quote
 	case mArrEnd:
 		return s.arrEnd('\n', out)
@@ -1337,8 +1566,12 @@ func (s *state) end(out []reader.Event) []reader.Event {
 // from (parse_compound_assignment discards): the whole line is dropped, the rest
 // of the input line is skipped, and sourcing goes on.
 func (s *state) arrayError(bad byte, out []reader.Event) []reader.Event {
+	if s.biLine {
+		return s.lose(out) // readonly or unset already took effect, but the line never runs
+	}
 	*s = state{mode: mSkipLine, seek: bad, nulSkip: s.nulSkip, nuls: s.nuls,
-		defs: s.defs, arrs: s.arrs, dvals: s.dvals, abs1: s.abs1, ref: s.ref, unk: s.unk}
+		defs: s.defs, arrs: s.arrs, dvals: s.dvals, abs1: s.abs1, ref: s.ref, unk: s.unk,
+		ros: s.ros, unsets: s.unsets}
 	return append(out, ev(reader.OpWarn, rArrayError))
 }
 
@@ -1346,7 +1579,24 @@ func (s *state) arrayError(bad byte, out []reader.Event) []reader.Event {
 // subshell, so we read it with this same model. $(...) is parsed with the
 // line, so its syntax errors are the line's; `...` is parsed only when it runs.
 func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
-	exec, stopped, lost, _ := innerRun(s.sub.s, true)
+	if v, ok := echoOut(s.sub.s); ok {
+		s.sub, s.mode = text{}, s.ret
+		switch s.wtype {
+		case wAssign:
+			s.exp |= xFull
+			for i := 0; i < len(v); i++ {
+				s.add(v[i], rCmdSubst)
+			}
+		case wArg, wElem:
+		default:
+			return s.lose(out) // the output becomes a command word or a name
+		}
+		return out
+	}
+	if s.ros.s != "" || s.unsets.s != "" {
+		return s.lose(out) // the subshell inherits them; innerRun starts afresh
+	}
+	exec, stopped, lost, in := innerRun(s.sub.s, true)
 	s.sub, s.mode = text{}, s.ret
 	s.exp |= xSubst
 	switch {
@@ -1354,6 +1604,8 @@ func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
 		return s.lose(out)
 	case stopped && paren:
 		return s.comsubExit(out)
+	case in.innerBI:
+		return s.lose(out) // a builtin there may print: the output is not modelled
 	case exec:
 		return s.execNow(rCmdSubst, out)
 	}
@@ -1374,22 +1626,21 @@ func (s *state) comsubExit(out []reader.Event) []reader.Event {
 }
 
 // innerRun reads a substitution's text as a script. final: the text is complete,
-// so an error at its end (an open quote or group) counts too. mode is the mode
+// so an error at its end (an open quote or group) counts too. in is the state
 // the text ends in.
-func innerRun(src string, final bool) (exec, stopped, lost bool, mode uint8) {
-	s := state{lostStart: true}
+func innerRun(src string, final bool) (exec, stopped, lost bool, in state) {
+	s := state{lostStart: true, inner: true}
 	var evs []reader.Event
 	for i := 0; i < len(src) && s.mode != mDead; i++ {
 		if evs = s.step(src[i], evs); s.mode == mLost {
-			return false, false, true, mLost
+			return false, false, true, s
 		}
 	}
 	if s.mode != mDead && final {
 		if evs = s.end(evs); s.mode == mLost {
-			return false, false, true, mLost
+			return false, false, true, s
 		}
 	}
-	mode = s.mode
 	for _, e := range evs {
 		switch {
 		case e.Op == reader.OpExec:
@@ -1400,7 +1651,7 @@ func innerRun(src string, final bool) (exec, stopped, lost bool, mode uint8) {
 			lost = true
 		}
 	}
-	return exec, stopped, lost, mode
+	return exec, stopped, lost, s
 }
 
 // --- encoded assignment lists: kind, key length, key, value length, value, rules ---

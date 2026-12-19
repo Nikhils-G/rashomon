@@ -59,7 +59,7 @@ var table = []struct {
 	{"fact PASSWORD", "PASSWORD=p@ss#word$1\n", ok(val("PASSWORD", "p@ss#word$1"))},
 	{"fact PRIVATE_KEY", `PRIVATE_KEY="line1\nline2"` + "\n", ok(val("PRIVATE_KEY", `"line1\nline2"`))},
 	{"fact QUOTED", "QUOTED=\"abc\"\n", ok(val("QUOTED", `"abc"`))},
-	{"fact CMD", "CMD=$(echo ran-a-command)\n", ok(val("CMD", "$(echo ran-a-command)"))},
+	{"fact CMD", "CMD=$(whoami)\n", ok(val("CMD", "$(whoami)"))},
 	{"fact NOTE", "NOTE=hello # comment\n", ok(val("NOTE", "hello # comment"))},
 	{"spec no inline comment", "A=1 # x\n", ok(val("A", "1 # x"))},
 	{"spec export rejects", "export A=1\n", rejected},
@@ -140,7 +140,7 @@ func TestDemoFile(t *testing.T) {
 		t.Skip("demo.env:", err)
 	}
 	want := ok(val("PASSWORD", "p@ss#word$1"), val("PRIVATE_KEY", `"line1\nline2"`), val("QUOTED", `"abc"`),
-		val("CMD", "$(echo ran-a-command)"), val("NOTE", "hello # comment"))
+		val("CMD", "$(whoami)"), val("NOTE", "hello # comment"))
 	if got := reader.Run(m, src); !got.Equal(want) {
 		t.Errorf("demo.env: got %s", show(got))
 	}

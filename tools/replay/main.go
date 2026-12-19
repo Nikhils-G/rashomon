@@ -14,10 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/corpus"
@@ -85,12 +82,12 @@ type source struct {
 
 func newSource(hostile, demo string) source {
 	s := source{errs: map[string]error{}}
-	if d, err := familyD(hostile); err != nil {
+	if d, _, err := corpus.FamilyD(hostile); err != nil {
 		s.errs["D"] = err
 	} else {
 		s.Sources = append(s.Sources, d)
 	}
-	if f, err := familyF(demo); err != nil {
+	if f, err := corpus.FamilyF(demo); err != nil {
 		s.errs["F"] = err
 	} else {
 		s.Sources = append(s.Sources, f)
@@ -103,57 +100,4 @@ func (s source) File(family string, i int) ([]byte, error) {
 		return nil, fmt.Errorf("family %s: %w", family, err)
 	}
 	return s.Sources.File(family, i)
-}
-
-// factLines: keep in sync with oracle/run/families.go factLines.
-var factLines = []string{
-	`PASSWORD=p@ss#word$1`,
-	`PRIVATE_KEY="line1\nline2"`,
-	`QUOTED="abc"`,
-	`CMD=$(echo ran-a-command)`,
-	`NOTE=hello # comment`,
-}
-
-// familyF mirrors oracle/run/families.go familyF: cases 0-4 are each fact
-// line alone as "<line>\n", case 5 is the whole demo file.
-func familyF(demo string) (corpus.Family, error) {
-	whole, err := os.ReadFile(demo)
-	if err != nil {
-		return corpus.Family{}, err
-	}
-	files := make([][]byte, 0, len(factLines)+1)
-	for _, l := range factLines {
-		if !strings.Contains(string(whole), l+"\n") {
-			return corpus.Family{}, fmt.Errorf("%s no longer holds the line %q", demo, l)
-		}
-		files = append(files, []byte(l+"\n"))
-	}
-	files = append(files, whole)
-	return corpus.Family{Name: "F", Count: len(files), File: func(i int) []byte { return files[i] }}, nil
-}
-
-// familyD mirrors oracle/run/families.go familyD: every regular *.env under
-// dir, in sorted full-path order.
-func familyD(dir string) (corpus.Family, error) {
-	var paths []string
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() && strings.HasSuffix(p, ".env") {
-			paths = append(paths, p)
-		}
-		return nil
-	})
-	if err != nil {
-		return corpus.Family{}, err
-	}
-	sort.Strings(paths)
-	files := make([][]byte, len(paths))
-	for i, p := range paths {
-		if files[i], err = os.ReadFile(p); err != nil {
-			return corpus.Family{}, err
-		}
-	}
-	return corpus.Family{Name: "D", Count: len(files), File: func(i int) []byte { return files[i] }}, nil
 }

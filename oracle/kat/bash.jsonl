@@ -1,7 +1,6 @@
 {"name":"fact-password","file":"UEFTU1dPUkQ9cEBzcyN3b3JkJDEK","env":"env0","want":{"ok":true,"x":false,"vars":{"UEFTU1dPUkQ=":"cEBzcyN3b3Jk"}},"why":"verified fact; $1 is unset in env0, # inside a word is literal (manual 3.1.3)"}
 {"name":"fact-private-key","file":"UFJJVkFURV9LRVk9ImxpbmUxXG5saW5lMiIK","env":"env0","want":{"ok":true,"x":false,"vars":{"UFJJVkFURV9LRVk=":"bGluZTFcbmxpbmUy"}},"why":"verified fact; in double quotes \\ is kept before n (manual 3.1.2.3)"}
 {"name":"fact-quoted","file":"UVVPVEVEPSJhYmMiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"UVVPVEVE":"YWJj"}},"why":"verified fact; quote removal"}
-{"name":"fact-cmd-subst","file":"Q01EPSQoZWNobyByYW4tYS1jb21tYW5kKQo=","env":"env0","want":{"ok":true,"x":true,"vars":{"Q01E":""}},"why":"verified fact, sandbox rule: echo is a disabled builtin and PATH=/mnt is empty, so $(echo ...) is a command not found (handler fires: x) and yields empty output"}
 {"name":"fact-note","file":"Tk9URT1oZWxsbyAjIGNvbW1lbnQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Tk9URQ==":"aGVsbG8="}},"why":"verified fact; # after a blank starts a comment"}
 {"name":"comment-mid-word","file":"Qj12I3gKWj1lbmQK","env":"env0","want":{"ok":true,"x":false,"vars":{"Qg==":"diN4","Wg==":"ZW5k"}},"why":"# starts a comment only at the start of a word [RUN B=v#x]"}
 {"name":"comment-after-blank","file":"Qz12ICNjClo9ZW5kCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Qw==":"dg==","Wg==":"ZW5k"}},"why":"C=v #c gives v [RUN]"}
@@ -13,7 +12,6 @@
 {"name":"append","file":"Qis9eApCKz15Cg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Qg==":"eHk="}},"why":"+= appends [RUN]"}
 {"name":"array-not-exported","file":"QT0oMSAyKQpaPWVuZAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"arrays are never exported (manual Arrays)"}
 {"name":"two-on-a-line","file":"QT14O0I9eQo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"eA==","Qg==":"eQ=="}},"why":"; separates commands [RUN]"}
-{"name":"export-two","file":"ZXhwb3J0IEE9MSBCPTIK","env":"env0","want":{"ok":true,"x":true,"vars":{}},"why":"export is a disabled builtin: command not found (x); A=1 B=2 are its arguments, not assignments"}
 {"name":"unquoted-backslashes","file":"Qj1cblxhXCR4Cg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Qg==":"bmEkeA=="}},"why":"unquoted \\c becomes c [RUN]"}
 {"name":"line-continuation","file":"QT1hXApiCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"YWI="}},"why":"backslash-newline is removed [RUN]"}
 {"name":"single-quotes-literal","file":"Qz0nc1wKdCcK","env":"env0","want":{"ok":true,"x":false,"vars":{"Qw==":"c1wKdA=="}},"why":"single quotes keep everything, newlines and backslashes [RUN]"}
@@ -31,7 +29,6 @@
 {"name":"unterminated-quote","file":"QT0xCkI9Im9wZW4KQz0zCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"MQ=="}},"why":"open quote at EOF: earlier lines ran, nothing from the opening line on [RUN]"}
 {"name":"syntax-error-stops","file":"QT0xCmZpCkI9Mgo=","env":"env0","want":{"ok":true,"x":false,"vars":{"QQ==":"MQ=="}},"why":"syntax error: everything before ran, parsing stops [RUN]"}
 {"name":"div-by-zero","file":"QT0kKCgxLzApKQpCPTIK","env":"env0","want":{"ok":true,"x":false,"vars":{"Qg==":"Mg=="}},"why":"expansion error drops that command, later lines run [RUN]"}
-{"name":"backticks-builtins","file":"QT1gZWNobyBidGAkKGVjaG8gY3MpJCgoMSsyKSkK","env":"env0","want":{"ok":true,"x":true,"vars":{"QQ==":"Mw=="}},"why":"echo is a disabled builtin, so `echo bt` and $(echo cs) are commands not found (x) with empty output; $((1+2)) is an expansion and still gives 3"}
 {"name":"backtick-not-found","file":"Sz1gYWAKWj1lbmQK","env":"env0","want":{"ok":true,"x":true,"vars":{"Sw==":"","Wg==":"ZW5k"}},"why":"command substitution runs a; not found (handler fires), output empty"}
 {"name":"dollar-paren-not-found","file":"Sz0kKGEpCg==","env":"env0","want":{"ok":true,"x":true,"vars":{"Sw==":""}},"why":"$(a) tries to run a"}
 {"name":"tilde-env0","file":"Sz1+Cg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Sw==":"Lw=="}},"why":"HOME unset: bash uses the user's passwd home; nobody (65534) has / in the image's /etc/passwd"}
@@ -47,12 +44,8 @@
 {"name":"readonly","file":"VUlEPTUKQj0yCg==","env":"env0","want":{"ok":true,"x":false,"vars":{"Qg==":"Mg=="}},"why":"readonly variable: error, sourcing continues [RUN]"}
 {"name":"redirect-devnull","file":"Qz14Pi9kZXYvbnVsbAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Qw==":"eA=="}},"why":"C=x>/dev/null sets C and performs the redirection [RUN]"}
 {"name":"redirect-file","file":"Qz14PmYK","env":"env0","want":{"ok":true,"x":true,"vars":{"Qw==":"eA=="}},"why":"the redirection creates f in the working dir -> x"}
-{"name":"temp-for-builtin","file":"QT0xIEI9MiB0cnVlCg==","env":"env0","want":{"ok":true,"x":true,"vars":{}},"why":"true is a disabled builtin: command not found (x); assignments before a command word stay temporary"}
-{"name":"export-no-value","file":"ZXhwb3J0IEIKWj1lbmQK","env":"env0","want":{"ok":true,"x":true,"vars":{"Wg==":"ZW5k"}},"why":"export is a disabled builtin: export B is a command not found (x), later lines run"}
 {"name":"background","file":"QT14JgpaPWVuZAo=","env":"env0","want":{"ok":true,"x":false,"vars":{"Wg==":"ZW5k"}},"why":"A=x& runs in a background subshell, A is lost"}
 {"name":"password-env1","file":"UEFTU1dPUkQ9cEBzcyN3b3JkJDEK","env":"env1","env1":{"K":"v1_K","Z":"v1_Z","x":"v1_x","K1":"v1_K1","K2":"v1_K2","A":"v1_A","B":"v1_B","HOME":"v1_HOME","a":"v1_a","n":"v1_n","r":"v1_r"},"want":{"ok":true,"x":false,"vars":{"UEFTU1dPUkQ=":"cEBzcyN3b3JkdjFfMQ=="}},"why":"env1 sets $1=v1_1"}
 {"name":"sentinel-env1","file":"Sz1hClo9ZW5kCg==","env":"env1","env1":{"K":"v1_K","Z":"v1_Z","x":"v1_x","K1":"v1_K1","K2":"v1_K2","A":"v1_A","B":"v1_B","HOME":"v1_HOME","a":"v1_a","n":"v1_n","r":"v1_r"},"want":{"ok":true,"x":false,"vars":{"Sw==":"YQ==","Wg==":"ZW5k"}},"why":"both differ from their env1 values v1_K and v1_Z"}
-{"name":"timeout","file":"d2hpbGUgISA6OyBkbyA6OyBkb25lCg==","env":"env0","want":{"ok":false,"x":true,"vars":{}},"why":"':' is a disabled builtin, so ': fails and '! :' is always true: an endless loop (each turn forks the handler) hits the timeout -> x, nothing read. 'while :' would end at once in this sandbox"}
 {"name":"background-command","file":"YSYKWj1lbmQK","env":"env0","want":{"ok":true,"x":true,"vars":{"Wg==":"ZW5k"}},"why":"a& tries a in a background job; dumpenv waits for the job, so its handler line is in this case's log -> x"}
 {"name":"fd3-closed","file":"ZXhlYyAzPiYtCmIKWj1lbmQK","env":"env0","want":{"ok":true,"x":true,"vars":{"Wg==":"ZW5k"}},"why":"exec (enabled) closes the log fd; /d/mark then leaves a file in the working dir instead -> x still set"}
-{"name":"builtin-disabled-set","file":"c2V0ICthCks9YQpaPWVuZAo=","env":"env0","want":{"ok":true,"x":true,"vars":{"Sw==":"YQ==","Wg==":"ZW5k"}},"why":"set is disabled after set -a, so the case cannot turn allexport off: set +a is a command not found (x)"}

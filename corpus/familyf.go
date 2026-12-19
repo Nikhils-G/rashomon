@@ -15,7 +15,7 @@ var FactLines = []string{
 	`PASSWORD=p@ss#word$1`,
 	`PRIVATE_KEY="line1\nline2"`,
 	`QUOTED="abc"`,
-	`CMD=$(echo ran-a-command)`,
+	`CMD=$(whoami)`,
 	`NOTE=hello # comment`,
 }
 

@@ -23,8 +23,8 @@ func TestTargetValue(t *testing.T) {
 		reader, src, key, want, err string
 	}{
 		{"python-dotenv", "K=v w\n", "K", "v w", ""},
-		{"bash", "CMD=$(echo ran-a-command)\nB=x\n", "CMD", "", "runs a command"},
-		{"bash", "B=x\nCMD=$(echo ran-a-command)\n", "B", "", "runs a command"},
+		{"bash", "CMD=$(whoami)\nB=x\n", "CMD", "", "runs a command"},
+		{"bash", "B=x\nCMD=$(whoami)\n", "B", "", "runs a command"},
 		{"bash", "A=1 | sh\nK=v\n", "K", "", "abstains"},
 		{"compose", "K=${C:?boom}\n", "K", "", "not as a value"},
 		{"python-dotenv", "K\n", "K", "", "not as a value"},

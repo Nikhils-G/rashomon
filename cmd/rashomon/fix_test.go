@@ -68,7 +68,7 @@ func TestFixGolden(t *testing.T) {
 	if string(after) != string(before) {
 		t.Fatal("a dry run changed the file")
 	}
-	for _, v := range []string{"p@ss#word$1", "word", "line1", "ran-a-command", "abc", "hello"} {
+	for _, v := range []string{"p@ss#word$1", "word", "line1", "whoami", "abc", "hello"} {
 		if strings.Contains(out, v) {
 			t.Errorf("value bytes %q printed without --show-values", v)
 		}

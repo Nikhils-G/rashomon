@@ -1,16 +1,17 @@
 //go:build real
 
-// Proofs for the bash sandbox v2 (oracle/harness/bash-v2), run against the real
+// Proofs for the bash sandbox v2 (oracle/harness/bash since the swap from v1), run against the real
 // harness in docker, one container at a time:
 //
 //	TestKAT      oracle/kat/bash.jsonl and bash-v2-extra.jsonl, with a negative control
 //	TestRecords  family A 0..8420 and family F: the bash reader line equals the committed record
-//	TestFamilyD  every D fixture through v1 and v2; lists the cases whose bash reading changes
+//	TestFamilyD  every D fixture: the bash reader line equals the committed record
+//	TestModelV2  every D fixture and family F through v2 (two passes), against the bash model
 //
 // Shards are written here with wire.WriteShard (PROTOCOL shard layout) and runs
 // are merged with copies of the driver's merge rules, so the running driver and
-// its lock are never touched. RASHOMON_KAT_HARNESS=oracle/harness/bash runs
-// TestKAT against v1 instead (the v2 extra cases must then fail).
+// its lock are never touched. RASHOMON_KAT_HARNESS=PATH runs TestKAT against
+// another bash harness.
 //
 // Run: GOMAXPROCS=2 go test -tags real -count=1 -timeout 2h ./oracle/sh2 -run TestKAT -v
 package sh2
@@ -30,16 +31,14 @@ import (
 	"time"
 
 	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/models/bash"
 	"github.com/Nikhils-G/rashomon/oracle/run/wire"
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
 const root = "../.."
 
-var (
-	v1 = filepath.Join(root, "oracle", "harness", "bash")
-	v2 = filepath.Join(root, "oracle", "harness", "bash-v2")
-)
+var v2 = filepath.Join(root, "oracle", "harness", "bash")
 
 // runHarness runs one harness on one shard of cases in one env and times it.
 func runHarness(t *testing.T, harness, env string, cs []wire.Case) ([]wire.Result, float64) {
@@ -225,18 +224,17 @@ func flipOneByte(w want) want {
 
 // --- records ---------------------------------------------------------------
 
-// bashLines runs a family slice through harness in env0 and env1, twice (the
-// records were made with -twice), merges like the driver and returns the bash
-// reader line of every case plus the cases/s of the first pass.
-func bashLines(t *testing.T, harness string, fam corpus.Family, from, to, passes int) ([][]byte, float64) {
+// bashOutcomes runs a family slice through harness in env0 and env1, passes
+// times, and merges like the driver; ok is false where two passes disagree
+// on ok or x (the driver quarantines those).
+func bashOutcomes(t *testing.T, harness string, fam corpus.Family, from, to, passes int) (outs []reader.Outcome, ok []bool, rate float64) {
 	t.Helper()
 	cs := make([]wire.Case, to-from)
 	for i := range cs {
 		f := fam.File(from + i)
 		cs[i] = wire.Case{ID: corpus.CaseID(fam.Name, from+i), File: f, Env1: wire.Env1(f)}
 	}
-	var outs [][]reader.Outcome
-	var rate float64
+	outs, ok = make([]reader.Outcome, len(cs)), make([]bool, len(cs))
 	for p := 0; p < passes; p++ {
 		r0, s0 := runHarness(t, harness, "env0", cs)
 		r1, s1 := runHarness(t, harness, "env1", cs)
@@ -245,21 +243,29 @@ func bashLines(t *testing.T, harness string, fam corpus.Family, from, to, passes
 		if p == 0 {
 			rate = r
 		}
-		o := make([]reader.Outcome, len(cs))
 		for i := range cs {
-			o[i] = merge(r0[i], r1[i])
+			o := merge(r0[i], r1[i])
+			if p == 0 {
+				outs[i], ok[i] = o, true
+			} else if ok[i] {
+				outs[i], ok[i] = mergeRuns(outs[i], o)
+			}
 		}
-		outs = append(outs, o)
 	}
-	lines := make([][]byte, len(cs))
-	for i, c := range cs {
-		rec := corpus.Record{Case: c.ID, Out: map[string]reader.Outcome{}}
-		o, ok := outs[0][i], true
-		for p := 1; p < passes && ok; p++ {
-			o, ok = mergeRuns(o, outs[p][i])
-		}
-		if ok {
-			rec.Out["bash"] = o
+	return outs, ok, rate
+}
+
+// bashLines runs a family slice through harness in env0 and env1, twice (the
+// records were made with -twice), merges like the driver and returns the bash
+// reader line of every case plus the cases/s of the first pass.
+func bashLines(t *testing.T, harness string, fam corpus.Family, from, to, passes int) ([][]byte, float64) {
+	t.Helper()
+	outs, ok, rate := bashOutcomes(t, harness, fam, from, to, passes)
+	lines := make([][]byte, len(outs))
+	for i := range outs {
+		rec := corpus.Record{Case: corpus.CaseID(fam.Name, from+i), Out: map[string]reader.Outcome{}}
+		if ok[i] {
+			rec.Out["bash"] = outs[i]
 		}
 		lines[i] = rec.ReaderLine("bash")
 	}
@@ -313,10 +319,7 @@ func TestRecords(t *testing.T) {
 	rec := recordedLines(t, filepath.Join(root, "testdata/real/A-0000000-0168421.jsonl.gz"), n)
 	got, r2 := bashLines(t, v2, a, 0, n, 2)
 	same(t, "A 0..8420", got, rec)
-	if os.Getenv("RASHOMON_SKIP_V1_SPEED") == "" { // (d): v1 on the same shard, one pass
-		_, r1 := bashLines(t, v1, a, 0, n, 1)
-		t.Logf("speed on A 0..8420: v1 %.0f, v2 %.0f case-runs/s (v2/v1 = %.3f)", r1, r2, r2/r1)
-	}
+	t.Logf("speed on A 0..8420: %.0f case-runs/s", r2)
 
 	f, err := corpus.FamilyF(filepath.Join(root, "demo.env"))
 	if err != nil {
@@ -327,23 +330,51 @@ func TestRecords(t *testing.T) {
 }
 
 func TestFamilyD(t *testing.T) {
+	d, _, err := corpus.FamilyD(filepath.Join(root, "testdata", "hostile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := bashLines(t, v2, d, 0, d.Count, 2)
+	same(t, "D", got, recordedLines(t, filepath.Join(root, "testdata/real/D-0000000-0000204.jsonl.gz"), d.Count))
+}
+
+// TestModelV2: the bash model against v2's readings of every D fixture and of
+// family F (the five demo.env lines and the whole file): exact or abstaining,
+// never wrong.
+func TestModelV2(t *testing.T) {
 	d, paths, err := corpus.FamilyD(filepath.Join(root, "testdata", "hostile"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	g1, _ := bashLines(t, v1, d, 0, d.Count, 2)
-	g2, _ := bashLines(t, v2, d, 0, d.Count, 2)
-	if rec := filepath.Join(root, "testdata/real/D-0000000-0000204.jsonl.gz"); d.Count == 204 {
-		same(t, "D v1 now vs records", g1, recordedLines(t, rec, 204)) // sanity: v1 is reproducible
+	f, err := corpus.FamilyF(filepath.Join(root, "demo.env"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	changed := 0
-	for i := range g1 {
-		if !bytes.Equal(g1[i], g2[i]) {
-			changed++
-			t.Logf("CHANGED D/%07d %s\n  v1: %s\n  v2: %s", i, paths[i], g1[i], g2[i])
+	for _, fam := range []corpus.Family{d, f} {
+		outs, ok, _ := bashOutcomes(t, v2, fam, 0, fam.Count, 2)
+		matched, unknown, unstable := 0, 0, 0
+		for i, real := range outs {
+			name := corpus.CaseID(fam.Name, i)
+			if fam.Name == "D" {
+				name += " " + paths[i]
+			}
+			if !ok[i] {
+				unstable++
+				continue
+			}
+			got := reader.Run(bash.Machine{}, fam.File(i))
+			match, abstain := corpus.CompareOutcome(real, got)
+			switch {
+			case !match:
+				t.Errorf("%s: model %+v, real (v2, env0+env1) %+v", name, got, real)
+			case abstain:
+				unknown++
+			default:
+				matched++
+			}
 		}
+		t.Logf("family %s through v2: %d matched, %d unknown, %d unstable between passes, of %d", fam.Name, matched, unknown, unstable, fam.Count)
 	}
-	t.Logf("family D: %d of %d bash readings change under v2", changed, d.Count)
 }
 
 // --- copies of oracle/run/driver.go merge and mergeRuns (package main there) ---

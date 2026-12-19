@@ -1,5 +1,5 @@
 // Package sh holds the parts of the bash harness shared by the in-container
-// worker (oracle/sh/worker) and the host-side converter (oracle/sh/effect):
+// worker (oracle/sh2/worker) and the host-side converter (oracle/sh/effect):
 // the shard layout and envs of docs/PROTOCOL.md, the NUL-framed record the
 // worker prints, and the effect rule. Nothing here executes case content.
 //

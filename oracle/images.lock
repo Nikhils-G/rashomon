@@ -19,5 +19,5 @@ version npm-dotenv npm-dotenv: dotenv 18.0.10 node v24.19.0 image sha256:f90be59
 version node-env-file node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe
 version compose github.com/compose-spec/compose-go/v2 v2.9.1 go1.26.6
 version docker-run github.com/docker/cli v29.1.3+incompatible go1.26.6
-version bash bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e
+version bash bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e sandbox v2 noexec.so sha256:58d2e12ade155388e29df6f5adbc8933246fd9bc779ef92191328dbc0daff9ab
 version systemd libsystemd-shared 255.4-1ubuntu8.19
