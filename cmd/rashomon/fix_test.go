@@ -191,7 +191,7 @@ func TestFixReal(t *testing.T) {
 func TestFixExitCodes(t *testing.T) {
 	realModels(t)
 	p := copyDemo(t)
-	dup := writeEnv(t, "A=1\nA=2\nB=x\n")
+	dup := writeEnv(t, "A=1\nA='2 3'\nB=x\n") // a duplicate the readers resolve differently
 	bad := writeEnv(t, "K=\xff\n")
 	for _, c := range []struct {
 		args []string
@@ -205,7 +205,7 @@ func TestFixExitCodes(t *testing.T) {
 		{[]string{"fix", p + ".nope", "--as", "bash"}, exitInput},
 		{[]string{"fix", bad, "--as", "docker-run"}, exitInput},
 		{[]string{"fix", p, "--as", "bash", "--max-bytes", "3"}, exitLimit},
-		{[]string{"fix", dup, "--as", "python-dotenv", "--for", "python-dotenv,systemd"}, exitUndecided},
+		{[]string{"fix", dup, "--as", "python-dotenv", "--for", "python-dotenv,docker-run"}, exitUndecided},
 		{[]string{"split", p}, exitUsage},
 		{[]string{"split", dup, "--as", "python-dotenv"}, exitUndecided},
 		{[]string{"fix", "--help"}, exitAgree},

@@ -152,12 +152,11 @@ SAT: every reader reads this line as that value
   shortest within the fragment, over all 256 bytes; 11581 states searched
 $ rashomon prove demo.env --key PASSWORD --as python-dotenv --for docker-run,npm-dotenv --cert pw.cert.json
 prove: demo.env
-key: PASSWORD, as python-dotenv reads it (len=11 fp=e2edd3)
+key: PASSWORD, as python-dotenv reads it (len=11 fp=516d55)
 readers: npm-dotenv docker-run
 
-IMPOSSIBLE: no single line works for all these readers
-  minimal conflicting sets:
-    npm-dotenv docker-run
+IMPOSSIBLE: no single line works for all these readers; the smallest such sets:
+    no single line works for {npm-dotenv docker-run}
   certificate: pw.cert.json (one per minimal set, each checked by certcheck)
   the certificate reveals the value: keep it private (written with mode 0600)
 $ rashomon verify-cert demo.env --key PASSWORD --cert pw.cert.json
@@ -193,16 +192,16 @@ minimum: 2 file(s)
     omitted (no reader of this file can hold the value): PRIVATE_KEY
 
 why not fewer files: every layout with fewer than 2 puts one of these in one file
-  CMD: {docker-run bash} have no common spelling (certificate checked)
-  PASSWORD: {npm-dotenv docker-run} have no common spelling (certificate checked)
-  PASSWORD: {node-env-file docker-run} have no common spelling (certificate checked)
-  PASSWORD: {docker-run bash} have no common spelling (certificate checked)
+  CMD: no single line works for {docker-run bash} (certificate checked)
+  PASSWORD: no single line works for {npm-dotenv docker-run} (certificate checked)
+  PASSWORD: no single line works for {node-env-file docker-run} (certificate checked)
+  PASSWORD: no single line works for {docker-run bash} (certificate checked)
   PRIVATE_KEY: {docker-run} can never hold the value (certificate checked), {python-dotenv npm-dotenv node-env-file compose bash systemd} can
 ```
 
 ### fix
 
-Rewrites the values that must change, with spellings from `prove`, and keeps every other byte (comments, order, blank lines, line endings). Every file is read back by the models before it can be written; the default is a dry run, `--write` writes, `--stdout` prints. `--write` replaces FILE only if it still holds the bytes that were read, and refuses to replace an existing sibling such as `demo.env.docker-run` unless `--force` is given. Without `--split` an IMPOSSIBLE key stops it:
+Rewrites the values that must change, with spellings from `prove`, and keeps every other byte (comments, order, blank lines, line endings), except that an inline comment on a rewritten line moves to its own line just above it. Every file is read back by the models before it can be written; the default is a dry run, `--write` writes, `--stdout` prints. `--write` replaces FILE only if it still holds the bytes that were read, and refuses to replace an existing sibling such as `demo.env.docker-run` unless `--force` is given. Without `--split` an IMPOSSIBLE key stops it:
 
 ```console
 $ rashomon fix demo.env --as python-dotenv
@@ -212,11 +211,11 @@ readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
 values: hidden (--show-values prints the new lines)
 
 file demo.env: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
-  CMD          IMPOSSIBLE  no spelling works for every reader of this file; minimal conflicts: {docker-run bash} (--split gives them separate files)
-  NOTE         REWRITTEN   line len=20 fp=c2d6e7
-  PASSWORD     IMPOSSIBLE  no spelling works for every reader of this file; minimal conflicts: {npm-dotenv docker-run} {node-env-file docker-run} {docker-run bash} (--split gives them separate files)
-  PRIVATE_KEY  IMPOSSIBLE  no spelling works for every reader of this file; minimal conflicts: {docker-run} (--split gives them separate files)
-  QUOTED       REWRITTEN   line len=10 fp=07fe14
+  CMD          IMPOSSIBLE  no single line works for {docker-run bash} (--split gives them separate files)
+  NOTE         REWRITTEN   line len=20 fp=624264
+  PASSWORD     IMPOSSIBLE  no single line works for {npm-dotenv docker-run}, {node-env-file docker-run}, {docker-run bash} (--split gives them separate files)
+  PRIVATE_KEY  IMPOSSIBLE  no single line works for {docker-run} (--split gives them separate files)
+  QUOTED       REWRITTEN   line len=10 fp=be4989
   not fixable as one file: an IMPOSSIBLE key stays as it is
 nothing written
 $ rashomon fix demo.env --as python-dotenv --split
@@ -227,14 +226,14 @@ values: hidden (--show-values prints the new lines)
 layout: 2 file(s), the minimum
 
 file demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
-  CMD          REWRITTEN   line len=27 fp=e64065
-  NOTE         REWRITTEN   line len=20 fp=4a8d8c
-  PASSWORD     REWRITTEN   line len=22 fp=f126a4
-  PRIVATE_KEY  REWRITTEN   line len=25 fp=051ee7
+  CMD          REWRITTEN   line len=27 fp=d983c8
+  NOTE         REWRITTEN   line len=20 fp=38642c
+  PASSWORD     REWRITTEN   line len=22 fp=c38e0e
+  PRIVATE_KEY  REWRITTEN   line len=25 fp=7785d0
   QUOTED       KEPT
   model read-back: every reader reads every key as intended
   wire it in:
-    python-dotenv  dotenv.load_dotenv("demo.env")
+    python-dotenv  dotenv.load_dotenv("demo.env", override=True)
     npm-dotenv     require("dotenv").config({ path: "demo.env" })
     node-env-file  node --env-file=demo.env app.js
     compose        env_file: demo.env
@@ -243,19 +242,19 @@ file demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
 
 file demo.env.docker-run: docker-run
   CMD          KEPT
-  NOTE         REWRITTEN   line len=20 fp=4a8d8c
+  NOTE         REWRITTEN   line len=20 fp=38642c
   PASSWORD     KEPT
   PRIVATE_KEY  OMITTED     no reader of this file can hold the value (a one-reader proof each, certificate checked); pass it another way (docker run -e, or base64)
-  QUOTED       REWRITTEN   line len=10 fp=04c09b
+  QUOTED       REWRITTEN   line len=10 fp=a01c18
   model read-back: every reader reads every key as intended
   wire it in:
     docker-run     docker run --env-file demo.env.docker-run IMAGE
 
 why not fewer files: every layout with fewer than 2 puts one of these in one file
-  CMD: {docker-run bash} have no common spelling (certificate checked)
-  PASSWORD: {npm-dotenv docker-run} have no common spelling (certificate checked)
-  PASSWORD: {node-env-file docker-run} have no common spelling (certificate checked)
-  PASSWORD: {docker-run bash} have no common spelling (certificate checked)
+  CMD: no single line works for {docker-run bash} (certificate checked)
+  PASSWORD: no single line works for {npm-dotenv docker-run} (certificate checked)
+  PASSWORD: no single line works for {node-env-file docker-run} (certificate checked)
+  PASSWORD: no single line works for {docker-run bash} (certificate checked)
   PRIVATE_KEY: {docker-run} can never hold the value (certificate checked), {python-dotenv npm-dotenv node-env-file compose bash systemd} can
 dry run: nothing written (--write writes demo.env and demo.env.docker-run)
 ```
@@ -293,9 +292,8 @@ compose              8629          0          2    0.02%            0
 docker-run           8631          0          0    0.00%            0
 bash                 8576          0         55    0.64%            0
 systemd              8631          0          0    0.00%            0
-digests (one per family, chunk and reader): 0 covered by records, 0 recomputed and matched, 0 differ, 0 undecided (the reader's model read Unknown), 0 unchecked
 mismatches: 0
-PASS: no model disagrees with a real reading (60 readings abstained) (2.3 s)
+PASS: no model disagrees with a real reading (60 readings abstained) (1.6 s)
 ```
 
 ### spot
@@ -458,7 +456,7 @@ Rashomon has no SARIF output, editor integration or format conversion.
 
 Package by package: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the real programs are run and compared: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-**Size.** About 16,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 12,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,600 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
+**Size.** About 17,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 12,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,700 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
 
 Regenerating the generated files, and re-recording:
 

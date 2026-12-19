@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"io"
@@ -24,6 +25,10 @@ import (
 )
 
 const fixUsage = `usage: rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--force] [--real] [--harness DIR] [--show-values] [--timeout D] [--max-bytes N]
+exit: 0 every key fixed (NO_INTENT ones left alone) and read back, 1 not fixable (an IMPOSSIBLE key
+without --split, a failed read-back, or a --real mismatch), 2 unreadable
+input or a file not written, 3 over --max-bytes, 4 usage error, 5 some key
+UNDECIDED (or the layout maybe not the minimum, or --real could not verify).
 `
 
 // fixLimits bounds every prover search of fix and split; a variable for tests.
@@ -92,7 +97,9 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 	}
 	lim := fixLimits
 	lim.Deadline, in.timeout = time.Now().Add(*timeout), *timeout
+	stop := progress(stderr, name, *timeout)
 	in.res, err = fixPlan(in.src, fix.Options{Truth: in.as, Readers: in.ms, Split: *splitFiles, Limits: lim})
+	stop()
 	if err != nil {
 		return fail(exitInput, "%s: %v", report.Escape(in.path), err)
 	}
@@ -302,7 +309,7 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 			}
 			continue
 		}
-		b.WriteString("  model read-back: every reader reads every key as intended\n  wire it in:\n")
+		b.WriteString("  " + readBackLine(f) + "\n  wire it in:\n")
 		for _, m := range f.Readers {
 			fmt.Fprintf(b, "    %-13s  %s\n", m.Name(), wiring(m.Name(), filePath(in, f)))
 		}
@@ -313,21 +320,52 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 	return exit
 }
 
+var reference = regexp.MustCompile(`\$\{[^}\n]*\}`)
+
+// expanded names every ${NAME} of the old line that the new one no longer
+// holds: the value is now a literal, so a later change to NAME does not reach it.
+func expanded(k fix.Key) string {
+	var gone []string
+	for _, r := range reference.FindAll(k.Old, -1) {
+		if !bytes.Contains(k.Entry, r) && !slices.Contains(gone, report.Escape(string(r))) {
+			gone = append(gone, report.Escape(string(r)))
+		}
+	}
+	if len(gone) == 0 {
+		return ""
+	}
+	return "; expanded " + strings.Join(gone, " ") + ": the reference is gone"
+}
+
+// readBackLine says exactly what the model read-back checked (fix.readBack):
+// every kept, rewritten or omitted key. A key left untouched (UNDECIDED,
+// NO_INTENT) is not checked, so it is named rather than claimed.
+func readBackLine(f fix.File) string {
+	var open []string
+	for _, k := range f.Keys {
+		if k.Status != fix.Kept && k.Status != fix.Rewritten && k.Status != fix.Omitted {
+			open = append(open, report.KeyText(k.Key))
+		}
+	}
+	if len(open) == 0 {
+		return "model read-back: every reader reads every key as intended"
+	}
+	return fmt.Sprintf("model read-back: every reader reads the %d fixed key(s) as intended; %d key(s) not fixed, so not checked: %s",
+		len(f.Keys)-len(open), len(open), strings.Join(open, " "))
+}
+
 func keyDetail(k fix.Key, show bool, fpKey []byte) string {
 	switch k.Status {
 	case fix.Rewritten:
+		line := fmt.Sprintf("line len=%d fp=%s", len(k.Entry), report.Fingerprint(fpKey, string(k.Entry)))
 		if show {
-			return `line "` + report.Escape(string(k.Entry)) + `"`
+			line = `line "` + report.Escape(string(k.Entry)) + `"`
 		}
-		return fmt.Sprintf("line len=%d fp=%s", len(k.Entry), report.Fingerprint(fpKey, string(k.Entry)))
+		return line + expanded(k)
 	case fix.Omitted:
 		return k.Reason + "; pass it another way (docker run -e, or base64)"
 	case fix.Impossible:
-		var sets []string
-		for _, s := range k.Conflicts {
-			sets = append(sets, "{"+strings.Join(s, " ")+"}")
-		}
-		return k.Reason + "; minimal conflicts: " + strings.Join(sets, " ") + " (--split gives them separate files)"
+		return conflictText(k.Conflicts...) + " (--split gives them separate files)"
 	}
 	return k.Reason
 }
@@ -377,7 +415,7 @@ func writeBlocks(b *strings.Builder, f split.Facts, l split.Layout) {
 		case bl.Group != 0:
 			fmt.Fprintf(b, "  {%s}: their one file fails the model read-back: %s\n", pick(group), strings.Join(bl.Problems, "; "))
 		case bl.Set != nil:
-			fmt.Fprintf(b, "  %s: {%s} have no common spelling (certificate checked)\n", report.KeyText(bl.Key), pick(bl.Set))
+			fmt.Fprintf(b, "  %s: %s (certificate checked)\n", report.KeyText(bl.Key), conflictText(strings.Fields(pick(bl.Set))))
 		default:
 			fmt.Fprintf(b, "  %s: {%s} can never hold the value (certificate checked), {%s} can\n", report.KeyText(bl.Key), pick(bl.Cannot), pick(bl.Can))
 		}
@@ -424,7 +462,15 @@ func shellWord(s string) string {
 func wiring(name, path string) string {
 	switch name {
 	case "python-dotenv":
-		return `dotenv.load_dotenv("` + report.Escape(path) + `")`
+		// The model is dotenv_values(path), which resolves ${NAME} with
+		// override=True (earlier file keys win over os.environ). load_dotenv
+		// defaults to override=False (os.environ wins, and keys already set are
+		// kept); override=True gives the modelled values, except that a bare KEY
+		// ("no value") is not set at all:
+		// https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/main.py#L97-L110
+		// https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/main.py#L294-L316
+		// https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/main.py#L388-L472
+		return `dotenv.load_dotenv("` + report.Escape(path) + `", override=True)`
 	case "npm-dotenv":
 		return `require("dotenv").config({ path: "` + report.Escape(path) + `" })`
 	case "node-env-file":

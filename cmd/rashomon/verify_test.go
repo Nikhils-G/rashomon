@@ -40,7 +40,7 @@ func TestVerifyCertTampered(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, errOut, code := runCLI("verify-cert", f, "--key", "PASSWORD", "--cert", cert)
-	if code != exitDiffer || !strings.Contains(out, "{npm-dotenv docker-run}: INVALID: ") {
+	if code != exitDiffer || !strings.Contains(out, "{npm-dotenv docker-run}: INVALID: the certificate's search tree was changed after prove wrote it") {
 		t.Errorf("code %d\n%s%s", code, out, errOut)
 	}
 }

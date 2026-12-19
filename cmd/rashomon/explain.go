@@ -90,7 +90,7 @@ func runExplain(args []string, stdout, stderr io.Writer) int {
 	if *asJSON {
 		err = writeExplainJSON(stdout, files[0], *key, verdict, ex, *show, fpKey)
 	} else {
-		err = writeExplainText(stdout, files[0], *key, verdict, ex, *show, fpKey)
+		err = writeExplainText(stdout, files[0], *key, explainWord(verdict, safe, ex), ex, *show, fpKey)
 	}
 	if err != nil {
 		return fail(exitInput, "writing output: %v", err)
@@ -275,6 +275,22 @@ func explainVerdict(ex []explained) (verdict report.Verdict, safe bool) {
 	return report.Match, safe
 }
 
+// explainWord is the last line's verdict. Like check's (report.Row.Word), it
+// says "matches" only when the exit is 0: readers that agree on something
+// that is not a fixed value print that reading, and a key no line of the file
+// assigns, for any reader, is "not in the file".
+func explainWord(verdict report.Verdict, safe bool, ex []explained) string {
+	if verdict != report.Match || safe {
+		return verdict.String()
+	}
+	for _, e := range ex {
+		if len(e.Causes) > 0 {
+			return e.Reading.Status.String()
+		}
+	}
+	return "not in the file"
+}
+
 func containsReading(rs []report.Reading, r report.Reading) bool {
 	for _, x := range rs {
 		if x == r {
@@ -327,7 +343,7 @@ func valueText(r report.Reading, show bool, fpKey []byte) string {
 	return "value len=" + strconv.Itoa(len(r.Val)) + " fp=" + report.Fingerprint(fpKey, r.Val)
 }
 
-func writeExplainText(w io.Writer, path, key string, verdict report.Verdict, ex []explained, show bool, fpKey []byte) error {
+func writeExplainText(w io.Writer, path, key, verdict string, ex []explained, show bool, fpKey []byte) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "explain: %s\nkey: %s\n", report.Escape(path), report.KeyText(key))
 	if show {

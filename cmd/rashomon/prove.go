@@ -26,6 +26,9 @@ const proveUsage = `usage: rashomon prove FILE --key K --as READER [--for a,b,..
 A certificate (--cert) holds spellings of the value: it reveals the value, so
 keep it as private as the file. It is written with mode 0600, only to a path
 that does not exist yet.
+exit: 0 SAT (one line works), 1 IMPOSSIBLE, 2 unreadable input (or --as does
+not read --key as a plain value, or --cert exists), 3 over --max-bytes,
+4 usage error, 5 UNDECIDED (a limit was reached).
 `
 
 // proveLimits bounds every search; a variable so tests can shrink it. Its
@@ -109,6 +112,10 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(exitInput, "%s: %v", report.Escape(path), err)
 	}
+	if _, err := os.Lstat(*certPath); *certPath != "" && err == nil {
+		// Checked before the search too, so a long search is not wasted; writeSecretFile still refuses it.
+		return fail(exitInput, "--cert %s exists; name a new file", report.Escape(*certPath))
+	}
 
 	fpKey := newFPKey()
 	doc := proveDoc{Path: report.Escape(path), Key: report.Escape(*key), KeyB64: b64([]byte(*key)),
@@ -118,7 +125,7 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	}
 	lim := proveLimits
 	lim.MaxStates, lim.Deadline = *maxStates, time.Now().Add(*timeout)
-	stop := progress(stderr, *timeout)
+	stop := progress(stderr, "prove", *timeout)
 	exit, certs := decide(&doc, *key, value, ms, *show, fpKey, lim)
 	stop()
 	if doc.stop == prove.TimeLimit && doc.Reason != "" {
@@ -178,7 +185,7 @@ func emptyList(fl *flag.FlagSet, name string) bool {
 
 // progress prints a line on stderr every progressEvery until stop is called;
 // stop returns only after the last line is written.
-func progress(w io.Writer, timeout time.Duration) (stop func()) {
+func progress(w io.Writer, name string, timeout time.Duration) (stop func()) {
 	done, quit := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	t0 := time.Now()
@@ -191,7 +198,7 @@ func progress(w io.Writer, timeout time.Duration) (stop func()) {
 			case <-done:
 				return
 			case <-tick.C:
-				fmt.Fprintf(w, "rashomon prove: still searching, %s of --timeout %s\n", time.Since(t0).Round(time.Second), timeout)
+				fmt.Fprintf(w, "rashomon %s: still searching, %s of --timeout %s\n", name, time.Since(t0).Round(time.Second), timeout)
 			}
 		}
 	}()
@@ -249,7 +256,7 @@ func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show b
 	}
 	switch {
 	case len(certs) == 0 && len(c.Undecided) > 0:
-		return undecided("IMPOSSIBLE for all these readers, but the search for the minimal conflicting sets hit a limit")
+		return undecided("IMPOSSIBLE for all these readers, but the search for the smallest sets with no single line hit a limit")
 	case len(certs) == 0:
 		return undecided("internal error: impossible, but no minimal set was found")
 	}
@@ -281,9 +288,9 @@ func writeProveText(w io.Writer, d proveDoc) error {
 			fmt.Fprintf(&b, "  found over a restricted alphabet of %d bytes, so maybe not the shortest; %d states searched\n", d.Alphabet, d.States)
 		}
 	case "impossible":
-		b.WriteString("IMPOSSIBLE: no single line works for all these readers\n  minimal conflicting sets:\n")
+		b.WriteString("IMPOSSIBLE: no single line works for all these readers; the smallest such sets:\n")
 		for _, s := range d.Minimal {
-			fmt.Fprintf(&b, "    %s\n", strings.Join(s, " "))
+			fmt.Fprintf(&b, "    %s\n", conflictText(s))
 		}
 		if len(d.Undecided) > 0 {
 			b.WriteString("  undecided sets (the list above is exact only up to these):\n")
@@ -302,6 +309,15 @@ func writeProveText(w io.Writer, d proveDoc) error {
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// conflictText is the one phrase prove, split and fix use for minimal conflicting sets.
+func conflictText(sets ...[]string) string {
+	var out []string
+	for _, s := range sets {
+		out = append(out, "{"+strings.Join(s, " ")+"}")
+	}
+	return "no single line works for " + strings.Join(out, ", ")
 }
 
 func pick(ms []reader.Machine, idx []int) []reader.Machine {

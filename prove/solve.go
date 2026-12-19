@@ -5,6 +5,7 @@ package prove
 import (
 	"crypto/rand"
 	"strings"
+	"time"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
 	"github.com/Nikhils-G/rashomon/reader"
@@ -29,12 +30,21 @@ func Restricted(value []byte) []byte { return append([]byte(Syntax), value...) }
 // search was undecided: in double quotes with \r and \n escapes (python-dotenv
 // and npm-dotenv decode them there). When it reads back it is the answer, SAT
 // with Shortest false; so it never changes an answer the searches give.
+//
+// Before the full search of two or more readers, each reader is searched
+// alone with a small budget (alone). One that alone is IMPOSSIBLE makes the
+// set IMPOSSIBLE, and Tree is then that one reader's search, so it certifies
+// that reader only: certify through MinimalConflicts, which finds that reader
+// as a minimal set (it decides single readers first, with the same answer).
 func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Result {
 	lim.Alphabet, lim.maxLen = nil, 0
 	if r, ok := tooLong(key, value, readers); ok {
 		return r
 	}
 	if r, ok := quick(key, value, readers, lim); ok {
+		return r
+	}
+	if r, ok := alone(key, value, readers, lim); useAlone && ok {
 		return r
 	}
 	r := solveSearch(key, value, readers, lim)
@@ -46,6 +56,59 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 			Reason: "maybe not the shortest: the search for a shorter spelling stopped: " + r.Reason}
 	}
 	return r
+}
+
+// useAlone is false only in the test that compares Solve with and without alone.
+var useAlone = true
+
+// Budget of each one-reader search in alone: a few milliseconds.
+const (
+	aloneStates = 4_000
+	aloneTime   = 50 * time.Millisecond
+)
+
+// alone searches each reader by itself within aloneStates and aloneTime and
+// returns the first IMPOSSIBLE answer. A reader that cannot hold the value
+// (systemd and a dotted key, docker-run and a newline) is then answered in
+// milliseconds, where the search of the whole set may run to its limits.
+//
+// It answers IMPOSSIBLE only when Solve of that reader alone does too: a
+// reader that one of Candidates or escaped reads back for (Solve's SAT
+// answers that need no search) is skipped, and the small search is a prefix
+// of Solve's own breadth-first one. So it never turns a SAT answer into
+// IMPOSSIBLE: a spelling that works for the set works for each reader.
+// In MinimalConflicts, which decides every single reader first, it never
+// fires (a reader IMPOSSIBLE alone has no superset searched), and only costs
+// its small budget once per reader that needs a search.
+func alone(key string, value []byte, readers []reader.Machine, lim Limits) (Result, bool) {
+	if len(readers) < 2 || len(readers) > MaxReaders {
+		return Result{}, false
+	}
+	cheap := Limits{MaxStates: aloneStates, MaxValue: lim.MaxValue, Deadline: time.Now().Add(aloneTime)}
+	if lim.MaxStates > 0 && lim.MaxStates < aloneStates {
+		cheap.MaxStates = lim.MaxStates
+	}
+	if !lim.Deadline.IsZero() && lim.Deadline.Before(cheap.Deadline) {
+		cheap.Deadline = lim.Deadline
+	}
+	spellings := Candidates(value)
+	if esc := escaped(value); esc != nil {
+		spellings = append(spellings, esc)
+	}
+readers:
+	for _, m := range readers {
+		one := []reader.Machine{m}
+		for _, s := range spellings {
+			if ReadsBack(key, value, s, one) {
+				continue readers
+			}
+		}
+		if r := Search(key, value, one, cheap); r.Status == Impossible {
+			r.Reason = m.Name() + " alone cannot hold the value"
+			return r, true
+		}
+	}
+	return Result{}, false
 }
 
 // solveSearch is Search over all 256 bytes, then, after a state limit, over

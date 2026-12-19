@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/Nikhils-G/rashomon/internal/selftest"
@@ -16,7 +17,11 @@ const selftestUsage = `usage: rashomon selftest
 `
 
 func runSelftest(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
+	switch {
+	case len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help"):
+		fmt.Fprint(stderr, selftestUsage)
+		return exitAgree // as every other -h
+	case len(args) != 0:
 		fmt.Fprint(stderr, selftestUsage)
 		return exitUsage
 	}
@@ -31,7 +36,20 @@ func runSelftest(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "rashomon selftest: %v\n", err)
 		return exitInput
 	}
-	rep.WriteReport(stdout)
+	var out strings.Builder
+	rep.WriteReport(&out)
+	text := out.String()
+	if len(rep.DigestFiles) == 0 {
+		// The embedded copy has no digest files: drop the line of their all-zero counts.
+		var kept []string
+		for _, l := range strings.SplitAfter(text, "\n") {
+			if !strings.HasPrefix(l, "digests (") {
+				kept = append(kept, l)
+			}
+		}
+		text = strings.Join(kept, "")
+	}
+	io.WriteString(stdout, text)
 	abstained := 0
 	for _, c := range rep.Readers {
 		abstained += c.Unknown

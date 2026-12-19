@@ -22,6 +22,9 @@ import (
 // newFPKey is a variable so the golden test can fix the fingerprint key.
 var newFPKey = report.NewFPKey
 
+// checkUsage is check's line of usage.
+var checkUsage = usage[:strings.IndexByte(usage, '\n')+1]
+
 // checkExits is the exit rule of check (report.Safe), printed by check -h.
 const checkExits = `exit 0 only when every selected reader reads every key as the same fixed value
 (the same bytes, or all "no value"), and no selected reader runs a command,
@@ -36,12 +39,12 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	asJSON := fl.Bool("json", false, "print a JSON document")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
 
-	files, code := parseFlags(fl, args, usage+checkExits, stderr)
+	files, code := parseFlags(fl, args, checkUsage+checkExits, stderr)
 	if code >= 0 {
 		return code
 	}
 	if len(files) != 1 {
-		fmt.Fprintf(stderr, "rashomon check: want exactly one FILE, got %d\n%s", len(files), usage)
+		fmt.Fprintf(stderr, "rashomon check: want exactly one FILE, got %d\n%s", len(files), checkUsage)
 		return exitUsage
 	}
 	if *maxBytes <= 0 {
@@ -86,7 +89,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 // shows (the flag package alone stops at the first non-flag argument). The
 // flag package echoes a bad flag's raw name, so its own output is discarded
 // and the error is printed escaped. -h prints use and the flag defaults on
-// stderr. code is -1 when the caller should go on.
+// stderr, the flags between use's first line and the rest. code is -1 when the caller should go on.
 func parseFlags(fl *flag.FlagSet, args []string, use string, stderr io.Writer) (pos []string, code int) {
 	fl.SetOutput(io.Discard)
 	fl.Usage = func() {}
@@ -94,10 +97,13 @@ func parseFlags(fl *flag.FlagSet, args []string, use string, stderr io.Writer) (
 		err := fl.Parse(args)
 		switch {
 		case errors.Is(err, flag.ErrHelp):
-			fmt.Fprint(stderr, use)
+			// The usage line, the flags, then the rest of use (its exit codes), so -h ends with them.
+			first, rest, _ := strings.Cut(use, "\n")
+			fmt.Fprintln(stderr, first)
 			fl.SetOutput(stderr)
 			fl.PrintDefaults()
 			fl.SetOutput(io.Discard)
+			fmt.Fprint(stderr, rest)
 			return nil, exitAgree
 		case err != nil:
 			fmt.Fprintf(stderr, "rashomon %s: %s\n%s", fl.Name(), report.Escape(err.Error()), use)

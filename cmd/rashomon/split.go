@@ -14,6 +14,9 @@ import (
 )
 
 const splitUsage = `usage: rashomon split FILE --as READER [--for a,b,...] [--timeout D] [--max-bytes N]
+exit: 0 the minimum layout, 1 no layout works (a file fails the model
+read-back), 2 unreadable input, 3 over --max-bytes, 4 usage error,
+5 undecided (a key, or whether the layout is the minimum).
 `
 
 func runSplit(args []string, stdout, stderr io.Writer) int {

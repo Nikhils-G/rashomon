@@ -96,7 +96,7 @@ func TestProveImpossible(t *testing.T) {
 	f := writeEnv(t, "PASSWORD="+value+"\n")
 	cert := filepath.Join(t.TempDir(), "c.json")
 	out, errOut, code := runCLI("prove", f, "--key", "PASSWORD", "--as", "docker-run", "--for", "npm-dotenv,docker-run", "--cert", cert)
-	if code != exitDiffer || !strings.Contains(out, "IMPOSSIBLE") || !strings.Contains(out, "    npm-dotenv docker-run\n") {
+	if code != exitDiffer || !strings.Contains(out, "IMPOSSIBLE") || !strings.Contains(out, "    no single line works for {npm-dotenv docker-run}\n") {
 		t.Fatalf("code %d\n%s%s", code, out, errOut)
 	}
 	body, err := os.ReadFile(cert)

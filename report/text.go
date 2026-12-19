@@ -29,11 +29,20 @@ func WriteText(w io.Writer, r Report, o Options) error {
 	fmt.Fprintln(bw)
 	writeRow(bw, "file", r.File, &o)
 	var n [3]int
+	loose := 0 // keys every reader reads alike, but not as a fixed value
 	for _, k := range r.Keys {
 		writeRow(bw, KeyText(k.Key), k, &o)
+		if k.Verdict == Match && !k.Groups[0].Fixed() {
+			loose++
+			continue
+		}
 		n[k.Verdict]++
 	}
-	fmt.Fprintf(bw, "\n%d keys: %d match, %d differ, %d unknown\n", len(r.Keys), n[Match], n[Differ], n[Undecided])
+	fmt.Fprintf(bw, "\n%d keys: %d match, %d differ, %d unknown", len(r.Keys), n[Match], n[Differ], n[Undecided])
+	if loose > 0 {
+		fmt.Fprintf(bw, ", %d alike but with no fixed value", loose)
+	}
+	bw.WriteString("\n")
 	return bw.Flush()
 }
 
@@ -41,7 +50,7 @@ func WriteText(w io.Writer, r Report, o Options) error {
 // quarter of check's output time. The padding is fmt's %-*s: width is in
 // bytes, the padding in runes.
 func writeRow(w *bufio.Writer, label string, row Row, o *Options) {
-	w.WriteString(label + ": " + row.Verdict.String() + "\n")
+	w.WriteString(label + ": " + row.Word() + "\n")
 	texts := make([]string, len(row.Groups))
 	width := 0
 	for i, g := range row.Groups {

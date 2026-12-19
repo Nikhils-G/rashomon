@@ -65,6 +65,21 @@ const (
 
 func (v Verdict) String() string { return [...]string{"matches", "differs", "unknown"}[v] }
 
+// Fixed reports whether a reading lets check exit 0: a value, "no value",
+// or, on the file row, the file read.
+func (r Reading) Fixed() bool { return r.Status == Value || r.Status == NoValue || r.Status == Read }
+
+// Word is the verdict as the text output prints it. A row whose readers all
+// agree on something that is not fixed (every reader runs a command, say)
+// prints that reading instead of "matches": "matches" is printed only on a
+// row that keeps check's exit at 0.
+func (r Row) Word() string {
+	if r.Verdict == Match && len(r.Groups) == 1 && !r.Groups[0].Fixed() {
+		return r.Groups[0].Status.String()
+	}
+	return r.Verdict.String()
+}
+
 // Row is the grouped readings of one key (or of the file, where Key is empty).
 type Row struct {
 	Key     string

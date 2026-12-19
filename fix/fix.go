@@ -92,6 +92,7 @@ type fixer struct {
 	keys  map[string]bool // every key the truth reader sets
 	exec  bool            // the truth reader itself runs a command
 	facts map[string]split.Key
+	read  map[string]map[string]reader.Var // per reader name: its reading of the input, by key
 }
 
 // Fix plans the files. It never writes; see WriteFiles.
@@ -103,7 +104,16 @@ func Fix(src []byte, o Options) (Result, error) {
 	if !out.OK {
 		return Result{}, fmt.Errorf("%s %w", o.Truth.Name(), ErrRefused)
 	}
-	fx := &fixer{src: src, o: o, ents: locate(src, o.Truth), keys: map[string]bool{}, exec: out.Exec, facts: map[string]split.Key{}}
+	fx := &fixer{src: src, o: o, ents: locate(src, o.Truth), keys: map[string]bool{}, exec: out.Exec, facts: map[string]split.Key{}, read: map[string]map[string]reader.Var{}}
+	for _, m := range o.Readers {
+		vars := map[string]reader.Var{}
+		if ro := reader.Run(m, src); ro.OK && !ro.Exec && !ro.Unknown {
+			for _, v := range ro.Vars {
+				vars[v.Key] = v
+			}
+		}
+		fx.read[m.Name()] = vars
+	}
 	rep := report.Build(src, []reader.Machine{o.Truth})
 	var wants []split.Want
 	for _, row := range rep.Keys {
@@ -227,7 +237,18 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 	k.Value = []byte(rd.Val)
 	e := fx.ents[row.Key]
 	if e.why != "" {
+		// Not located, so not rewritten; but when every reader of this file
+		// already reads the input as intended (a duplicate every reader
+		// resolves alike, say), the line is kept, and readBack checks it.
+		if fx.readsInInput(k.Key, k.Value, ms) {
+			k.Status = Kept
+			return k, nil
+		}
 		k.Status, k.Reason = Undecided, "cannot find its line: "+e.why
+		if e.why == whyShares && len(k.Value) == 0 && fx.o.Truth.Name() == "npm-dotenv" {
+			k.Reason = "cannot rewrite its line alone: npm dotenv reads an empty value on into the next line " +
+				"(had that line started with a quote, the quoted text would be this key's value), so the two lines go together"
+		}
 		return k, nil
 	}
 	old := fx.src[e.start:e.end]
@@ -303,7 +324,29 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 		}
 	}
 	k.Status, k.Reason = Undecided, "the spelling does not survive this line's surroundings (line ending or prefix)"
+	if e.eol == "\r\n" {
+		var cr []string // readers that read the line right with LF, not with CR LF
+		for _, m := range ms {
+			one := []reader.Machine{m}
+			if !readsAlone(cands[0], e.eol, k.Key, k.Value, one) && readsAlone(cands[0], "\n", k.Key, k.Value, one) {
+				cr = append(cr, m.Name())
+			}
+		}
+		if len(cr) > 0 {
+			k.Reason = "the line ends in CR LF and " + strings.Join(cr, " and ") + " keeps the CR in the value; LF line endings fix it"
+		}
+	}
 	return k, nil
+}
+
+// readsInInput: every reader in ms reads the input file and sets key to exactly value.
+func (fx *fixer) readsInInput(key string, value []byte, ms []reader.Machine) bool {
+	for _, m := range ms {
+		if v, ok := fx.read[m.Name()][key]; !ok || v.Kind != reader.Value || v.Val != string(value) {
+			return false
+		}
+	}
+	return true
 }
 
 // timeReason is the Reason of a key the deadline (Limits.Deadline) left undecided.
@@ -402,6 +445,8 @@ func (fx *fixer) readBack(f File) []string {
 	return probs
 }
 
+const whyShares = "it shares its lines with another assignment"
+
 // lineKey matches the start of an assignment line; group 1 is the key.
 var lineKey = regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?([^ \t=\r\n#]+)[ \t]*=`)
 
@@ -462,6 +507,12 @@ func locate(src []byte, m reader.Machine) map[string]entry {
 	for _, b := range begins {
 		count[b.key]++
 	}
+	bomLine := -1 // the end of the first line, when the file starts with a byte order mark
+	if bytes.HasPrefix(src, []byte("\xef\xbb\xbf")) {
+		if bomLine = bytes.IndexByte(src, '\n'); bomLine < 0 {
+			bomLine = len(src)
+		}
+	}
 	out := map[string]entry{}
 	for _, b := range begins {
 		if count[b.key] != 1 {
@@ -478,6 +529,9 @@ func locate(src []byte, m reader.Machine) map[string]entry {
 		}
 		if !ok || !found {
 			out[b.key] = entry{why: "no line of the form KEY=... holds it"}
+			if b.at <= bomLine {
+				out[b.key] = entry{why: "the file starts with a byte order mark (EF BB BF), which some readers read as part of this first key's name; removing those 3 bytes fixes it"}
+			}
 			continue
 		}
 		// A commit at EOF after a final newline belongs to the line before it.
@@ -504,7 +558,7 @@ func locate(src []byte, m reader.Machine) map[string]entry {
 		// begins are in input order: only those from e.start on can fall in [e.start, hi).
 		for j := sort.Search(len(begins), func(j int) bool { return begins[j].at >= e.start }); j < len(begins) && begins[j].at < hi; j++ {
 			if begins[j] != b {
-				e = entry{why: "it shares its lines with another assignment"}
+				e = entry{why: whyShares}
 				break
 			}
 		}
@@ -537,7 +591,7 @@ func unshare(out map[string]entry) {
 		far = max(far, stop(e))
 	}
 	for _, k := range shared {
-		out[k] = entry{why: "it shares its lines with another assignment"}
+		out[k] = entry{why: whyShares}
 	}
 }
 

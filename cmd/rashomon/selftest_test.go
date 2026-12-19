@@ -15,7 +15,7 @@ func TestSelftest(t *testing.T) {
 	}
 	realModels(t)
 	out, errOut, code := runCLI("selftest")
-	if code != exitAgree || !strings.Contains(out, "mismatches: 0") || errOut != "" {
+	if code != exitAgree || !strings.Contains(out, "mismatches: 0") || errOut != "" || strings.Contains(out, "digests (") {
 		t.Fatalf("real models: exit %d, stderr %q:\n%s", code, errOut, out)
 	}
 	t.Log(out)

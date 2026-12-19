@@ -104,8 +104,14 @@ func TestNoIntentAndUndecided(t *testing.T) {
 	src := "H=${HOME}\nA=1\nA=2\n"
 	r := mustFix(t, src, "python-dotenv", reader.All(), false)
 	f := r.Files[0]
-	if statusOf(f, "H") != NoIntent || statusOf(f, "A") != Undecided || string(f.Bytes) != src {
+	// A duplicate every reader resolves alike is kept (check exits 0 on it).
+	if statusOf(f, "H") != NoIntent || statusOf(f, "A") != Kept || string(f.Bytes) != src || len(f.Problems) > 0 {
 		t.Errorf("%+v\n%s", f.Keys, f.Bytes)
+	}
+	// One the readers resolve differently cannot be rewritten: it stays undecided.
+	r = mustFix(t, "A=1\nA='2 3'\n", "python-dotenv", get(t, "python-dotenv", "docker-run"), false)
+	if statusOf(r.Files[0], "A") != Undecided || !strings.Contains(r.Files[0].Keys[0].Reason, "2 assignments") {
+		t.Errorf("%+v", r.Files[0].Keys)
 	}
 	// bash reads two assignments on one line: neither can be located alone.
 	r = mustFix(t, "X=1 Y=2\n", "bash", get(t, "bash", "docker-run"), false)

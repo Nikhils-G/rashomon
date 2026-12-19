@@ -8,8 +8,8 @@ minimum: 2 file(s)
     omitted (no reader of this file can hold the value): PRIVATE_KEY
 
 why not fewer files: every layout with fewer than 2 puts one of these in one file
-  CMD: {docker-run bash} have no common spelling (certificate checked)
-  PASSWORD: {npm-dotenv docker-run} have no common spelling (certificate checked)
-  PASSWORD: {node-env-file docker-run} have no common spelling (certificate checked)
-  PASSWORD: {docker-run bash} have no common spelling (certificate checked)
+  CMD: no single line works for {docker-run bash} (certificate checked)
+  PASSWORD: no single line works for {npm-dotenv docker-run} (certificate checked)
+  PASSWORD: no single line works for {node-env-file docker-run} (certificate checked)
+  PASSWORD: no single line works for {docker-run bash} (certificate checked)
   PRIVATE_KEY: {docker-run} can never hold the value (certificate checked), {python-dotenv npm-dotenv node-env-file compose bash systemd} can

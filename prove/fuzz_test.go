@@ -59,12 +59,24 @@ func FuzzProve(f *testing.F) {
 					t.Fatalf("%v: IMPOSSIBLE for %q, but %q reads back", names(ms), value, s)
 				}
 			}
-			c, ok := Certificate("K", value, ms, r)
-			if !ok {
-				t.Fatal("no certificate for an IMPOSSIBLE answer")
+			// Solve's one-reader check answers with that reader's tree only, so
+			// certify as the CLI does: every minimal set of MinimalConflicts.
+			mc := MinimalConflicts("K", value, ms, lim)
+			if len(mc.Minimal) == 0 && len(mc.Undecided) == 0 {
+				t.Fatalf("%v: IMPOSSIBLE for %q, but no minimal set", names(ms), value)
 			}
-			if err := certcheck.Check(c, value); err != nil {
-				t.Fatalf("%v: certcheck rejects the certificate for %q: %v", names(ms), value, err)
+			for i, set := range mc.Minimal {
+				sub := make([]reader.Machine, len(set))
+				for j, k := range set {
+					sub[j] = ms[k]
+				}
+				c, ok := Certificate("K", value, sub, mc.Proofs[i])
+				if !ok {
+					t.Fatal("no certificate for an IMPOSSIBLE answer")
+				}
+				if err := certcheck.Check(c, value); err != nil {
+					t.Fatalf("%v: certcheck rejects the certificate for %q: %v", names(sub), value, err)
+				}
 			}
 		}
 	})

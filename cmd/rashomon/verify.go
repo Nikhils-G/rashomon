@@ -16,6 +16,17 @@ import (
 	"github.com/Nikhils-G/rashomon/report"
 )
 
+// certHint words a certcheck error for the user. The value already matched the
+// HMAC, so an error in the node lists means the lists were changed after prove
+// wrote them; the other errors (version, digest, readers) already say what differs.
+func certHint(err error) string {
+	msg := report.Escape(err.Error())
+	if strings.HasPrefix(msg, "node ") || strings.HasPrefix(msg, "parent and byte") {
+		return "the certificate's search tree was changed after prove wrote it, so it proves nothing (" + msg + "); run rashomon prove --cert again"
+	}
+	return msg
+}
+
 const verifyUsage = `usage: rashomon verify-cert FILE --key K --cert PATH [--max-bytes N]
 exit: 0 every certificate is valid, 1 one is not, 2 bad input, 4 usage
 `
@@ -87,7 +98,7 @@ func runVerifyCert(args []string, stdout, stderr io.Writer) int {
 					continue
 				}
 				if err := certcheck.Check(c, v); err != nil {
-					verdict = "INVALID: " + report.Escape(err.Error())
+					verdict = "INVALID: " + certHint(err)
 				} else {
 					verdict = "valid (the value as " + strings.Join(by[string(v)], " ") + " read it)"
 				}
