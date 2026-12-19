@@ -391,3 +391,14 @@ func TestSplitBlockingLine(t *testing.T) {
 		t.Errorf("one file: %v", p)
 	}
 }
+
+// TestQuoteSpansLines: each line reads back alone, but npm dotenv and node
+// read A's open quote on to the quote that ends B's line; fix respells A.
+func TestQuoteSpansLines(t *testing.T) {
+	for _, split := range []bool{false, true} {
+		r := mustFix(t, "A='first123secret\nB=second123'\n", "docker-run", get(t, "npm-dotenv", "node-env-file"), split)
+		if f := r.Files[0]; len(r.Files) != 1 || len(f.Problems) > 0 || statusOf(f, "A") != Rewritten || statusOf(f, "B") != Kept {
+			t.Errorf("split=%v: %d files, keys %+v, problems %v", split, len(r.Files), f.Keys, f.Problems)
+		}
+	}
+}

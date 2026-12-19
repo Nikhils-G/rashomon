@@ -203,8 +203,20 @@ type edit struct {
 	repl       []byte
 }
 
-// file builds the file for the readers in group g and reads it back.
+// file builds the file for the readers in group g and reads it back. When
+// that fails, it builds again checking every line in the input's context, and
+// keeps that file only if it reads back.
 func (fx *fixer) file(rep report.Report, g uint32) File {
+	f := fx.build(rep, g, false)
+	if len(f.Problems) > 0 {
+		if again := fx.build(rep, g, true); len(again.Problems) == 0 {
+			return again
+		}
+	}
+	return f
+}
+
+func (fx *fixer) build(rep report.Report, g uint32, inContext bool) File {
 	var f File
 	for i, m := range fx.o.Readers {
 		if g&(1<<i) != 0 {
@@ -216,7 +228,7 @@ func (fx *fixer) file(rep report.Report, g uint32) File {
 		f.Keys = make([]Key, len(rep.Keys))
 	}
 	eds := make([]*edit, len(rep.Keys))
-	split.Each(len(rep.Keys), func(i int) { f.Keys[i], eds[i] = fx.key(rep.Keys[i], g, f.Readers) })
+	split.Each(len(rep.Keys), func(i int) { f.Keys[i], eds[i] = fx.key(rep.Keys[i], g, f.Readers, inContext) })
 	var edits []edit
 	for _, ed := range eds {
 		if ed != nil {
@@ -238,7 +250,11 @@ func (fx *fixer) file(rep report.Report, g uint32) File {
 }
 
 // key decides one key for the readers ms (group mask g) and returns its edit.
-func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit) {
+// With inContext, a kept or rewritten line must also read back inside the
+// input (only that line changed), and every candidate spelling is tried: a
+// quote a line leaves open can reach a later line, which the sentinel of
+// readsAlone does not show (npm dotenv: A='x then B=y' reads A as "x\nB=y").
+func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine, inContext bool) (Key, *edit) {
 	rd := row.Groups[0].Reading
 	k := Key{Key: row.Key}
 	if rd.Status != report.Value {
@@ -263,7 +279,9 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 		return k, nil
 	}
 	old := fx.src[e.start:e.end]
-	if readsAlone(old, e.eol, k.Key, k.Value, ms) {
+	alone := func(c []byte) bool { return readsAlone(c, e.eol, k.Key, k.Value, ms) }
+	fits := func(c []byte) bool { return alone(c) && (!inContext || fx.readsInPlace(e, c, k.Key, k.Value, ms)) }
+	if fits(old) {
 		k.Status = Kept
 		return k, nil
 	}
@@ -317,21 +335,43 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 	if nl == "" {
 		nl = "\n"
 	}
-	var cands [][]byte
-	for _, p := range uniq(fx.src[e.start:e.start+e.prefix], []byte(k.Key+"=")) {
-		line := append(append([]byte{}, p...), s...)
-		if e.comment < 0 {
-			cands = append(cands, line)
-			continue
+	spells := [][]byte{s}
+	if inContext {
+		for _, c := range prove.Candidates(k.Value) {
+			if !bytes.Equal(c, s) && prove.ReadsBack(k.Key, k.Value, c, ms) {
+				spells = append(spells, c)
+			}
 		}
-		inline := append(append([]byte{}, line...), value[e.tail:]...)
-		moved := append(append(append([]byte{}, value[e.comment:]...), nl...), line...)
-		cands = append(cands, inline, moved)
+	}
+	var cands [][]byte
+	for _, s := range spells {
+		for _, p := range uniq(fx.src[e.start:e.start+e.prefix], []byte(k.Key+"=")) {
+			line := append(append([]byte{}, p...), s...)
+			if e.comment < 0 {
+				cands = append(cands, line)
+				continue
+			}
+			inline := append(append([]byte{}, line...), value[e.tail:]...)
+			moved := append(append(append([]byte{}, value[e.comment:]...), nl...), line...)
+			cands = append(cands, inline, moved)
+		}
 	}
 	for _, c := range cands {
-		if readsAlone(c, e.eol, k.Key, k.Value, ms) {
+		if fits(c) {
 			k.Status, k.Entry, k.Old = Rewritten, c, old
 			return k, &edit{e.start, e.end, c}
+		}
+	}
+	if inContext { // no line reads back in place: as without context; the whole file decides
+		if alone(old) {
+			k.Status = Kept
+			return k, nil
+		}
+		for _, c := range cands {
+			if alone(c) {
+				k.Status, k.Entry, k.Old = Rewritten, c, old
+				return k, &edit{e.start, e.end, c}
+			}
 		}
 	}
 	k.Status, k.Reason = Undecided, "the spelling does not survive this line's surroundings (line ending or prefix)"
@@ -348,6 +388,24 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 		}
 	}
 	return k, nil
+}
+
+// readsInPlace: every reader in ms reads the input, with e's bytes replaced by
+// c, and sets key to exactly value. shortcut: the other lines are as in the
+// input, not as rewritten; the read-back of the whole file still decides.
+func (fx *fixer) readsInPlace(e entry, c []byte, key string, value []byte, ms []reader.Machine) bool {
+	file := append(append(append([]byte{}, fx.src[:e.start]...), c...), fx.src[e.end:]...)
+	for _, m := range ms {
+		o := reader.Run(m, file)
+		set := false
+		for _, v := range o.Vars {
+			set = set || (v.Key == key && v.Kind == reader.Value && v.Val == string(value))
+		}
+		if !o.OK || !set {
+			return false
+		}
+	}
+	return true
 }
 
 // readsInInput: every reader in ms reads the input file and sets key to exactly value.

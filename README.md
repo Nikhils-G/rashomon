@@ -489,7 +489,7 @@ Rashomon has no SARIF output, editor integration or format conversion.
 
 Package by package: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the real programs are run and compared: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-**Size.** About 19,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 14,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,700 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
+**Size.** About 19,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 15,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,700 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
 
 Regenerating the generated files, and re-recording:
 

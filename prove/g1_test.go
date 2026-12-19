@@ -131,3 +131,26 @@ func TestEnvRefuseKills(t *testing.T) {
 		t.Errorf("ab: got %v %q", r.Status, r.Spelling)
 	}
 }
+
+// TestRealisticSecrets: red-team secrets, one per answer kind, all read back by the real programs.
+func TestRealisticSecrets(t *testing.T) {
+	all := reader.Names
+	for _, c := range []struct {
+		value   string
+		readers []string
+		want    Status
+	}{
+		{"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0In0.Xk3_9a-Qw", all, SAT},
+		{"caf\u00e9-secret-\U0001F511 x", all[:4], SAT},
+		{"p@ss#w0rd!%^&*()_+-={}[]|:;<>,.?/~", []string{"npm-dotenv", "docker-run"}, Impossible},
+		{"trailing-blank-value ", []string{"compose", "docker-run"}, Impossible},
+		{"OOb3zo\u2028hA3MLb\u00dfMq", all, Undecided}, // the npm dotenv model abstains on a bare U+2028
+	} {
+		ms, v := models(t, c.readers...), []byte(c.value)
+		r := Solve("APP_SECRET", v, ms, Limits{MaxStates: 200_000})
+		cert, _ := Certificate("APP_SECRET", v, ms, r)
+		if r.Status != c.want || (r.Status == SAT && !ReadsBack("APP_SECRET", v, r.Spelling, ms)) || (r.Status == Impossible && certcheck.Check(cert, v) != nil) {
+			t.Errorf("%q for %v: %v (%s), want %v", c.value, c.readers, r.Status, r.Reason, c.want)
+		}
+	}
+}
