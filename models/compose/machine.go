@@ -216,7 +216,7 @@ func (s *state) end(out []reader.Event) []reader.Event {
 	case pExportSp:
 		out = s.reject(ruleExportEOF, out)
 	case pVal0, pUnq:
-		out = s.finish(out)
+		out = s.finish(ruleCommit, out)
 	case pQuote:
 		out = s.reject(ruleUnterminated, out)
 	}
@@ -329,10 +329,10 @@ func (s *state) unq(r rune, rb string, out []reader.Event) []reader.Event {
 	switch {
 	case r == '\n':
 		s.ph = pStart
-		return s.finish(out)
+		return s.finish(ruleCommit, out)
 	case r == '#' && strings.HasSuffix(s.ws.s, " "):
 		s.ph = pComment
-		return s.finish(out)
+		return s.finish(ruleComment, out)
 	case unicode.IsSpace(r):
 		s.ws = s.ws.add(rb)
 		return out
@@ -364,8 +364,8 @@ func (s *state) unq(r rune, rb string, out []reader.Event) []reader.Event {
 }
 
 // finish ends the value text (pending whitespace is trailing, so dropped) and
-// commits the assignment.
-func (s *state) finish(out []reader.Event) []reader.Event {
+// commits the assignment, with rule end unless a template rule set its kind.
+func (s *state) finish(end reader.RuleID, out []reader.Event) []reader.Event {
 	s.ws = text{}
 	out = s.tend(out)
 	if s.ph == pDead {
@@ -373,7 +373,7 @@ func (s *state) finish(out []reader.Event) []reader.Event {
 	}
 	rule := s.why
 	if rule == "" {
-		rule = ruleCommit
+		rule = end
 	}
 	s.def = true
 	s.defs = addSet(s.defs, s.key.s)
@@ -417,7 +417,7 @@ func (s *state) quote(b byte, out []reader.Event) []reader.Event {
 	switch b {
 	case s.q:
 		s.ph = pStart
-		return s.finish(out)
+		return s.finish(ruleCommit, out)
 	case '\\':
 		s.esc = true
 		return out

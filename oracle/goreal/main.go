@@ -8,7 +8,8 @@
 //     (types/project.go#L676-L708).
 //   - docker-run: docker/cli v29.1.3 pkg/kvfile.Parse, which docker run
 //     --env-file reaches via opts.ReadKVEnvStrings (opts/parse.go#L22-L39,
-//     cli/command/container/opts.go#L507), with os.LookupEnv as the lookup.
+//     cli/command/container/opts.go#L507), with os.LookupEnv as the lookup,
+//     then the NUL check runc applies to the entry kept for each name.
 //
 // Usage: goreal -reader compose|docker-run <shard-dir> env0|env1
 //
@@ -78,6 +79,15 @@ func readDockerRun(path string, env map[string]string) (map[string]*string, erro
 		// one (checked 19 Dec, docker 29.1.3: FOO=1, FOO=2 -> env holds only FOO=2).
 		k, v, _ := strings.Cut(l, "=")
 		out[k] = &v
+	}
+	// The container runtime then refuses to start when the entry it keeps for
+	// a name (the last one) holds a NUL, in its name or its value: runc v1.3.4
+	// prepareEnv, the runc docker 29.1.3 ships,
+	// https://github.com/opencontainers/runc/blob/v1.3.4/libcontainer/env.go#L47-L53
+	for k, v := range out {
+		if strings.IndexByte(k, 0) >= 0 || strings.IndexByte(*v, 0) >= 0 {
+			return nil, fmt.Errorf("invalid environment variable %q: contains nul byte (\\x00)", k)
+		}
 	}
 	return out, nil
 }

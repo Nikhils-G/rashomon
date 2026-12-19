@@ -1,5 +1,9 @@
 // Rules of the npm dotenv 18.0.10 model, each tied to the line of lib/main.js
-// (parseRegex, L20-56, and the LINE regex, L8) that decides it.
+// (parseRegex, L20-56, and the LINE regex, L8) that decides it. LINE is
+//
+//	(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)
+//
+// and each rule names the part of it that decides its events.
 package npmdotenv
 
 import "github.com/Nikhils-G/rashomon/reader"
@@ -7,9 +11,14 @@ import "github.com/Nikhils-G/rashomon/reader"
 const src = "https://github.com/motdotla/dotenv/blob/v18.0.10/lib/main.js"
 
 const (
-	ruleLine      reader.RuleID = "npm-dotenv/line"
+	ruleKey       reader.RuleID = "npm-dotenv/key"
+	ruleExport    reader.RuleID = "npm-dotenv/export"
 	ruleUnquoted  reader.RuleID = "npm-dotenv/unquoted"
-	ruleQuoted    reader.RuleID = "npm-dotenv/quoted"
+	ruleHash      reader.RuleID = "npm-dotenv/hash"
+	ruleEOL       reader.RuleID = "npm-dotenv/eol"
+	ruleSquote    reader.RuleID = "npm-dotenv/squote"
+	ruleDquote    reader.RuleID = "npm-dotenv/dquote"
+	ruleBacktick  reader.RuleID = "npm-dotenv/backtick"
 	ruleBacktrack reader.RuleID = "npm-dotenv/escaped-quote-close"
 	ruleEscape    reader.RuleID = "npm-dotenv/dquote-newline"
 	ruleEmpty     reader.RuleID = "npm-dotenv/empty"
@@ -19,12 +28,22 @@ const (
 
 func init() {
 	reader.AddRules(
-		reader.Rule{ID: ruleLine, Source: src + "#L8",
-			Text: "A line start, optional whitespace (which may cross lines), an optional 'export ', a key of letters, digits, _ . or -, then '=' or ':' plus one whitespace character begins an assignment; any other line is skipped silently."},
+		reader.Rule{ID: ruleKey, Source: src + "#L8",
+			Text: "LINE's key ([\\w.-]+) is a run of ASCII letters, digits, _ . or -, after a line start and \\s* (which may cross lines); (?:\\s*=\\s*?|:\\s+?) then needs '=' or ':' plus one whitespace character to begin the assignment. A line LINE does not match is skipped silently."},
+		reader.Rule{ID: ruleExport, Source: src + "#L8",
+			Text: "LINE's (?:export\\s+)? drops an 'export' prefix and the whitespace after it; the key and separator rules then apply as without it."},
 		reader.Rule{ID: ruleUnquoted, Source: src + "#L8",
-			Text: "An unquoted value runs to the first '#' or line feed, and surrounding whitespace is trimmed (L37); a value that starts and ends with the same quote loses that pair (L43)."},
-		reader.Rule{ID: ruleQuoted, Source: src + "#L8",
-			Text: "A value in single, double or back quotes runs, across lines, to the closing quote, provided only whitespace or a comment follows it on that line; the quotes are removed (L43)."},
+			Text: "LINE's unquoted alternative [^#\\r\\n]+ takes every character up to the first '#' or line feed; surrounding whitespace is trimmed (L37), and a value that starts and ends with the same quote loses that pair (L43)."},
+		reader.Rule{ID: ruleHash, Source: src + "#L8",
+			Text: "[^#\\r\\n]+ cannot take a '#', so an unquoted value ends at its first '#', with or without a space before it, and \\s*(?:#.*)? reads the rest of the line as a comment."},
+		reader.Rule{ID: ruleEOL, Source: src + "#L8",
+			Text: "[^#\\r\\n]+ stops at the line feed (L27 has turned \\r\\n and \\r into \\n) or the end of the file, where $ ends the match: an unquoted value never spans lines."},
+		reader.Rule{ID: ruleSquote, Source: src + "#L8",
+			Text: "LINE's \\s*'(?:\\\\'|[^'])*' alternative: a single-quoted value runs, across lines, to the first quote not after a backslash, provided only whitespace or a comment follows it on that line; the quotes are removed (L43) and nothing is unescaped."},
+		reader.Rule{ID: ruleDquote, Source: src + "#L8",
+			Text: "LINE's \\s*\"(?:\\\\\"|[^\"])*\" alternative: a double-quoted value runs, across lines, to the first quote not after a backslash, provided only whitespace or a comment follows it on that line; the quotes are removed (L43)."},
+		reader.Rule{ID: ruleBacktick, Source: src + "#L8",
+			Text: "LINE's \\s*`(?:\\\\`|[^`])*` alternative: a back-quoted value runs, across lines, to the first back quote not after a backslash, provided only whitespace or a comment follows it on that line; the quotes are removed (L43) and nothing is unescaped or run."},
 		reader.Rule{ID: ruleBacktrack, Source: src + "#L8",
 			Text: "When the first unescaped closing quote is followed by other text, the regex backtracks to the last backslash-escaped quote that is followed only by whitespace or a comment, and the value ends there."},
 		reader.Rule{ID: ruleEscape, Source: src + "#L46-L49",

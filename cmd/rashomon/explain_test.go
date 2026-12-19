@@ -31,7 +31,7 @@ func TestExplainPassword(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	npm := block(out, "npm-dotenv")
-	for _, want := range []string{"value len=4 ", "bytes 0-3", "starts     npm-dotenv/line (line 2)\n", "\n  ends       npm-dotenv/unquoted", "runs to the first '#'",
+	for _, want := range []string{"value len=4 ", "bytes 0-3", "starts     npm-dotenv/key (line 2)\n", "\n  ends       npm-dotenv/hash", "[^#\\r\\n]+ cannot take a '#'",
 		"https://github.com/motdotla/dotenv/blob/v18.0.10/lib/main.js#L"} {
 		if !strings.Contains(npm, want) {
 			t.Errorf("npm-dotenv block lacks %q:\n%s", want, npm)

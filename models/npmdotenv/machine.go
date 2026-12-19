@@ -282,11 +282,10 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 	case mUnquoted:
 		switch {
 		case r == '\n' || r == '#':
-			out = st.finishUnquoted(out)
 			if r == '#' {
-				return st.reset(mSkip), out
+				return st.reset(mSkip), st.finishUnquoted(ruleHash, out)
 			}
-			return st.reset(mLine), out
+			return st.reset(mLine), st.finishUnquoted(ruleEOL, out)
 		case isSpace(r):
 			st.ws = st.ws.add(string(r))
 			st.wsLS = st.wsLS || isLT(r)
@@ -310,7 +309,7 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 		}
 		switch {
 		case isLT(r) || r == '#':
-			out = st.commitBody(st.raw.s[:st.close-1], ruleQuoted, out)
+			out = st.commitBody(st.raw.s[:st.close-1], quoteRule(st.q), quoteRule(st.q), out)
 			if r == '#' {
 				return st.reset(mSkip), out
 			}
@@ -331,10 +330,10 @@ func (st state) end(out []reader.Event) []reader.Event {
 	case mValLead:
 		out = st.commitEmpty(out)
 	case mUnquoted:
-		out = st.finishUnquoted(out)
+		out = st.finishUnquoted(ruleEOL, out)
 	case mQuoted:
 		if st.close > 0 {
-			out = st.commitBody(st.raw.s[:st.close-1], ruleQuoted, out)
+			out = st.commitBody(st.raw.s[:st.close-1], quoteRule(st.q), quoteRule(st.q), out)
 		} else {
 			_, out = st.fallback(out, true)
 		}
@@ -354,7 +353,7 @@ func (st state) fallback(out []reader.Event, eof bool) (state, []reader.Event) {
 	}
 	for i := len(body) - 1; i >= 1; i-- {
 		if body[i] == st.q && body[i-1] == '\\' && lineRestFits(st.raw.s[i+1:], eof) {
-			out = st.commitBody(body[:i], ruleBacktrack, out)
+			out = st.commitBody(body[:i], ruleBacktrack, ruleBacktrack, out)
 			return st.reset(mSkip).replay(st.raw.s[i+1:], out, eof)
 		}
 	}
@@ -396,7 +395,11 @@ func lineRestFits(rest string, eof bool) bool {
 }
 
 func (st state) begin(out []reader.Event) (state, []reader.Event) {
-	out = append(out, reader.Event{Op: reader.OpBegin, Key: st.key.s, Rule: ruleLine})
+	rule := ruleKey
+	if st.exported {
+		rule = ruleExport
+	}
+	out = append(out, reader.Event{Op: reader.OpBegin, Key: st.key.s, Rule: rule})
 	key := st.key
 	st = st.reset(mValLead)
 	st.key = key
@@ -411,24 +414,27 @@ func (st state) putUnquoted(s string, out []reader.Event) (state, []reader.Event
 	return st, appendBytes(out, s, ruleUnquoted)
 }
 
-func (st state) finishUnquoted(out []reader.Event) []reader.Event {
+// finishUnquoted commits an unquoted value; end is the rule of what ended it
+// ('#' or the end of the line).
+func (st state) finishUnquoted(end reader.RuleID, out []reader.Event) []reader.Event {
 	if st.unk {
 		return st.commit(reader.Unknown, ruleInnerLS, out)
 	}
 	if st.q == 0 {
-		return st.commit(reader.Value, ruleUnquoted, out)
+		return st.commit(reader.Value, end, out)
 	}
 	v := st.raw.s // a quote-first value: L43 strips the pair only if it also ends with that quote
 	if len(v) >= 2 && v[len(v)-1] == st.q {
 		v = v[1 : len(v)-1]
 	}
-	return st.commitBody(v, ruleUnquoted, out)
+	return st.commitBody(v, ruleUnquoted, end, out)
 }
 
 // commitBody emits a value whose trimmed text started with st.q (L40) and
-// commits it. Only a double quote expands \n and \r (L46-49). One left-to-right
-// pass equals upstream's two replaces: a \n match and a \r match never overlap.
-func (st state) commitBody(v string, rule reader.RuleID, out []reader.Event) []reader.Event {
+// commits it with rule end; its bytes carry rule. Only a double quote expands \n
+// and \r (L46-49). One left-to-right pass equals upstream's two replaces: a \n
+// match and a \r match never overlap.
+func (st state) commitBody(v string, rule, end reader.RuleID, out []reader.Event) []reader.Event {
 	// Plain runs go out as one event each; a run of escapes is collected first.
 	var esc []byte
 	start := 0
@@ -451,7 +457,7 @@ func (st state) commitBody(v string, rule reader.RuleID, out []reader.Event) []r
 	if len(esc) > 0 {
 		out = appendBytes(out, string(esc), ruleEscape)
 	}
-	return st.commit(reader.Value, rule, appendBytes(out, v[start:], rule))
+	return st.commit(reader.Value, end, appendBytes(out, v[start:], rule))
 }
 
 func (st state) commitEmpty(out []reader.Event) []reader.Event {
@@ -527,4 +533,15 @@ func decodeByte(pend string, b byte) (string, [2]rune, int) {
 	}
 	r, _ := utf8.DecodeRuneInString(pend)
 	return "", [2]rune{r}, 1
+}
+
+// quoteRule is the rule of LINE's quoted alternative that opens with q.
+func quoteRule(q byte) reader.RuleID {
+	switch q {
+	case '\'':
+		return ruleSquote
+	case '"':
+		return ruleDquote
+	}
+	return ruleBacktick
 }

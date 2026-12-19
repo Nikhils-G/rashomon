@@ -1,11 +1,13 @@
 // Rules of the docker-run model, each with a permalink into docker/cli v29.1.3
-// pkg/kvfile/kvfile.go or the Go bufio.Scanner it reads lines with.
+// pkg/kvfile/kvfile.go, the Go bufio.Scanner it reads lines with, or runc
+// v1.3.4 (the runtime docker 29.1.3 starts the container with).
 package dockerrun
 
 import "github.com/Nikhils-G/rashomon/reader"
 
 const (
 	kv   = "https://github.com/docker/cli/blob/v29.1.3/pkg/kvfile/kvfile.go"
+	runc = "https://github.com/opencontainers/runc/blob/v1.3.4/libcontainer/env.go"
 	scan = "https://github.com/golang/go/blob/go1.26.6/src/bufio/scan.go"
 )
 
@@ -24,6 +26,7 @@ const (
 	RuleBOM      reader.RuleID = "docker-run/bom"
 	RuleLead     reader.RuleID = "docker-run/lead"
 	RuleComment  reader.RuleID = "docker-run/comment"
+	RuleNul      reader.RuleID = "docker-run/nul"
 )
 
 func init() {
@@ -40,5 +43,6 @@ func init() {
 		reader.Rule{ID: RuleBOM, Text: "A UTF-8 byte order mark is removed at the very start of line 1 only.", Source: kv + "#L91-L93"},
 		reader.Rule{ID: RuleLead, Text: "Leading Unicode whitespace of each line is removed; trailing whitespace stays in the value.", Source: kv + "#L96"},
 		reader.Rule{ID: RuleComment, Text: "An empty line, or one whose first character after the whitespace is '#', is skipped.", Source: kv + "#L98-L101"},
+		reader.Rule{ID: RuleNul, Text: "The container runtime keeps the last entry of each name and refuses to start the container when that entry holds a NUL byte, in its name or its value; a NUL in a skipped line or in a bare name no environment holds has no effect.", Source: runc + "#L47-L53"},
 	)
 }

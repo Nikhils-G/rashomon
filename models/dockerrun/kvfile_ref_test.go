@@ -114,7 +114,7 @@ func env1For(file []byte) func(string) (string, bool) {
 	return func(k string) (string, bool) { return "v1_" + k, env1Base[k] || words[k] }
 }
 
-// realRead is one harness run: last duplicate wins, like readDockerRun.
+// realRead is one harness run: last duplicate wins and a kept NUL refuses, like readDockerRun.
 func realRead(file []byte, lookup func(string) (string, bool)) (map[string]string, bool) {
 	lines, err := parseKeyValueFile(bytes.NewReader(file), lookup)
 	if err != nil {
@@ -125,6 +125,11 @@ func realRead(file []byte, lookup func(string) (string, bool)) (map[string]strin
 		k, v, _ := strings.Cut(l, "=")
 		out[k] = v
 	}
+	for k, v := range out { // runc refuses a kept entry holding a NUL (readDockerRun)
+		if strings.IndexByte(k, 0) >= 0 || strings.IndexByte(v, 0) >= 0 {
+			return nil, false
+		}
+	}
 	return out, true
 }
 
@@ -132,11 +137,19 @@ func realRead(file []byte, lookup func(string) (string, bool)) (map[string]strin
 func realOutcome(file []byte) reader.Outcome {
 	r0, ok0 := realRead(file, func(string) (string, bool) { return "", false })
 	r1, ok1 := realRead(file, env1For(file))
-	if !ok0 || !ok1 {
-		if ok0 != ok1 {
-			panic("docker-run refusal depends on the environment") // impossible: the lookup cannot fail
-		}
+	if !ok0 && !ok1 {
 		return reader.Outcome{}
+	}
+	if ok0 != ok1 { // refused in one environment only: every key is Env
+		o := reader.Outcome{OK: true}
+		for k := range r0 {
+			o.Vars = append(o.Vars, reader.Var{Key: k, Kind: reader.Env})
+		}
+		for k := range r1 {
+			o.Vars = append(o.Vars, reader.Var{Key: k, Kind: reader.Env})
+		}
+		reader.SortVars(o.Vars)
+		return o
 	}
 	o := reader.Outcome{OK: true}
 	for k, v := range r0 {

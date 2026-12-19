@@ -6,10 +6,10 @@ package certcheck
 // (see sourceDigest in certcheck_test.go).
 var digests = map[string]string{
 	"python-dotenv": "a28d74dc2d27678fcf2e5950b02b89c31b464a5709160f38ece6629a830fd8eb",
-	"npm-dotenv":    "a162cf2492f2d317cf9f4022bfcbd7ceef537801f42f92d3387550f4f8f7b332",
+	"npm-dotenv":    "7e17be5878325f9fe5cc969c6f387376af6ae98dc0433d14fc554ab6181805ac",
 	"node-env-file": "d88aa20a041db11498f09deac3789d9dcb3774fea822d5c330cdb9aad5a6a560",
-	"compose":       "f55687f8f872709f2421ade2c1aae2be69cfc3b008bf1af7035699535841dc56",
-	"docker-run":    "1dd7379fbf88b8be41eb06b0b74f557382e46a6cce3638672da85b99e22394e2",
+	"compose":       "61a07aff5ee40706995e256d7318f58ab5af52fc7c49386dd85a4eb05f0e33d5",
+	"docker-run":    "417e46be2b339bbe20146dbd2662d0f5dd0664f636eabb222da8a4531f18916e",
 	"bash":          "1f0a7f251310a0fb6087c04d9bfa513910a3a8d88f9cb8257ede35096dfd84d6",
 	"systemd":       "a91cc0bba1c486944d79710dd77c8decd962d7f5642a18ed8c866f5a03931445",
 }

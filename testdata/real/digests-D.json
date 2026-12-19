@@ -32,7 +32,7 @@
     "chunk": 0,
     "reader": "docker-run",
     "cases": 204,
-    "sha256": "645e6cc71e5008531f3b04103e340e1f4b7d1dc6646efc640e979f8cc8f38f2e"
+    "sha256": "522fd6f6dea7dd29316817fa40c948d5fca8d052a721499778f41c9b0c4d270e"
   },
   {
     "family": "D",

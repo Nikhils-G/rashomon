@@ -1,1 +1,1 @@
-one NUL in a value: bash drops it (A=ab), systemd rejects the file, Go readers keep it
+One NUL in a value: bash drops it (A=ab), systemd rejects the file, compose keeps it, and docker run refuses the file (the container runtime rejects a variable holding a NUL)

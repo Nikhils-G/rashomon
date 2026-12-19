@@ -404,7 +404,8 @@ func TestStreaming(t *testing.T) {
 }
 
 func TestEveryRuleIsDocumented(t *testing.T) {
-	srcs := []string{"K=a\n", "K='a'\n", `K='a\' # b' c`, `K="\n"`, "K=\n", "__proto__=1\n", "K=a\u2028b\n"}
+	srcs := []string{"K=a\n", "K='a'\n", `K='a\' # b' c`, `K="\n"`, "K=\n", "__proto__=1\n", "K=a\u2028b\n",
+		"export K=a #c\n", "K=`a`\n"}
 	for _, f := range randomCases(200) {
 		srcs = append(srcs, string(f))
 	}
@@ -419,8 +420,8 @@ func TestEveryRuleIsDocumented(t *testing.T) {
 			used[e.Rule] = true
 		}
 	}
-	if len(used) != 8 {
-		t.Errorf("%d of 8 rules fired: %v", len(used), used)
+	if len(used) != 13 {
+		t.Errorf("%d of 13 rules fired: %v", len(used), used)
 	}
 }
 

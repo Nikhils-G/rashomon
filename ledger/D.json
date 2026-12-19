@@ -16,7 +16,7 @@
         "e": 25,
         "v": 4313
       },
-      "harness_seconds": 13.277604744
+      "harness_seconds": 13.88419553
     },
     "compose": {
       "version": "github.com/compose-spec/compose-go/v2 v2.9.1 go1.26.6",
@@ -26,17 +26,17 @@
         "e": 26,
         "v": 4330
       },
-      "harness_seconds": 0.820299465
+      "harness_seconds": 0.642840251
     },
     "docker-run": {
       "version": "github.com/docker/cli v29.1.3+incompatible go1.26.6",
-      "refused": 32,
+      "refused": 37,
       "exec": 0,
       "kinds": {
         "e": 5,
-        "v": 4339
+        "v": 4326
       },
-      "harness_seconds": 0.362417199
+      "harness_seconds": 0.37266176500000003
     },
     "node-env-file": {
       "version": "node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
@@ -45,7 +45,7 @@
       "kinds": {
         "v": 4395
       },
-      "harness_seconds": 6.435700766
+      "harness_seconds": 6.566496767
     },
     "npm-dotenv": {
       "version": "npm-dotenv: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
@@ -54,7 +54,7 @@
       "kinds": {
         "v": 4388
       },
-      "harness_seconds": 2.249437787
+      "harness_seconds": 2.619680195
     },
     "python-dotenv": {
       "version": "python-dotenv 1.2.4 python 3.12.16 image sha256:49f9bee9fcd6f624a3507c97f86c8395238741c0e825a8f9a49070320cce797e",
@@ -65,7 +65,7 @@
         "n": 9,
         "v": 4368
       },
-      "harness_seconds": 98.241116931
+      "harness_seconds": 104.189629294
     },
     "systemd": {
       "version": "libsystemd-shared 255.4-1ubuntu8.19",
@@ -74,7 +74,7 @@
       "kinds": {
         "v": 4340
       },
-      "harness_seconds": 1.674500709
+      "harness_seconds": 1.5212640800000001
     }
   },
   "images_lock": [
@@ -309,6 +309,6 @@
     "unicode/zero-width-joiner-value.env",
     "unicode/zero-width-key.env"
   ],
-  "started": "2026-12-19T08:14:26Z",
-  "seconds": 52.935087601
+  "started": "2026-12-19T09:37:15Z",
+  "seconds": 57.81916309
 }

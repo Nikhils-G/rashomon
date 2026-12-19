@@ -19,12 +19,20 @@
 //   - a line without '=' is a lookup: Env when the key is an identifier
 //     ([A-Za-z_][A-Za-z0-9_]*, the words the protocol sets in env1), else no effect
 //   - duplicates: last wins (the harness and the daemon keep the last entry)
+//   - the container runtime refuses the file when the entry it keeps for a
+//     name (the last) holds a NUL, in its name or value (runc v1.3.4
+//     libcontainer/env.go#L47-L53): a NUL in a key with '=' refuses at once;
+//     a NUL value refuses at the end unless a later line of that name has no
+//     NUL; a later bare line of that name refuses only where the lookup misses
+//     (OpEnvRefuse). A NUL in a comment or a bare name has no effect.
 //
 // Known protocol gap (not a model choice): "K=v1_K\nK\n" reads the same in env0
 // and env1, so the real record says Value v1_K while the model says Env.
 package dockerrun
 
 import (
+	"sort"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -53,11 +61,23 @@ type State struct {
 	Line1  bool   // no rune of the file read yet: a BOM here is stripped
 	N      int    // bytes on this line so far, for the scanner limit
 	CR     bool   // a '\r' is pending: dropped if the line ends next, kept otherwise
-	Key    text   // key bytes (phKey)
+	Key    text   // key bytes (phKey, phValue)
+	Nul    bool   // phValue: the value holds a NUL
 	Pend   string // phLead: bytes of a rune not yet complete
 	Need   uint8  // UTF-8: continuation bytes still expected
 	Lo, Hi byte   // UTF-8: allowed range of the next continuation byte
+	// Names whose kept entry so far holds a NUL (see setNul), kept across lines.
+	Nuls      text // name + "\x00" + tag + "\n" entries, the latest per name counts; "" when Bad == Bad0 == 0
+	Bad, Bad0 int  // names tagged nulAll and nulEnv0
 }
+
+// Tags of a name in State.Nuls: its kept entry holds a NUL in every
+// environment, only where the lookup misses its later bare line, or none.
+const (
+	nulAll  byte = 'a'
+	nulEnv0 byte = 'e'
+	nulNone byte = 'c'
+)
 
 // Machine is the docker-run model.
 type Machine struct{}
@@ -113,8 +133,11 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 		case ' ', '\t':
 			return reject(out, RuleKeySpace)
 		case '=':
+			if strings.IndexByte(s.Key.s, 0) >= 0 { // every entry of this name holds the NUL
+				return reject(out, RuleNul)
+			}
 			out = append(out, reader.Event{Op: reader.OpBegin, Key: s.Key.s, Rule: RuleKey})
-			s.Phase, s.Key = phValue, text{}
+			s.Phase = phValue
 		default:
 			s.Key = s.Key.add(string([]byte{b})) // add, not +=: a long key would be copied once per byte
 		}
@@ -123,6 +146,7 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 			out = append(out, reader.Event{Op: reader.OpByte, B: '\r', Rule: RuleCR})
 			s.CR = false
 		}
+		s.Nul = s.Nul || b == 0
 		if b == '\r' {
 			s.CR = true
 		} else {
@@ -163,17 +187,112 @@ func endLine(s State, out []reader.Event) (State, []reader.Event) {
 	if s.Need > 0 {
 		return reject(out, RuleUTF8)
 	}
+	next := State{Nuls: s.Nuls, Bad: s.Bad, Bad0: s.Bad0}
 	switch s.Phase {
 	case phKey:
 		if isIdent(s.Key.s) {
 			out = append(out,
 				reader.Event{Op: reader.OpBegin, Key: s.Key.s, Rule: RuleBare},
 				reader.Event{Op: reader.OpCommit, Kind: reader.Env, Rule: RuleBare})
+			if next.Bad > 0 && next.nulTag(s.Key.s) == nulAll {
+				next.setNul(s.Key.s, nulEnv0) // env1 sets every identifier: its found value is kept there
+			}
 		}
 	case phValue:
 		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: RuleEOL})
+		if s.Nul {
+			next.setNul(s.Key.s, nulAll)
+		} else if next.Bad+next.Bad0 > 0 {
+			next.setNul(s.Key.s, nulNone)
+		}
 	}
-	return State{}, out
+	return next, out
+}
+
+// nulTag is the tag of name's latest entry in Nuls, nulNone when it has none:
+// through an index of tag offsets on the newest view of a spilled Nuls (built
+// on first use), else by a scan. Linear time over a whole file.
+func (s *State) nulTag(name string) byte {
+	if !s.Nuls.tip() {
+		tag := nulNone
+		for rest := s.Nuls.s; rest != ""; {
+			var e string
+			e, rest, _ = strings.Cut(rest, "\n")
+			if e[:len(e)-2] == name {
+				tag = e[len(e)-1]
+			}
+		}
+		return tag
+	}
+	g := s.Nuls.g
+	if g.idx == nil {
+		g.idx = map[string]int{}
+		for off := 0; off < len(s.Nuls.s); {
+			e, _, _ := strings.Cut(s.Nuls.s[off:], "\n")
+			g.idx[e[:len(e)-2]] = off + len(e) - 1
+			off += len(e) + 1
+		}
+	}
+	if off, ok := g.idx[name]; ok {
+		return s.Nuls.s[off]
+	}
+	return nulNone
+}
+
+// setNul gives name the tag and keeps Bad and Bad0 current. Names never hold
+// a NUL (one refuses at its '=') or a '\n', so entries split unambiguously.
+func (s *State) setNul(name string, tag byte) {
+	old := s.nulTag(name)
+	if old == tag {
+		return
+	}
+	for _, d := range [2]struct {
+		t byte
+		n int
+	}{{old, -1}, {tag, 1}} {
+		switch d.t {
+		case nulAll:
+			s.Bad += d.n
+		case nulEnv0:
+			s.Bad0 += d.n
+		}
+	}
+	if s.Bad+s.Bad0 == 0 {
+		s.Nuls = text{}
+		return
+	}
+	off, g := len(s.Nuls.s), s.Nuls.g
+	s.Nuls = s.Nuls.add(name + "\x00" + string([]byte{tag}) + "\n")
+	if s.Nuls.g == g && g != nil && g.idx != nil {
+		g.idx[name] = off + len(name) + 1
+	}
+}
+
+// compactNuls is Nuls as one entry per name that still holds a NUL, sorted:
+// equal sets, equal states. It only reads Nuls (no index is built), so Canon
+// stays safe on a state shared between goroutines.
+func compactNuls(s State) text {
+	if s.Nuls.s == "" {
+		return text{}
+	}
+	tags := map[string]byte{}
+	for rest := s.Nuls.s; rest != ""; {
+		var e string
+		e, rest, _ = strings.Cut(rest, "\n")
+		tags[e[:len(e)-2]] = e[len(e)-1]
+	}
+	names := make([]string, 0, len(tags))
+	for n, t := range tags {
+		if t != nulNone {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(n + "\x00" + string([]byte{tags[n]}) + "\n")
+	}
+	return text{s: b.String()}
 }
 
 func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
@@ -181,7 +300,14 @@ func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
 	if s.Phase == phDead {
 		return out
 	}
-	_, out = endLine(s, out)
+	s, out = endLine(s, out)
+	switch {
+	case s.Phase == phDead:
+	case s.Bad > 0:
+		out = append(out, reader.Event{Op: reader.OpReject, Rule: RuleNul})
+	case s.Bad0 > 0:
+		out = append(out, reader.Event{Op: reader.OpEnvRefuse, Rule: RuleNul})
+	}
 	return out
 }
 
@@ -195,6 +321,7 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 		s.N = 0
 	}
 	s.Key = s.Key.plain()
+	s.Nuls = compactNuls(s)
 	return s
 }
 

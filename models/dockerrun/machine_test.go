@@ -101,9 +101,22 @@ var table = []struct {
 	{"duplicates: last wins", "K=1\nK=2\n", ok(val("K", "2"))},
 	{"bare after value is Env", "K=1\nK\n", ok(env("K"))},
 	{"value after bare wins", "K\nK=1\n", ok(val("K", "1"))},
-	{"NUL in value", "K=a\x00b\n", ok(val("K", "a\x00b"))},
-	{"NUL in key", "K\x00=1\n", ok(val("K\x00", "1"))},
+	// runc refuses the entry it keeps for a name when it holds a NUL (probed 19 Dec, docker 29.1.3).
+	{"NUL in value", "K=a\x00b\n", rejected},
+	{"NUL in key", "K\x00=1\n", rejected},
 	{"NUL line is a bare non-identifier", "\x00\n", ok()},
+	{"NUL in a bare name", "A\x00B\nZ=1\n", ok(val("Z", "1"))},
+	{"NUL in a comment", "#\x00\nZ=1\n", ok(val("Z", "1"))},
+	{"NUL value overwritten", "A=\x00\nB=\x00\nA=1\nB=2\n", ok(val("A", "1"), val("B", "2"))},
+	{"NUL value kept last", "A=1\nA=\x00\nZ=1\n", rejected},
+	{"NUL value twice then clean", "A=\x00\nA=\x00\nA=2\n", ok(val("A", "2"))},
+	{"NUL value at EOF", "A=\x00", rejected},
+	{"NUL value with CRLF", "A=\x00\r\nZ=1\n", rejected},
+	{"NUL key twice", "A\x00=1\nA\x00=2\n", rejected},
+	{"NUL value then bare: env0 refuses", "A=\x00\nA\n", reader.Outcome{OK: true, Vars: []reader.Var{env("A")}}},
+	{"NUL value, bare, value", "A=\x00\nA\nA=\x00\n", rejected},
+	{"NUL value, bare, clean", "A=\x00\nA\nA=3\nB=\x00\nB=4\n", ok(val("A", "3"), val("B", "4"))},
+	{"NUL value then bare, other NUL kept", "A=\x00\nA\nB=\x00\n", rejected},
 	{"multi-byte value", "K=é€😀\n", ok(val("K", "é€😀"))},
 	{"invalid byte in value", "K=\xff\n", rejected},
 	{"invalid byte in comment", "#\xff\nK=1\n", rejected},
@@ -327,6 +340,9 @@ func TestSpellings(t *testing.T) {
 	}
 	if _, has := OnlySpelling("a\nb"); has {
 		t.Error("a newline has no line spelling")
+	}
+	if _, has := OnlySpelling("a\x00b"); has || reader.Run(m, []byte("K=a\x00b\n"+corpus.Sentinel)).OK {
+		t.Error("a NUL has no spelling: runc refuses the file")
 	}
 	if _, has := OnlySpelling("\xff"); has {
 		t.Error("invalid UTF-8 has no spelling")

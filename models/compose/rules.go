@@ -46,7 +46,7 @@ func init() {
 		reader.Rule{ID: ruleInherit, Text: "A bare KEY line takes its value from the environment and is left out when the environment does not set it.", Source: src + "dotenv/parser.go#L53-L60"},
 		reader.Rule{ID: ruleInheritOdd, Text: "A bare key that is not a plain identifier may or may not be set by the test environment, so the model abstains.", Source: src + "dotenv/parser.go#L53-L60"},
 		reader.Rule{ID: ruleUnquoted, Text: "An unquoted value runs to the end of the line, without backslash escapes.", Source: src + "dotenv/parser.go#L152-L161"},
-		reader.Rule{ID: ruleComment, Text: "In an unquoted value, a space followed by '#' starts a comment; '#' without a space before it is kept.", Source: src + "dotenv/parser.go#L158"},
+		reader.Rule{ID: ruleComment, Text: "In an unquoted value, a space followed by '#' starts a comment that ends the value (its trailing whitespace is trimmed); '#' without a space before it is kept.", Source: src + "dotenv/parser.go#L158"},
 		reader.Rule{ID: ruleCommit, Text: "Trailing Unicode whitespace of an unquoted value is trimmed and the value is stored; a later assignment of the same key wins.", Source: src + "dotenv/parser.go#L159-L161"},
 		reader.Rule{ID: ruleSquote, Text: "A single-quoted value is kept as written, may span lines, and only \\' loses its backslash.", Source: src + "dotenv/parser.go#L164-L204"},
 		reader.Rule{ID: ruleDquote, Text: "A double-quoted value may span lines and is then escape-expanded and interpolated.", Source: src + "dotenv/parser.go#L194-L202"},
