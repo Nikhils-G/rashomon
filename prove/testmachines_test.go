@@ -13,6 +13,7 @@ const (
 	squote              // '...' quotes a value, newlines included; unterminated at EOF rejects
 	trim                // trailing spaces of a value are dropped (a buffer, so it implements Bounded)
 	unk                 // like raw, but a '$' in a value is outside the fragment: Unknown
+	lost                // like raw, but a '|' in a value loses track of the whole file: OpUnknown
 )
 
 type tm struct {
@@ -69,6 +70,8 @@ func (m tm) Step(st reader.State, b byte, out []reader.Event) (reader.State, []r
 			return tmState{Ph: phSkip}, out
 		case m.mode == unk && b == '$':
 			return tmState{Ph: phSkip}, append(out, commit(reader.Unknown))
+		case m.mode == lost && b == '|':
+			out = append(out, reader.Event{Op: reader.OpUnknown})
 		case m.mode == trim && b == ' ':
 			s.Pend += " "
 			return s, out
@@ -122,4 +125,5 @@ var (
 	mSquote  = tm{"squote", squote}
 	mTrim    = tm{"trim", trim}
 	mUnk     = tm{"unk", unk}
+	mLost    = tm{"lost", lost}
 )

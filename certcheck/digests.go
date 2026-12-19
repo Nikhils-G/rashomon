@@ -5,11 +5,11 @@ package certcheck
 // digests maps each reader to the SHA-256 of its model's non-test Go sources
 // (see sourceDigest in certcheck_test.go).
 var digests = map[string]string{
-	"python-dotenv": "84e3f7f49c566e153a456baa49f33b714ff348b31876a3e9f8e348d3e4780910",
-	"npm-dotenv":    "c1ef31f8c0bb2ee26a3e2eb8687d0ef3f58d2c02da56cdd937a56a5a796dc99a",
-	"node-env-file": "492b7da8e5cc47f1ace0f09af5c70ec111649189f016e697d0f9941fd9e4973f",
-	"compose":       "8f891c51c7390e7f43393a293fab30307c9f59c805a3205cde062806bcc99f5a",
-	"docker-run":    "bd03dbd834d32ecff57151e7e1950483890e8c7750d8812d3b44f16974ccc59b",
-	"bash":          "85dd84838ac753dc371802d1eb33cc93ecc7a4df96cfb77754a0942f753ba4fc",
-	"systemd":       "4f88afa14003f5bc76bd21b95697e11b1a46d6d78ce4b39dfc524a7186c50f74",
+	"python-dotenv": "656d1a5d855ebffbaffb243160fceda66f61de87aedd864d95f84045e1c04fb4",
+	"npm-dotenv":    "7c4eb7dcb28c65c279422b560496a9f33dc8a219a6e976faf22048a1e332642d",
+	"node-env-file": "fd6d420c67098d6115f956a34aef404ec2555518b14b25d6b1f7dbae8dfa0995",
+	"compose":       "9e27f20c5183dfab7aa492cf7c1cf5ec9d9b75fb0488f15b02e74ef133549421",
+	"docker-run":    "3f1f055f162babaccc947adb58e4ff471a7838b2d406b411792d42ccbb0bfb14",
+	"bash":          "2bb1b02e436a33116b4d66e2e7e38c32d6ee5c6460fe92505bb29f6a1974c9ab",
+	"systemd":       "5f2f5976c674a3de0ab1b1b444da14163800861cec16b6a382eb599629a2d0e0",
 }

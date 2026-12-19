@@ -20,12 +20,13 @@ const (
 )
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
-	"check":    runCheck,
-	"fix":      runFix,
-	"prove":    runProve,
-	"selftest": runSelftest,
-	"split":    runSplit,
-	"spot":     runSpot,
+	"check":       runCheck,
+	"fix":         runFix,
+	"prove":       runProve,
+	"selftest":    runSelftest,
+	"split":       runSplit,
+	"spot":        runSpot,
+	"verify-cert": runVerifyCert,
 }
 
 // defaultMaxBytes is the default input limit of every subcommand. Hostile
@@ -38,6 +39,7 @@ const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [-
        rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--real] [--show-values]
        rashomon split FILE --as READER [--for a,b,...]
        rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH]
+       rashomon verify-cert FILE --key K --cert PATH
        rashomon selftest
        rashomon spot [--n 300] [--seed S] [--harness-dir DIR] [--repo DIR]
 `

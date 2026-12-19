@@ -84,8 +84,8 @@ func TestDigestsCurrent(t *testing.T) {
 // returns the certificate (meaningful only when nothing accepts).
 func build(t *testing.T, key, value string, names ...string) Cert {
 	t.Helper()
-	sum := sha256.Sum256([]byte(value))
-	c := Cert{Version: Version, Key: []byte(key), ValueLen: len(value), ValueSHA256: hex.EncodeToString(sum[:])}
+	c := Cert{Version: Version, Key: []byte(key)}
+	bind(&c, value)
 	var lanes []*lane
 	for _, n := range names {
 		m, ok := reader.Get(n)
@@ -124,10 +124,17 @@ func build(t *testing.T, key, value string, names ...string) Cert {
 
 const g1 = "p@ss#word$1"
 
+// bind sets a fixed test salt and the value's HMAC.
+func bind(c *Cert, value string) {
+	c.Salt = []byte("0123456789abcdef0123456789abcdef")
+	c.ValueMAC = ValueMAC(c.Salt, []byte(value))
+}
+
 func clone(c Cert) Cert {
 	c.Parent = append([]int32(nil), c.Parent...)
 	c.Byte = append([]byte(nil), c.Byte...)
 	c.Readers = append([]Reader(nil), c.Readers...)
+	c.Salt = append([]byte(nil), c.Salt...)
 	return c
 }
 
@@ -150,8 +157,11 @@ func TestHonestAndTampered(t *testing.T) {
 		"unknown reader":    func(c *Cert) { c.Readers[1].Name = "zsh" },
 		"forward parent":    func(c *Cert) { c.Parent[1] = int32(last) },
 		"no root":           func(c *Cert) { c.Parent[0] = 0 },
-		"wrong value hash":  func(c *Cert) { c.ValueSHA256 = strings.Repeat("a", 64) },
-		"wrong version":     func(c *Cert) { c.Version = 2 },
+		"wrong value hmac":  func(c *Cert) { c.ValueMAC = strings.Repeat("a", 64) },
+		"change the salt":   func(c *Cert) { c.Salt[0] ^= 1 },
+		"short salt":        func(c *Cert) { c.Salt = c.Salt[:8]; c.ValueMAC = ValueMAC(c.Salt, []byte(g1)) },
+		"no salt":           func(c *Cert) { c.Salt = nil; c.ValueMAC = ValueMAC(nil, []byte(g1)) },
+		"wrong version":     func(c *Cert) { c.Version = 1 },
 		"lengths differ":    func(c *Cert) { c.Byte = c.Byte[:1] },
 		"drop every reader": func(c *Cert) { c.Readers = nil },
 	}
@@ -172,10 +182,10 @@ func TestHonestAndTampered(t *testing.T) {
 func TestInjectedAcceptingState(t *testing.T) {
 	// Inject the node "ab", which docker-run reads as ab, into a certificate
 	// for the value ab: the checker must find that it accepts.
-	sum := sha256.Sum256([]byte("ab"))
-	c := Cert{Version: Version, Key: []byte("K"), ValueLen: 2, ValueSHA256: hex.EncodeToString(sum[:]),
+	c := Cert{Version: Version, Key: []byte("K"),
 		Readers: []Reader{{Name: "docker-run", Digest: digests["docker-run"]}},
 		Parent:  []int32{-1, 0, 1}, Byte: []byte{0, 'a', 'b'}}
+	bind(&c, "ab")
 	if err := Check(c, []byte("ab")); err == nil || !strings.Contains(err.Error(), `"ab") accepts`) {
 		t.Errorf("got %v, want node 2 accepts", err)
 	}
@@ -188,14 +198,38 @@ func TestInjectedAcceptingState(t *testing.T) {
 
 func TestPrefixKills(t *testing.T) {
 	// A key with a space is refused by docker-run on the prefix: nothing can follow.
-	sum := sha256.Sum256([]byte("v"))
-	c := Cert{Version: Version, Key: []byte("A B"), ValueLen: 1, ValueSHA256: hex.EncodeToString(sum[:]),
+	c := Cert{Version: Version, Key: []byte("A B"),
 		Readers: []Reader{{Name: "docker-run", Digest: digests["docker-run"]}}}
+	bind(&c, "v")
 	if err := Check(c, []byte("v")); err != nil {
 		t.Errorf("prefix kill: %v", err)
 	}
 	c.Key = []byte("AB")
 	if err := Check(c, []byte("v")); err == nil {
 		t.Error("empty tree with a live prefix: accepted")
+	}
+}
+
+// TestOpUnknownIsUnknown: an OpUnknown (the model lost track of the whole
+// file) is never alive and never dead for the checker: a certificate cannot
+// pass through it, and a successor that hits it fails the check.
+func TestOpUnknownIsUnknown(t *testing.T) {
+	l := &lane{key: "K", val: "v"}
+	for _, evs := range [][]reader.Event{
+		{{Op: reader.OpUnknown}},
+		{{Op: reader.OpBegin, Key: "K"}, {Op: reader.OpUnknown}, {Op: reader.OpByte, B: 'v'}, {Op: reader.OpCommit, Kind: reader.Value}},
+	} {
+		if _, v := l.apply(slot{}, evs, false); v != unknownV {
+			t.Errorf("%v: %v, want unknown", evs, v)
+		}
+	}
+}
+
+// TestValueMACIsSalted: the same value under two salts gives two MACs, so
+// equal secrets in two certificates cannot be linked.
+func TestValueMACIsSalted(t *testing.T) {
+	a, b := ValueMAC([]byte("salt-one-0123456"), []byte(g1)), ValueMAC([]byte("salt-two-0123456"), []byte(g1))
+	if a == b || len(a) != 64 {
+		t.Errorf("%s %s", a, b)
 	}
 }

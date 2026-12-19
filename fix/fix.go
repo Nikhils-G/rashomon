@@ -1,5 +1,5 @@
 // Package fix rewrites a .env file so that every selected reader reads every
-// key with the value one truth reader reads (design F9). Only values that must
+// key with the value one truth reader reads. Only values that must
 // change are rewritten, with a spelling from package prove; every other byte
 // (comments, order, blank lines, line endings) is kept. With Split the readers
 // get the fewest files (package split). Every file is read back by the models
@@ -11,11 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/prove"
@@ -122,12 +119,40 @@ func Fix(src []byte, o Options) (Result, error) {
 		fx.facts[k.Key] = k
 	}
 	groups := []uint32{1<<len(o.Readers) - 1}
+	built := map[uint32]File{}
+	build := func(g uint32) File {
+		if f, ok := built[g]; ok {
+			return f
+		}
+		f := fx.file(rep, g)
+		built[g] = f
+		return f
+	}
 	if o.Split {
-		res.Layout = split.Minimum(res.Facts)
+		// A reader whose own file fails too (a line no spelling touches) cannot
+		// be helped by sharing: once found, every group holding it fails at
+		// once instead of building a file for each of them.
+		hopeless := map[int][]string{}
+		res.Layout = split.MinimumFits(res.Facts, func(g uint32) []string {
+			for i := range o.Readers {
+				if p := hopeless[i]; p != nil && g&(1<<i) != 0 {
+					return p
+				}
+			}
+			probs := build(g).Problems
+			for i := range o.Readers {
+				if len(probs) > 0 && g&(1<<i) != 0 {
+					if p := build(1 << i).Problems; len(p) > 0 {
+						hopeless[i] = p
+					}
+				}
+			}
+			return probs
+		})
 		groups = truthFirst(res.Layout.Groups, o)
 	}
 	for i, g := range groups {
-		f := fx.file(rep, g)
+		f := build(g)
 		if i > 0 {
 			f.Suffix = "." + strings.Join(names(f.Readers), "+")
 		}
@@ -170,7 +195,7 @@ func (fx *fixer) file(rep report.Report, g uint32) File {
 		f.Keys = make([]Key, len(rep.Keys))
 	}
 	eds := make([]*edit, len(rep.Keys))
-	each(len(rep.Keys), func(i int) { f.Keys[i], eds[i] = fx.key(rep.Keys[i], g, f.Readers) })
+	split.Each(len(rep.Keys), func(i int) { f.Keys[i], eds[i] = fx.key(rep.Keys[i], g, f.Readers) })
 	var edits []edit
 	for _, ed := range eds {
 		if ed != nil {
@@ -318,23 +343,31 @@ func readsAs(block []byte, eol string, want reader.Outcome, ms []reader.Machine)
 }
 
 // readBack runs every reader of f on the whole file: each must accept it, run
-// no command (unless the truth reader does too), set no key the truth reader
-// does not, read every kept or rewritten key as the intended value, and leave
-// every omitted key unset. Untouched keys are not checked.
+// no command (unless the truth reader does too), follow the whole file (no
+// Unknown), set no key the truth reader does not, read every kept or rewritten
+// key as the intended value, and leave every omitted key unset. Untouched keys
+// are not checked, except that none may be Unknown. A problem caused by one
+// line (a refusal, a command, a model losing track) names that line.
 func (fx *fixer) readBack(f File) []string {
 	var probs []string
 	for _, m := range f.Readers {
 		o := reader.Run(m, f.Bytes)
 		if !o.OK {
-			probs = append(probs, m.Name()+" refuses the whole file")
+			probs = append(probs, m.Name()+" refuses the whole file"+lineOf(m, f.Bytes, reader.OpReject))
 			continue
 		}
 		if o.Exec && !fx.exec {
-			probs = append(probs, m.Name()+" runs a command")
+			probs = append(probs, m.Name()+" runs a command"+lineOf(m, f.Bytes, reader.OpExec))
+		}
+		if o.Unknown {
+			probs = append(probs, m.Name()+" cannot follow the file, so the model abstains"+lineOf(m, f.Bytes, reader.OpUnknown))
 		}
 		got := map[string]reader.Var{}
 		for _, v := range o.Vars {
 			got[v.Key] = v
+			if v.Kind == reader.Unknown {
+				probs = append(probs, fmt.Sprintf("%s cannot read %s (the model abstains)", m.Name(), report.KeyText(v.Key)))
+			}
 			if !fx.keys[v.Key] {
 				probs = append(probs, fmt.Sprintf("%s sets %s, which %s does not", m.Name(), report.KeyText(v.Key), fx.o.Truth.Name()))
 			}
@@ -514,21 +547,28 @@ func (fx *fixer) findComment(key string, value []byte) {
 	}
 }
 
-// each calls fn(0) .. fn(n-1) on GOMAXPROCS goroutines and waits for all
-// (a copy of split's; not worth an exported helper).
-func each(n int, fn func(i int)) {
-	var next atomic.Int64
-	var wg sync.WaitGroup
-	for w := 0; w < min(n, runtime.GOMAXPROCS(0)); w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := int(next.Add(1) - 1); i < n; i = int(next.Add(1) - 1) {
-				fn(i)
+// lineOf names the line where m first emits op on src, as " (line N)", or ""
+// if it never does. An event at the end of input belongs to the last line.
+func lineOf(m reader.Machine, src []byte, op reader.Op) string {
+	var evs []reader.Event
+	st := m.Start()
+	for i := 0; i <= len(src); i++ {
+		if i < len(src) {
+			st, evs = m.Step(st, src[i], evs[:0])
+		} else {
+			evs = m.End(st, evs[:0])
+		}
+		for _, e := range evs {
+			if e.Op == op {
+				at := i
+				if at == len(src) && at > 0 && src[at-1] == '\n' {
+					at--
+				}
+				return fmt.Sprintf(" (line %d)", bytes.Count(src[:at], []byte("\n"))+1)
 			}
-		}()
+		}
 	}
-	wg.Wait()
+	return ""
 }
 
 func names(ms []reader.Machine) []string {

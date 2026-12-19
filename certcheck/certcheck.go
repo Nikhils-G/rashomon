@@ -1,6 +1,7 @@
-// Package certcheck checks an IMPOSSIBLE certificate of the prover (design
-// F6) without trusting the prover: it does not import package prove, and it
-// re-expands every state through the reader models itself.
+// Package certcheck checks an IMPOSSIBLE certificate of the prover without
+// trusting the search: it does not import package prove, and it re-expands
+// every state through the reader models itself. It is independent of the
+// search, not of the models: it applies the same models and Canon.
 //
 // A certificate lists states as a tree: node 0 is the tuple of reader states
 // after "KEY=", node i > 0 is node Parent[i] stepped by Byte[i]. Check accepts
@@ -10,13 +11,16 @@
 // "KEY=" + s + "\n" + corpus.Sentinel as exactly KEY=value and Z=end, within
 // the fragment the prover's package comment states: a tuple dies as soon as a
 // reader emits a wrong value byte, commits the key wrongly, commits another
-// key, or emits Exec, Stop, Reject or EnvRefuse. The closure argument also
-// relies on each model's Canon being sound (reader.Bounded).
+// key, or emits Exec, Stop, Reject or EnvRefuse. An Unknown commit or an
+// OpUnknown (the model lost track of the file) makes Check fail: a certificate
+// never proves anything through an Unknown. The closure argument also relies
+// on each model's Canon being sound (reader.Bounded).
 //
 // Mirrors no upstream code.
 package certcheck
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -27,8 +31,9 @@ import (
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
-// Version is the certificate format.
-const Version = 1
+// Version is the certificate format. Version 2 binds the value with a salted
+// HMAC; version 1 stored its length and bare SHA-256.
+const Version = 2
 
 // Reader names one model and the SHA-256 of its source (see Digest).
 type Reader struct {
@@ -36,15 +41,25 @@ type Reader struct {
 	Digest string `json:"digest"`
 }
 
-// Cert is a certificate. Key and Byte are base64 in JSON.
+// Cert is a certificate. Key, Salt and Byte are base64 in JSON. The value is
+// never stored: ValueMAC binds it, so a certificate is checked only against the
+// value it was made for. A guessable value can still be guessed offline, one
+// salted HMAC per guess; equal values in two certificates do not match.
 type Cert struct {
-	Version     int      `json:"version"`
-	Key         []byte   `json:"key"`
-	ValueLen    int      `json:"value_len"`
-	ValueSHA256 string   `json:"value_sha256"` // hex; the value itself is never stored
-	Readers     []Reader `json:"readers"`
-	Parent      []int32  `json:"parent"`
-	Byte        []byte   `json:"byte"`
+	Version  int      `json:"version"`
+	Key      []byte   `json:"key"`
+	Salt     []byte   `json:"salt"`
+	ValueMAC string   `json:"value_hmac_sha256"` // hex, ValueMAC(Salt, value)
+	Readers  []Reader `json:"readers"`
+	Parent   []int32  `json:"parent"`
+	Byte     []byte   `json:"byte"`
+}
+
+// ValueMAC is hex(HMAC-SHA256(salt, value)).
+func ValueMAC(salt, value []byte) string {
+	h := hmac.New(sha256.New, salt)
+	h.Write(value)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Digest returns the source digest of the model named name, as compiled into
@@ -57,12 +72,13 @@ const maxLanes = 8
 // Check verifies c for the value (which the caller reads from the user's
 // file). nil means the certificate proves IMPOSSIBLE.
 func Check(c Cert, value []byte) error {
-	sum := sha256.Sum256(value)
 	switch {
 	case c.Version != Version:
 		return fmt.Errorf("format version %d, want %d", c.Version, Version)
-	case c.ValueLen != len(value) || c.ValueSHA256 != hex.EncodeToString(sum[:]):
-		return errors.New("the value does not match the certificate's length and SHA-256")
+	case len(c.Salt) < 16:
+		return errors.New("the salt is missing or shorter than 16 bytes")
+	case !hmac.Equal([]byte(c.ValueMAC), []byte(ValueMAC(c.Salt, value))):
+		return errors.New("the value does not match the certificate's HMAC")
 	case len(c.Readers) == 0 || len(c.Readers) > maxLanes:
 		return fmt.Errorf("%d readers, want 1 to %d", len(c.Readers), maxLanes)
 	case len(c.Parent) != len(c.Byte):
@@ -266,6 +282,8 @@ func (l *lane) apply(s slot, evs []reader.Event, tail bool) (slot, verdict) {
 			s.at, s.n = atNone, 0
 		case reader.OpExec, reader.OpStop, reader.OpReject, reader.OpEnvRefuse:
 			return s, dead
+		case reader.OpUnknown:
+			return s, unknownV
 		}
 	}
 	return s, alive

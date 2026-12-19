@@ -10,10 +10,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
+	"github.com/Nikhils-G/rashomon/fix"
 	"github.com/Nikhils-G/rashomon/prove"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/report"
@@ -21,12 +23,16 @@ import (
 
 const exitUndecided = 5 // prove: no answer within the limits
 
-const proveUsage = `usage: rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH] [--max-bytes N]
+const proveUsage = `usage: rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH] [--max-states N] [--timeout D] [--max-bytes N]
 `
 
-// proveLimits bounds every search; a variable so tests can shrink it.
-// About 4,000 states per second with six readers, and a few hundred MB at the limit.
+// proveLimits bounds every search; a variable so tests can shrink it. Its
+// MaxStates is the default of --max-states. About 4,000 states per second
+// with six readers, and a few hundred MB at the limit.
 var proveLimits = prove.Limits{MaxStates: 500_000}
+
+// progressEvery is how often a long search prints a progress line on stderr.
+var progressEvery = 5 * time.Second
 
 type proveDoc struct {
 	Path        string     `json:"path"` // escaped
@@ -44,10 +50,10 @@ type proveDoc struct {
 	LineLen     int        `json:"line_len,omitempty"`
 	LineFP      string     `json:"line_fp,omitempty"`
 	Alphabet    int        `json:"alphabet,omitempty"` // sat over a restricted alphabet: its size
-	Shortest    bool       `json:"shortest,omitempty"` // sat: proven shortest over all 256 bytes
+	Shortest    bool       `json:"shortest,omitempty"` // sat: proven shortest within the fragment, over all 256 bytes
 	Minimal     [][]string `json:"minimal,omitempty"`
 	Undecided   [][]string `json:"undecided_sets,omitempty"`
-	Certificate string     `json:"certificate,omitempty"` // escaped path
+	Certificate string     `json:"certificate,omitempty"` // escaped path; empty when --cert was not given
 	Reason      string     `json:"reason,omitempty"`
 }
 
@@ -59,7 +65,9 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	forList := fl.String("for", "", "comma-separated readers the line must work for (default: every registered model)")
 	show := fl.Bool("show-values", false, "print the line, escaped (default: length and fingerprint only)")
 	asJSON := fl.Bool("json", false, "print a JSON document")
-	certPath := fl.String("cert", "rashomon.cert.json", "where an IMPOSSIBLE answer writes its certificates")
+	certPath := fl.String("cert", "", "write an IMPOSSIBLE answer's certificates to this file (default: none written)")
+	maxStates := fl.Int("max-states", proveLimits.MaxStates, "stop each search after this many states (UNDECIDED)")
+	timeout := fl.Duration("timeout", 20*time.Second, "stop the whole proof after this long (UNDECIDED)")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
 	fl.Usage = func() { fmt.Fprint(stderr, proveUsage); fl.PrintDefaults() }
 
@@ -81,6 +89,10 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		return fail(exitUsage, "--key and --as are required\n%s", proveUsage)
 	case *maxBytes <= 0:
 		return fail(exitUsage, "--max-bytes must be positive")
+	case *maxStates <= 0 || *timeout <= 0:
+		return fail(exitUsage, "--max-states and --timeout must be positive")
+	case emptyList(fl, "for"):
+		return fail(exitUsage, "--for is empty: name at least one reader (or leave it out for all)")
 	}
 	asM, err := selectReaders(*as)
 	if err != nil || len(asM) != 1 {
@@ -106,7 +118,24 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	if *show {
 		doc.Values = "shown"
 	}
-	exit := decide(&doc, *key, value, ms, *show, fpKey, *certPath)
+	lim := proveLimits
+	lim.MaxStates, lim.Deadline = *maxStates, time.Now().Add(*timeout)
+	stop := progress(stderr, *timeout)
+	exit, certs := decide(&doc, *key, value, ms, *show, fpKey, lim)
+	stop()
+	if doc.Reason != "" {
+		doc.Reason = strings.ReplaceAll(doc.Reason, "time limit reached", "time limit "+timeout.String()+" reached")
+	}
+	if certs != nil && *certPath != "" {
+		body, err := json.Marshal(certs)
+		if err == nil {
+			err = fix.WriteFiles([]fix.Target{{Path: *certPath, Data: append(body, '\n'), Perm: 0o644}})
+		}
+		if err != nil {
+			return fail(exitInput, "writing the certificate: %v", err)
+		}
+		doc.Certificate = report.Escape(*certPath)
+	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -120,11 +149,46 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	return exit
 }
 
-// targetValue is what m reads for key in src; it must be a plain value.
+// emptyList reports whether the list flag name was given, but empty.
+func emptyList(fl *flag.FlagSet, name string) bool {
+	empty := false
+	fl.Visit(func(f *flag.Flag) { empty = empty || (f.Name == name && strings.TrimSpace(f.Value.String()) == "") })
+	return empty
+}
+
+// progress prints a line on stderr every progressEvery until stop is called;
+// stop returns only after the last line is written.
+func progress(w io.Writer, timeout time.Duration) (stop func()) {
+	done, quit := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	t0 := time.Now()
+	go func() {
+		defer close(quit)
+		tick := time.NewTicker(progressEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				fmt.Fprintf(w, "rashomon prove: still searching, %s of --timeout %s\n", time.Since(t0).Round(time.Second), timeout)
+			}
+		}
+	}()
+	return func() { once.Do(func() { close(done); <-quit }) }
+}
+
+// targetValue is what m reads for key in src; it must be a plain value, read
+// without running a command and with the model following the whole file.
 func targetValue(m reader.Machine, src []byte, key string) ([]byte, error) {
 	o := reader.Run(m, src)
-	if !o.OK {
+	switch {
+	case !o.OK:
 		return nil, fmt.Errorf("%s refuses the whole file", m.Name())
+	case o.Exec:
+		return nil, fmt.Errorf("%s runs a command while reading the file, so its value of %s is not the file's to give", m.Name(), report.KeyText(key))
+	case o.Unknown:
+		return nil, fmt.Errorf("the %s model cannot follow the whole file (it abstains)", m.Name())
 	}
 	for _, v := range o.Vars {
 		if v.Key == key {
@@ -137,16 +201,17 @@ func targetValue(m reader.Machine, src []byte, key string) ([]byte, error) {
 	return nil, fmt.Errorf("%s does not set %s", m.Name(), report.KeyText(key))
 }
 
-// decide runs the prover, fills doc and returns the exit code.
-func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show bool, fpKey []byte, certPath string) int {
-	undecided := func(reason string) int {
+// decide runs the prover, fills doc and returns the exit code, and for an
+// IMPOSSIBLE answer the certificates, each already checked by certcheck.
+func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show bool, fpKey []byte, lim prove.Limits) (int, []certcheck.Cert) {
+	undecided := func(reason string) (int, []certcheck.Cert) {
 		doc.Status, doc.Reason = "undecided", reason
-		return exitUndecided
+		return exitUndecided, nil
 	}
 	if len(ms) == 0 {
 		return undecided("no readers")
 	}
-	r := prove.Solve(key, value, ms, proveLimits)
+	r := prove.Solve(key, value, ms, lim)
 	doc.States = len(r.Tree.Parent)
 	switch r.Status {
 	case prove.Undecided:
@@ -163,9 +228,9 @@ func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show b
 			esc, raw := report.Escape(line), b64([]byte(line))
 			doc.Line, doc.LineB64 = &esc, &raw
 		}
-		return exitAgree
+		return exitAgree, nil
 	}
-	c := prove.MinimalConflicts(key, value, ms, proveLimits)
+	c := prove.MinimalConflicts(key, value, ms, lim)
 	var certs []certcheck.Cert
 	for i, set := range c.Minimal {
 		sub := pick(ms, set)
@@ -182,18 +247,14 @@ func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show b
 	for _, set := range c.Undecided {
 		doc.Undecided = append(doc.Undecided, names(pick(ms, set)))
 	}
-	if len(certs) == 0 {
+	switch {
+	case len(certs) == 0 && len(c.Undecided) > 0:
+		return undecided("IMPOSSIBLE for all these readers, but the search for the minimal conflicting sets hit a limit")
+	case len(certs) == 0:
 		return undecided("internal error: impossible, but no minimal set was found")
 	}
-	body, err := json.Marshal(certs)
-	if err == nil {
-		err = os.WriteFile(certPath, append(body, '\n'), 0o644)
-	}
-	if err != nil {
-		return undecided("writing the certificate: " + err.Error())
-	}
-	doc.Status, doc.Certificate = "impossible", report.Escape(certPath)
-	return exitDiffer
+	doc.Status = "impossible"
+	return exitDiffer, certs
 }
 
 func writeProveText(w io.Writer, d proveDoc) error {
@@ -210,8 +271,10 @@ func writeProveText(w io.Writer, d proveDoc) error {
 			fmt.Fprintf(&b, "  line len=%d fp=%s (--show-values prints it)\n", d.LineLen, d.LineFP)
 		}
 		switch {
+		case d.Shortest && d.States == 0:
+			b.WriteString("  shortest within the fragment: the value written plain, which no spelling there can beat\n")
 		case d.Shortest:
-			fmt.Fprintf(&b, "  shortest over all 256 bytes; %d states searched\n", d.States)
+			fmt.Fprintf(&b, "  shortest within the fragment, over all 256 bytes; %d states searched\n", d.States)
 		case d.Reason != "":
 			fmt.Fprintf(&b, "  %s; %d states searched\n", report.Escape(d.Reason), d.States)
 		default:
@@ -228,7 +291,11 @@ func writeProveText(w io.Writer, d proveDoc) error {
 				fmt.Fprintf(&b, "    %s\n", strings.Join(s, " "))
 			}
 		}
-		fmt.Fprintf(&b, "  certificate: %s (one per minimal set, each checked by certcheck)\n", d.Certificate)
+		if d.Certificate != "" {
+			fmt.Fprintf(&b, "  certificate: %s (one per minimal set, each checked by certcheck)\n", d.Certificate)
+		} else {
+			b.WriteString("  certificates: checked by certcheck, not written (--cert PATH writes them)\n")
+		}
 	default:
 		fmt.Fprintf(&b, "UNDECIDED: %s\n", report.Escape(d.Reason))
 	}

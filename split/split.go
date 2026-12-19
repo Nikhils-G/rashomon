@@ -1,17 +1,20 @@
 // Package split finds the fewest files that give every selected reader its
-// intended value for every key (design F8), with a certificate that no layout
-// with fewer files exists.
+// intended value for every key, with a certificate that no layout with fewer
+// files exists.
 //
 // A group of readers can share one file when, for every key, either the whole
 // group has a common spelling (prove SAT), or no reader of the group can hold
 // the value at all (prove IMPOSSIBLE for each one alone): the key is then
-// omitted from that file. The minimum partition comes from dynamic programming
-// over all 2^n reader subsets. It mirrors no upstream code.
+// omitted from that file. With MinimumFits the whole file built for the group
+// must also read back (package fix checks every member on the whole file, so a
+// line that is not an assignment counts too). The minimum partition comes from
+// dynamic programming over all 2^n reader subsets. It mirrors no upstream code.
 package split
 
 import (
 	"math/bits"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -61,7 +64,7 @@ func Analyze(wants []Want, readers []reader.Machine, lim prove.Limits) Facts {
 	if len(wants) > 0 {
 		f.Keys = make([]Key, len(wants))
 	}
-	each(len(wants), func(i int) { f.Keys[i] = analyze(wants[i], readers, lim) })
+	Each(len(wants), func(i int) { f.Keys[i] = analyze(wants[i], readers, lim) })
 	return f
 }
 
@@ -88,8 +91,8 @@ func analyze(w Want, readers []reader.Machine, lim prove.Limits) Key {
 	return k
 }
 
-// each calls fn(0) .. fn(n-1) on GOMAXPROCS goroutines and waits for all.
-func each(n int, fn func(i int)) {
+// Each calls fn(0) .. fn(n-1) on GOMAXPROCS goroutines and waits for all.
+func Each(n int, fn func(i int)) {
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for w := 0; w < min(n, runtime.GOMAXPROCS(0)); w++ {
@@ -216,15 +219,19 @@ func Partition(n int, ok func(m uint32) bool) []uint32 {
 	return groups
 }
 
-// Block is one reason a group cannot share a file, for one key. Either Set is
-// a minimal conflicting set (no common spelling, with a checked certificate),
-// or every reader in Cannot is IMPOSSIBLE alone while every reader in Can holds
-// the value alone: a group with one of each can neither carry nor omit the key.
+// Block is one reason a group cannot share a file. Either Set is a minimal
+// conflicting set for Key (no common spelling, with a checked certificate), or
+// every reader in Cannot is IMPOSSIBLE alone for Key while every reader in Can
+// holds the value alone: a group with one of each can neither carry nor omit
+// the key. Or Group is set: the whole file built for exactly that group does
+// not read back, for the reasons in Problems (MinimumFits).
 type Block struct {
-	Key    string
-	Set    []int
-	Cannot []int
-	Can    []int
+	Key      string
+	Set      []int
+	Cannot   []int
+	Can      []int
+	Group    uint32
+	Problems []string
 }
 
 // Layout is the answer of Minimum.
@@ -239,11 +246,36 @@ type Layout struct {
 
 // Minimum finds the fewest files. A group whose sharing is undecided is never
 // used, except a single reader, which always gets a file of its own.
-func Minimum(f Facts) Layout {
+func Minimum(f Facts) Layout { return MinimumFits(f, nil) }
+
+// MinimumFits is Minimum where a group of two or more readers must also fit:
+// fits(m) returns why the whole file built for m does not read back, or nil.
+// fits is only asked about groups a candidate layout uses: a group that does
+// not fit is excluded and the partition recomputed until every group fits.
+// That is still a minimum over the groups that share and fit (an excluded
+// group was checked; every other group is allowed), with far fewer calls than
+// 2^n. A nil fits accepts every group.
+func MinimumFits(f Facts, fits func(m uint32) []string) Layout {
 	n := len(f.Readers)
 	one := func(m uint32) bool { return bits.OnesCount32(m) == 1 }
-	l := Layout{Groups: Partition(n, func(m uint32) bool { return one(m) || f.share(m) == yes })}
-	loose := Partition(n, func(m uint32) bool { return one(m) || f.share(m) != no })
+	bad := map[uint32][]string{}
+	fitted := map[uint32]bool{}
+	var l Layout
+	for done := false; !done; {
+		l.Groups = Partition(n, func(m uint32) bool { return one(m) || (f.share(m) == yes && bad[m] == nil) })
+		done = true
+		for _, g := range l.Groups {
+			if one(g) || fits == nil || fitted[g] {
+				continue
+			}
+			if probs := fits(g); len(probs) > 0 {
+				bad[g], done = probs, false
+			} else {
+				fitted[g] = true
+			}
+		}
+	}
+	loose := Partition(n, func(m uint32) bool { return one(m) || (f.share(m) != no && bad[m] == nil) })
 	l.Minimal = len(loose) == len(l.Groups)
 	for _, k := range f.Keys {
 		var cannot, can []int
@@ -266,11 +298,22 @@ func Minimum(f Facts) Layout {
 			}
 		}
 	}
+	var gs []uint32
+	for g := range bad {
+		gs = append(gs, g)
+	}
+	slices.Sort(gs)
+	for _, g := range gs {
+		l.Blocks = append(l.Blocks, Block{Group: g, Problems: bad[g]})
+	}
 	return l
 }
 
 // Blocks reports whether the group m contains this block.
 func (b Block) Blocks(m uint32) bool {
+	if b.Group != 0 {
+		return m == b.Group // a file is built per group: only that group is refuted
+	}
 	if b.Set != nil {
 		return m&mask(b.Set) == mask(b.Set)
 	}

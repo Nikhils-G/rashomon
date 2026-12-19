@@ -1,5 +1,5 @@
-// Package prove is the prover (design F5): it searches for the shortest spelling
-// s such that every given reader reads the file "KEY=" + s + "\n" + corpus.Sentinel
+// Package prove is the prover: it searches for the shortest spelling s such
+// that every given reader reads the file "KEY=" + s + "\n" + corpus.Sentinel
 // as exactly KEY=value and Z=end, or shows that no spelling exists.
 //
 // The search is breadth-first over tuples of reader situations ("slots"): one
@@ -7,20 +7,29 @@
 // From every tuple all 256 next bytes are tried. It mirrors no upstream code; the
 // upstream behaviour lives in the models (reader.Machine) it drives.
 //
-// Fragment. A tuple dies as soon as any reader leaves the clean path: it emits a
-// value byte that is not the next byte of the value, commits the key with another
-// value or kind, commits any other key, or emits Exec, Stop or Reject. So
-// IMPOSSIBLE means: no spelling exists in which every reader reads cleanly, with
-// one line ending at most as the last thing the spelling does for each reader.
-// A spelling where a reader sets the key wrongly and then sets it again on a
-// later line is outside the fragment and never found. An Unknown from a model
-// also kills the tuple, but is recorded: the answer can then be SAT or
-// UNDECIDED, never IMPOSSIBLE.
+// Fragment. A tuple dies as soon as any reader leaves the clean path:
+//   - it emits a value byte that is not the next byte of the value. So a reading
+//     that begins an assignment of the key, emits a wrong byte and later drops
+//     that assignment is outside the fragment, although reader.Run would forget it;
+//   - it commits the key with another value or kind. So a spelling that assigns
+//     the key and then assigns it again is outside the fragment, and with it
+//     every spelling that assigns the key and then references it
+//     ("aaaa\nK=${K}${K}" reads back as "aaaaaaaa" in python-dotenv and bash):
+//     the shortest spelling within the fragment can be longer than such a one;
+//   - it commits any other key, or emits Exec, Stop, Reject or EnvRefuse.
+//
+// So IMPOSSIBLE means: no spelling exists in which every reader reads cleanly in
+// this sense, and SAT's "shortest" means shortest within the fragment. An Unknown
+// from a model (an Unknown commit, or OpUnknown, the model losing track of the
+// whole file) also kills the tuple, but is recorded: the answer can then be SAT
+// or UNDECIDED, never IMPOSSIBLE. Both answers also trust each model's Canon
+// (reader.Bounded); TestCanonDifferential checks it exhaustively on short spellings.
 package prove
 
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/reader"
@@ -50,6 +59,9 @@ type Limits struct {
 	// it low: wasm is slow, and an unfinished check is reported honestly as
 	// "maybe not the shortest".
 	ShortStates int
+	// Deadline, when not zero, stops the search with Undecided ("time limit
+	// reached") once it has passed. It is checked every 64 tuples.
+	Deadline time.Time
 	// maxLen, when positive, limits the search to spellings shorter than maxLen
 	// bytes (Solve's shortness check). One that runs out of them is Undecided.
 	maxLen int
@@ -66,7 +78,7 @@ const (
 type Result struct {
 	Status   Status
 	Spelling []byte   // SAT: the line is key + "=" + Spelling; Search finds the shortest, ties by byte order
-	Shortest bool     // SAT: no shorter spelling exists over all 256 bytes (Alphabet is then nil)
+	Shortest bool     // SAT: no shorter spelling exists within the fragment (package comment), over all 256 bytes (Alphabet is then nil)
 	Reason   string   // Undecided: why; SAT and not Shortest: why it may not be the shortest
 	Unknown  []string // names of the readers that answered Unknown on a tuple that might have lived, in input order
 	Alphabet []byte   // the bytes tried, sorted; nil means all 256. A SAT spelling is then shortest at most over these
@@ -216,6 +228,9 @@ func (l *lane) fold(s slot, evs []reader.Event, tail bool) (slot, verdict) {
 			// Stop kills too: before the sentinel is read it means Z is never set.
 			// EnvRefuse makes every key Env (reader.Run), so the key is never a Value.
 			return s, dead
+		case reader.OpUnknown:
+			// The model lost track of the whole file: like an Unknown commit.
+			return s, unknown
 		}
 	}
 	return s, live
@@ -320,6 +335,10 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 	for q := 0; q < len(tuples); q++ {
 		if lim.maxLen > 0 && int(depth[q])+1 >= lim.maxLen {
 			break // breadth-first: every later tuple is at least as deep
+		}
+		if q&63 == 0 && !lim.Deadline.IsZero() && time.Now().After(lim.Deadline) {
+			res.Reason = "time limit reached"
+			return finish(lanes, res)
 		}
 		cur := tuples[q]
 	bytes:

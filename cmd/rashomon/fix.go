@@ -79,6 +79,9 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 	if len(in.ms) == 0 {
 		return fail(exitUsage, "no reader model is registered in this build")
 	}
+	if emptyList(fl, "for") {
+		return fail(exitUsage, "--for is empty: name at least one reader (or leave it out for all)")
+	}
 	in.path = files[0]
 	var code int
 	if in.src, code, err = readInput(in.path, *maxBytes); err != nil {
@@ -206,10 +209,16 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 	} else {
 		b.WriteString("values: hidden (--show-values prints the new lines)\n")
 	}
+	failed := false
+	for _, f := range in.res.Files {
+		failed = failed || len(f.Problems) > 0
+	}
 	if splitFiles {
 		l := in.res.Layout
 		fmt.Fprintf(b, "layout: %d file(s)", len(l.Groups))
-		if l.Minimal {
+		if failed {
+			b.WriteString(", but no layout works: a file below fails the model read-back\n")
+		} else if l.Minimal {
 			b.WriteString(", the minimum\n")
 		} else {
 			b.WriteString(", maybe not the minimum: some searches were undecided\n")
@@ -252,7 +261,7 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 			fmt.Fprintf(b, "    %-13s  %s\n", m.Name(), wiring(m.Name(), filePath(in, f)))
 		}
 	}
-	if splitFiles && len(in.res.Layout.Groups) > 1 && in.res.Layout.Minimal {
+	if splitFiles && !failed && len(in.res.Layout.Groups) > 1 && in.res.Layout.Minimal {
 		writeBlocks(b, in.res.Facts, in.res.Layout)
 	}
 	return exit
@@ -289,9 +298,18 @@ func writeBlocks(b *strings.Builder, f split.Facts, l split.Layout) {
 	}
 	fmt.Fprintf(b, "\nwhy not fewer files: every layout with fewer than %d puts one of these in one file\n", len(l.Groups))
 	for _, bl := range l.Blocks {
-		if bl.Set != nil {
+		var group []int
+		for i := range f.Readers {
+			if bl.Group&(1<<i) != 0 {
+				group = append(group, i)
+			}
+		}
+		switch {
+		case bl.Group != 0:
+			fmt.Fprintf(b, "  {%s}: their one file fails the model read-back: %s\n", pick(group), strings.Join(bl.Problems, "; "))
+		case bl.Set != nil:
 			fmt.Fprintf(b, "  %s: {%s} have no common spelling (certificate checked)\n", report.KeyText(bl.Key), pick(bl.Set))
-		} else {
+		default:
 			fmt.Fprintf(b, "  %s: {%s} can never hold the value (certificate checked), {%s} can\n", report.KeyText(bl.Key), pick(bl.Cannot), pick(bl.Can))
 		}
 	}

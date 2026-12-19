@@ -62,6 +62,6 @@ func FuzzSplit(f *testing.F) {
 			memo[m] = v
 			return v
 		}
-		checkAgainstBruteForce(t, name, Analyze(wants, ms, prove.Limits{}), direct)
+		checkAgainstBruteForce(t, name, Analyze(wants, ms, prove.Limits{}), nil, direct)
 	})
 }

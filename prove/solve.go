@@ -3,8 +3,7 @@
 package prove
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/rand"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
@@ -69,10 +68,12 @@ func candidates(value []byte) [][]byte {
 
 // quick returns the first candidate that every reader reads back.
 //
-// Lower bound. No modelled reader emits more value bytes than the spelling has
-// bytes, with one exception: a byte that a UTF-8 repair replaces (npm-dotenv,
-// node-env-file, compose; python-dotenv refuses the file) becomes U+FFFD,
-// three bytes. Escapes (\n, \x41, $'\u00e9', \$, $$) and line-end rewrites
+// Lower bound, within the fragment (package comment). No modelled reader
+// emits more value bytes than the spelling has bytes, except through a
+// reference to the key's own earlier assignment (K=${K}${K}, outside the
+// fragment: TestSelfReferenceIsOutsideFragment), and one more exception: a
+// byte that a UTF-8 repair replaces (npm-dotenv, node-env-file, compose;
+// python-dotenv refuses the file) becomes U+FFFD, three bytes. Escapes (\n, \x41, $'\u00e9', \$, $$) and line-end rewrites
 // (CRLF and CR to LF) only ever shrink, an expansion makes the key Env (dead
 // for the prover), and
 // npm-dotenv's backtracking re-reads text for later lines, never twice for the
@@ -82,7 +83,7 @@ func candidates(value []byte) [][]byte {
 // has at least len(value) - 2*k bytes, k = the number of U+FFFD in the value
 // (TestLowerBound checks this on random spellings of every model).
 //
-// A bare value that reads back therefore is the shortest when k == 0 (among
+// A bare value that reads back therefore is the shortest within the fragment when k == 0 (among
 // equally short spellings it is not necessarily the first in byte order).
 // Otherwise a breadth-first search over spellings shorter than the witness,
 // limited to shortStates tuples, decides: a shorter SAT replaces the witness;
@@ -151,14 +152,18 @@ func ReadsBack(key string, value, s []byte, readers []reader.Machine) bool {
 }
 
 // Certificate turns an Impossible result over all 256 bytes into a certificate
-// for certcheck. It holds the value's length and SHA-256, never the value.
+// for certcheck. It binds the value with a fresh random salt and
+// HMAC-SHA256(salt, value) (certcheck.ValueMAC), never the value or its length.
 func Certificate(key string, value []byte, readers []reader.Machine, r Result) (certcheck.Cert, bool) {
 	if r.Status != Impossible || r.Alphabet != nil {
 		return certcheck.Cert{}, false
 	}
-	sum := sha256.Sum256(value)
-	c := certcheck.Cert{Version: certcheck.Version, Key: []byte(key), ValueLen: len(value),
-		ValueSHA256: hex.EncodeToString(sum[:]), Parent: r.Tree.Parent, Byte: r.Tree.Byte}
+	salt := make([]byte, 32)
+	if _, err := rand.Read(salt); err != nil {
+		return certcheck.Cert{}, false
+	}
+	c := certcheck.Cert{Version: certcheck.Version, Key: []byte(key), Salt: salt,
+		ValueMAC: certcheck.ValueMAC(salt, value), Parent: r.Tree.Parent, Byte: r.Tree.Byte}
 	for _, m := range readers {
 		d, _ := certcheck.Digest(m.Name())
 		c.Readers = append(c.Readers, certcheck.Reader{Name: m.Name(), Digest: d})

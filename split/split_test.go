@@ -172,12 +172,12 @@ func solveShare(w Want, ms []reader.Machine, m uint32, lim prove.Limits) bool {
 	return true
 }
 
-// checkAgainstBruteForce compares Minimum with all 877 partitions, using ok as
-// the brute force's notion of a shareable group.
-func checkAgainstBruteForce(t *testing.T, name string, f Facts, ok func(uint32) bool) {
+// checkAgainstBruteForce compares MinimumFits(f, fits) with all 877
+// partitions, using ok as the brute force's notion of a shareable group.
+func checkAgainstBruteForce(t *testing.T, name string, f Facts, fits func(uint32) []string, ok func(uint32) bool) {
 	t.Helper()
 	n := len(f.Readers)
-	l := Minimum(f)
+	l := MinimumFits(f, fits)
 	if !l.Minimal {
 		t.Fatalf("%s: minimality not proven", name)
 	}
@@ -248,7 +248,21 @@ func TestSplitMatchesBruteForce(t *testing.T) {
 		for _, w := range wants {
 			name += w.Key + "=" + string(w.Value) + "|"
 		}
-		checkAgainstBruteForce(t, name, f, f.Shareable)
+		checkAgainstBruteForce(t, name, f, nil, f.Shareable)
+		// Every third case also has whole files that do not read back: a random
+		// fifth of the groups fail, as a line that is not an assignment makes
+		// some reader refuse the file (fix checks this; see TestSplitBlockingLine
+		// in package fix).
+		if c%3 == 0 {
+			salt := uint32(rng.Int31())
+			fits := func(m uint32) []string {
+				if (m*2654435761^salt)%5 == 0 {
+					return []string{"refuses the whole file"}
+				}
+				return nil
+			}
+			checkAgainstBruteForce(t, name+" (with failing files)", f, fits, func(m uint32) bool { return f.Shareable(m) && fits(m) == nil })
+		}
 		// The first 30 cases also decide every group from scratch with Solve,
 		// so Status (derived from MinimalConflicts) is checked too.
 		if c < 30 {
@@ -289,7 +303,7 @@ func TestSplitRealModels(t *testing.T) {
 	}
 	for name, wants := range files {
 		f := Analyze(wants, real7, prove.Limits{MaxStates: 20_000})
-		checkAgainstBruteForce(t, name, f, f.Shareable)
+		checkAgainstBruteForce(t, name, f, nil, f.Shareable)
 		for _, g := range Minimum(f).Groups {
 			for _, w := range wants {
 				if bits.OnesCount32(g) > 1 && !solveShare(w, real7, g, prove.Limits{MaxStates: 20_000}) {

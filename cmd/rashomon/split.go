@@ -27,9 +27,19 @@ func runSplit(args []string, stdout, stderr io.Writer) int {
 	var b strings.Builder
 	fmt.Fprintf(&b, "split: %s\nas: %s (its reading is the intended value)\nreaders: %s\n\n", report.Escape(in.path), in.as.Name(), strings.Join(names(in.ms), " "))
 	exit := exitAgree
-	if l.Minimal {
+	failed := false
+	for _, f := range in.res.Files {
+		failed = failed || len(f.Problems) > 0
+	}
+	switch {
+	case failed:
+		// A line no spelling touches (a command, say) makes some reader fail
+		// even alone: no layout works, so none is called the minimum.
+		fmt.Fprintf(&b, "no layout works: some reader fails the model read-back even in a file of its own\n")
+		exit = exitDiffer
+	case l.Minimal:
 		fmt.Fprintf(&b, "minimum: %d file(s)\n", len(l.Groups))
-	} else {
+	default:
 		fmt.Fprintf(&b, "%d file(s), maybe not the minimum: some searches were undecided\n", len(l.Groups))
 		exit = exitUndecided
 	}
@@ -51,8 +61,11 @@ func runSplit(args []string, stdout, stderr io.Writer) int {
 		if len(undecided) > 0 {
 			fmt.Fprintf(&b, "    undecided: %s\n", strings.Join(undecided, " "))
 		}
+		for _, p := range f.Problems {
+			fmt.Fprintf(&b, "    read-back FAILED: %s\n", p)
+		}
 	}
-	if l.Minimal && len(l.Groups) > 1 {
+	if !failed && l.Minimal && len(l.Groups) > 1 {
 		writeBlocks(&b, in.res.Facts, l)
 	}
 	if _, err := io.WriteString(stdout, b.String()); err != nil {
