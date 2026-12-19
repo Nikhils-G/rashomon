@@ -4,7 +4,10 @@
 // compared case by case and reader by reader; the per-reader chunk digests in
 // digests-<family>.json are recomputed from the models for every chunk the
 // records do not fully cover. Each (family, chunk, reader) digest is checked
-// on its own, with that reader's model only.
+// on its own, with that reader's model only. Where sparse records
+// (sparse-<family>-<from>-<to>.jsonl.gz, see sparse.go) hold a reader's real
+// reading of a case, the rebuilt line uses that reading instead of the
+// model's, and the model is compared with it case by case, as for records.
 //
 // A case where the model reads any key as Unknown is an abstention for that
 // reader: it is counted, never compared (docs/PROTOCOL.md "Comparing a model
@@ -13,8 +16,6 @@
 package corpus
 
 import (
-	"bufio"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,8 +92,14 @@ type Mismatch struct {
 // records do not cover.
 type DigestResult struct {
 	Digest
-	Abstained int      // cases where this reader's model read Unknown: this reader's chunk cannot be decided
+	Abstained int      // cases outside the sparse records where this reader's model read Unknown: this reader's chunk cannot be decided
 	Lines     [][]byte // the first 3 regenerated reader lines, kept when the digest differs
+	Sparse    int      // cases whose line holds the real reading from a sparse record
+	// Counts compares the model with every case of the chunk; Replay adds it
+	// to ReplayReport.Digested only when the digest matches. Outside the
+	// sparse records a match means the model reading is the real one.
+	Counts ReaderCounts
+	mism   []Mismatch // the model against the sparse readings, kept like Counts
 }
 
 // Differs reports a decided chunk whose recomputed digest is not the recorded one.
@@ -116,8 +123,10 @@ type ReplayReport struct {
 	Mismatches   int        // all mismatches, across readers
 	Covered      int        // reader digests whose chunk the records fully cover (checked through the records)
 	Digests      []DigestResult
-	Unchecked    int      // digest-only reader digests not checked because their model is missing
-	MissingModel []string // the readers of those digests, in reader.Names order
+	SparseFiles  []string
+	Digested     map[string]*ReaderCounts // per reader, the cases of digest-only chunks whose digest matched
+	Unchecked    int                      // digest-only reader digests not checked because their model is missing
+	MissingModel []string                 // the readers of those digests, in reader.Names order
 	show         int
 }
 
@@ -145,16 +154,25 @@ func Replay(o ReplayOptions) (*ReplayReport, error) {
 	if o.Show <= 0 {
 		o.Show = 20
 	}
-	rep := &ReplayReport{Dir: o.Dir, Readers: map[string]*ReaderCounts{}, show: o.Show}
+	rep := &ReplayReport{Dir: o.Dir, Readers: map[string]*ReaderCounts{}, Digested: map[string]*ReaderCounts{}, show: o.Show}
 	for _, m := range o.Models {
 		rep.Readers[m.Name()] = &ReaderCounts{}
+		rep.Digested[m.Name()] = &ReaderCounts{}
 	}
 	prefix := "*"
 	if o.Family != "" {
 		prefix = o.Family
 	}
-	var err error
-	if rep.RecordFiles, err = filepath.Glob(filepath.Join(o.Dir, prefix+"-*.jsonl.gz")); err != nil {
+	files, err := filepath.Glob(filepath.Join(o.Dir, prefix+"-*.jsonl.gz"))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		if !isSparse(f) {
+			rep.RecordFiles = append(rep.RecordFiles, f)
+		}
+	}
+	if rep.SparseFiles, err = filepath.Glob(filepath.Join(o.Dir, "sparse-"+prefix+"-*.jsonl.gz")); err != nil {
 		return nil, err
 	}
 	if rep.DigestFiles, err = filepath.Glob(filepath.Join(o.Dir, "digests-"+prefix+".json")); err != nil {
@@ -175,35 +193,24 @@ func Replay(o ReplayOptions) (*ReplayReport, error) {
 			return nil, err
 		}
 	}
-	return rep, checkDigests(o, rep, covered)
+	sparse, err := readSparse(rep.SparseFiles)
+	if err != nil {
+		return nil, err
+	}
+	return rep, checkDigests(o, rep, covered, sparse)
 }
 
 func replayFile(path string, o ReplayOptions, rep *ReplayReport, covered map[string]map[int]int) error {
-	fh, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer fh.Close()
-	gz, err := gzip.NewReader(fh)
-	if err != nil {
-		return fmt.Errorf("%s: not a gzip file: %w", path, err)
-	}
-	sc := bufio.NewScanner(gz)
-	sc.Buffer(make([]byte, 1<<20), 64<<20) // a D or C record can hold long values
-	for n := 1; sc.Scan(); n++ {
-		rec, err := ParseRecord(sc.Bytes())
-		if err != nil {
-			return fmt.Errorf("%s:%d: %w", path, n, err)
-		}
+	return ReadRecords(path, func(_ int, rec Record) error {
 		fam, i, _ := ParseCaseID(rec.Case) // ParseRecord checked it
 		for name, out := range rec.Out {
 			if Abstains(out) {
-				return fmt.Errorf("%s:%d: real reading %s/%s holds Unknown, which only models may emit", path, n, rec.Case, name)
+				return fmt.Errorf("real reading %s/%s holds Unknown, which only models may emit", rec.Case, name)
 			}
 		}
 		file, err := o.Source.File(fam, i)
 		if err != nil {
-			return fmt.Errorf("%s:%d: %w", path, n, err)
+			return err
 		}
 		if covered[fam] == nil {
 			covered[fam] = map[int]int{}
@@ -218,21 +225,27 @@ func replayFile(path string, o ReplayOptions, rep *ReplayReport, covered map[str
 				continue
 			}
 			got := reader.Run(m, file)
-			switch match, abstain := CompareOutcome(real, got); {
-			case !match:
-				c.Mismatched++
+			if compareInto(c, real, got) {
 				rep.addMismatch(Mismatch{Case: rec.Case, Reader: m.Name(), File: file, Real: real, Model: got})
-			case abstain:
-				c.Unknown++
-			default:
-				c.Matched++
 			}
 		}
+		return nil
+	})
+}
+
+// compareInto counts one comparison of a model with a real reading and
+// reports whether it is a mismatch.
+func compareInto(c *ReaderCounts, real, model reader.Outcome) bool {
+	switch match, abstain := CompareOutcome(real, model); {
+	case !match:
+		c.Mismatched++
+		return true
+	case abstain:
+		c.Unknown++
+	default:
+		c.Matched++
 	}
-	if err := sc.Err(); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
+	return false
 }
 
 // CompareOutcome follows the PROTOCOL abstention rule: if the model reads any
@@ -320,7 +333,7 @@ type chunkKey struct {
 	chunk  int
 }
 
-func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int]int) error {
+func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int]int, sparse map[string]Record) error {
 	byName := map[string]reader.Machine{}
 	for _, m := range o.Models {
 		byName[m.Name()] = m
@@ -329,6 +342,7 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 	groups := map[chunkKey][]Digest{} // digest-only chunks, all their reader digests together
 	var keys []chunkKey
 	quar := map[string]map[string]map[string]bool{}
+	only := map[string]int{} // "family/chunk/reader" of digest-only entries -> cases
 	for _, path := range rep.DigestFiles {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -356,6 +370,7 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 			case n > d.Cases:
 				return fmt.Errorf("%s: chunk %d has %d cases but the records hold %d of them (duplicate records?)", path, d.Chunk, d.Cases, n)
 			}
+			only[fam+"/"+id] = d.Cases
 			if byName[d.Reader] == nil {
 				rep.Unchecked++
 				missing[d.Reader] = true
@@ -380,6 +395,15 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 			rep.MissingModel = append(rep.MissingModel, n)
 		}
 	}
+	// A sparse reading no digest checks would be trusted for nothing.
+	for id, rec := range sparse {
+		fam, i, _ := ParseCaseID(id)
+		for name := range rec.Out {
+			if n, ok := only[fmt.Sprintf("%s/%d/%s", fam, i/ChunkSize, name)]; !ok || i%ChunkSize >= n {
+				return fmt.Errorf("replay: sparse reading %s/%s is not in a digest-only chunk of %s: the sparse file does not belong to these records and digests", id, name, name)
+			}
+		}
+	}
 	if len(keys) == 0 {
 		return nil
 	}
@@ -395,7 +419,7 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 		go func() {
 			defer wg.Done()
 			for k := range next {
-				results[k], errs[k] = checkChunk(groups[keys[k]], byName, o.Source, quar[keys[k].family])
+				results[k], errs[k] = checkChunk(groups[keys[k]], byName, o.Source, quar[keys[k].family], sparse)
 			}
 		}()
 	}
@@ -408,7 +432,20 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 		if errs[k] != nil {
 			return errs[k]
 		}
-		rep.Digests = append(rep.Digests, results[k]...)
+		for _, d := range results[k] {
+			if d.Abstained == 0 && !d.Differs() {
+				c := rep.Digested[d.Reader]
+				c.Matched += d.Counts.Matched
+				c.Mismatched += d.Counts.Mismatched
+				c.Unknown += d.Counts.Unknown
+				c.NotRecorded += d.Counts.NotRecorded
+				for _, m := range d.mism {
+					rep.addMismatch(m)
+				}
+			}
+			d.mism = nil
+			rep.Digests = append(rep.Digests, d)
+		}
 	}
 	return nil
 }
@@ -416,8 +453,10 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 // checkChunk rebuilds each reader's lines of one chunk with that reader's
 // model alone and compares them with the reader's digest. ds are the
 // digests of one (family, chunk); a reader quarantined for a case has no
-// reading in the record, so its rebuilt line leaves it out too.
-func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, quar map[string]map[string]bool) ([]DigestResult, error) {
+// reading in the record, so its rebuilt line leaves it out too. A case with a
+// sparse reading for the reader gets that reading in its line, and the model
+// is compared with it.
+func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, quar map[string]map[string]bool, sparse map[string]Record) ([]DigestResult, error) {
 	res := make([]DigestResult, len(ds))
 	lines := make([][][]byte, len(ds))
 	n := 0
@@ -437,11 +476,24 @@ func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, q
 				continue
 			}
 			rec := Record{Case: id, Out: map[string]reader.Outcome{}}
-			if !quar[id][d.Reader] {
-				out := reader.Run(byName[d.Reader], file)
+			real, inSparse := sparse[id].Out[d.Reader]
+			switch out := reader.Run(byName[d.Reader], file); {
+			case quar[id][d.Reader]:
+				if inSparse {
+					return nil, fmt.Errorf("replay: sparse reading %s/%s, but the quarantine list says the driver kept no reading for it", id, d.Reader)
+				}
+				res[k].Counts.NotRecorded++
+			case inSparse:
+				res[k].Sparse++
+				rec.Out[d.Reader] = real
+				if compareInto(&res[k].Counts, real, out) {
+					res[k].mism = append(res[k].mism, Mismatch{Case: id, Reader: d.Reader, File: file, Real: real, Model: out})
+				}
+			default:
 				if Abstains(out) {
 					res[k].Abstained++
 				}
+				res[k].Counts.Matched++ // stands only if the digest matches
 				rec.Out[d.Reader] = out
 			}
 			lines[k] = append(lines[k], rec.Canonical())
@@ -459,21 +511,14 @@ func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, q
 // the shortest mismatches with a byte-level diff.
 func (r *ReplayReport) WriteReport(w io.Writer) {
 	r.trim()
-	fmt.Fprintf(w, "replay %s: %d record files, %d digest files, %d recorded cases\n", r.Dir, len(r.RecordFiles), len(r.DigestFiles), r.Cases)
-	fmt.Fprintf(w, "%-14s %10s %10s %10s %8s %12s\n", "reader", "matched", "mismatched", "unknown", "unknown%", "not-recorded")
-	for _, n := range reader.Names {
-		c, ok := r.Readers[n]
-		if !ok {
-			continue
-		}
-		pct := 0.0
-		if t := c.Matched + c.Mismatched + c.Unknown; t > 0 {
-			pct = 100 * float64(c.Unknown) / float64(t)
-		}
-		fmt.Fprintf(w, "%-14s %10d %10d %10d %7.2f%% %12d\n", n, c.Matched, c.Mismatched, c.Unknown, pct, c.NotRecorded)
+	sparseFiles := ""
+	if len(r.SparseFiles) > 0 {
+		sparseFiles = fmt.Sprintf(", %d sparse files", len(r.SparseFiles))
 	}
+	fmt.Fprintf(w, "replay %s: %d record files, %d digest files%s, %d recorded cases\n", r.Dir, len(r.RecordFiles), len(r.DigestFiles), sparseFiles, r.Cases)
+	writeCounts(w, r.Readers)
 
-	var matched, differ, undecided int
+	var matched, differ, undecided, withSparse int
 	undecidedBy := map[string][2]int{} // reader -> chunks, abstained cases
 	for _, d := range r.Digests {
 		switch {
@@ -485,10 +530,21 @@ func (r *ReplayReport) WriteReport(w io.Writer) {
 			differ++
 		default:
 			matched++
+			if d.Sparse > 0 {
+				withSparse++
+			}
 		}
 	}
-	fmt.Fprintf(w, "digests (one per family, chunk and reader): %d covered by records, %d recomputed and matched, %d differ, %d undecided (the reader's model read Unknown), %d unchecked\n",
-		r.Covered, matched, differ, undecided, r.Unchecked)
+	viaSparse := ""
+	if withSparse > 0 {
+		viaSparse = fmt.Sprintf(" (%d of them with sparse readings)", withSparse)
+	}
+	fmt.Fprintf(w, "digests (one per family, chunk and reader): %d covered by records, %d recomputed and matched%s, %d differ, %d undecided (the reader's model read Unknown), %d unchecked\n",
+		r.Covered, matched, viaSparse, differ, undecided, r.Unchecked)
+	if matched > 0 {
+		fmt.Fprintln(w, "cases of the matched digest-only chunks, each compared with its real reading:")
+		writeCounts(w, r.Digested)
+	}
 	if r.Unchecked > 0 {
 		fmt.Fprintf(w, "  unchecked: no model here for %s\n", strings.Join(r.MissingModel, ", "))
 	}
@@ -520,6 +576,21 @@ func (r *ReplayReport) WriteReport(w io.Writer) {
 		for _, l := range DiffOutcomes(m.Real, m.Model) {
 			fmt.Fprintf(w, "    %s\n", l)
 		}
+	}
+}
+
+func writeCounts(w io.Writer, counts map[string]*ReaderCounts) {
+	fmt.Fprintf(w, "%-14s %10s %10s %10s %8s %12s\n", "reader", "matched", "mismatched", "unknown", "unknown%", "not-recorded")
+	for _, n := range reader.Names {
+		c, ok := counts[n]
+		if !ok {
+			continue
+		}
+		pct := 0.0
+		if t := c.Matched + c.Mismatched + c.Unknown; t > 0 {
+			pct = 100 * float64(c.Unknown) / float64(t)
+		}
+		fmt.Fprintf(w, "%-14s %10d %10d %10d %7.2f%% %12d\n", n, c.Matched, c.Mismatched, c.Unknown, pct, c.NotRecorded)
 	}
 }
 

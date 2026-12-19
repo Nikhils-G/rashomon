@@ -131,9 +131,17 @@ func harnessReady(h string) error {
 // (reservoir sampling, one streaming pass, deterministic for a seed and a set
 // of files), sorted by case. It returns the sample and the number of records.
 func sampleRecords(dir string, n int, seed int64) ([]corpus.Record, int, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*-*.jsonl.gz"))
+	all, err := filepath.Glob(filepath.Join(dir, "*-*.jsonl.gz"))
 	if err != nil {
 		return nil, 0, err
+	}
+	// Sparse files (corpus.SparseName) hold only some readers per case: spot
+	// re-reads whole records.
+	var files []string
+	for _, f := range all {
+		if !strings.HasPrefix(filepath.Base(f), "sparse-") {
+			files = append(files, f)
+		}
 	}
 	if len(files) == 0 {
 		return nil, 0, fmt.Errorf("no record files (*.jsonl.gz) in %s", dir)
