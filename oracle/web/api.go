@@ -58,9 +58,9 @@ func check(src []byte, name string) string {
 // outVar and outDoc are one reader's Outcome on the wire. Kind is the letter
 // of reader.Kind (v n e u).
 type outVar struct {
-	Key      string `json:"key"`
-	KeyB64   string `json:"key_b64"`
-	Kind     string `json:"kind"`
+	Key      string  `json:"key"`
+	KeyB64   string  `json:"key_b64"`
+	Kind     string  `json:"kind"`
 	Value    *string `json:"value,omitempty"`     // set for kind "v" only; an empty value is ""
 	ValueB64 *string `json:"value_b64,omitempty"` // likewise
 }
