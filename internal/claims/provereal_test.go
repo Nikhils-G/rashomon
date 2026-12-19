@@ -44,7 +44,7 @@ func TestProveRealFragments(t *testing.T) {
 		t.Fatalf("%d fragments, %v", len(fs), err)
 	}
 	proveRealClaims(m, fs)
-	want := map[string]int64{"prover-real-values": 3, "prover-real-sets": 2, "prover-real-witnesses": 3, "prover-real-mismatches": 1}
+	want := map[string]int64{"prover-real-values": 3, "prover-real-sets": 2, "prover-real-witnesses": 3, "prover-real-mismatches": 1, "prover-real-impossible": 2, "prover-real-undecided": 1}
 	for k, v := range want {
 		if m[k] != v {
 			t.Errorf("%s = %d, want %d", k, m[k], v)
@@ -85,11 +85,15 @@ func TestProveRealNoMismatches(t *testing.T) {
 	m := map[string]int64{}
 	proveRealClaims(m, frags)
 	if len(m) == 0 {
-		t.Skip("no measured fragment in ledger/provereal yet (probe and dry runs do not count)")
+		t.Fatal("no measured fragment in ledger/provereal (probe and dry runs do not count)")
 	}
+	lock := imagesLock(t)
 	for _, f := range frags {
 		if f.Probe || f.Dry {
 			continue
+		}
+		if f.ImagesLockSHA256 != lock {
+			t.Errorf("%s was measured with other pinned images (images.lock %s, now %s): run tools/provereal again", f.Name, f.ImagesLockSHA256, lock)
 		}
 		if len(f.Unavailable) > 0 {
 			t.Errorf("%s: readers not run: %v", f.Name, f.Unavailable)

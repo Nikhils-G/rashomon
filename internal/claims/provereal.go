@@ -109,7 +109,7 @@ func parseProveReal(b []byte) (ProveRealFragment, error) {
 // sets the number of distinct reader sets.
 func proveRealClaims(m map[string]int64, frags []ProveRealFragment) {
 	sets := map[string]bool{}
-	var values, witnesses, mismatches int64
+	var values, witnesses, mismatches, impossible, undecided int64
 	n := 0
 	for _, f := range frags {
 		if f.Probe || f.Dry {
@@ -121,6 +121,8 @@ func proveRealClaims(m map[string]int64, frags []ProveRealFragment) {
 			sets[s.Set] = true
 			witnesses += int64(s.RealChecked)
 			mismatches += int64(s.RealMismatch)
+			impossible += int64(s.Impossible)
+			undecided += int64(s.Undecided)
 		}
 	}
 	if n == 0 {
@@ -130,4 +132,6 @@ func proveRealClaims(m map[string]int64, frags []ProveRealFragment) {
 	m["prover-real-sets"] = int64(len(sets))
 	m["prover-real-witnesses"] = witnesses
 	m["prover-real-mismatches"] = mismatches
+	m["prover-real-impossible"] = impossible // answers with no line to read back
+	m["prover-real-undecided"] = undecided
 }

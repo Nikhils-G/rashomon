@@ -3,7 +3,9 @@
 package claims
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,16 +91,31 @@ func TestFullProgFragments(t *testing.T) {
 	}
 }
 
+// imagesLock is the sha256 of oracle/images.lock. A measurement of the real
+// programs holds only while the images it ran are still the pinned ones.
+func imagesLock(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, "oracle", "images.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
 // claim: inprocess-vs-full
 func TestInProcessIsFullProgram(t *testing.T) {
 	fs, err := FullProgFragments(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	lock := imagesLock(t)
 	got := map[string]FullProgCounts{}
 	for _, f := range fs {
 		if f.Probe {
 			continue
+		}
+		if f.ImagesLockSHA256 != lock {
+			t.Errorf("%s was measured with other pinned images (images.lock %s, now %s): run tools/fullprog again", f.Name, f.ImagesLockSHA256, lock)
 		}
 		for _, c := range f.Readers {
 			got[fullProgKey(f, c)] = c
