@@ -6,8 +6,11 @@
 // read in env0 and env1 twice (two passes), merged per pass as the driver
 // merges, and the passes are folded with the driver's run-twice rule.
 //
-//	go run ./tools/dollar5 -out DIR work/len5/A-*.jsonl.gz       (bulk: waits for the driver lock)
-//	go run ./tools/dollar5 -probe 200 work/len5/A-*.jsonl.gz     (reads 200 cases, no lock, writes nothing)
+//	go run ./tools/dollar5 -workers 4 -out DIR work/len5/A-*.jsonl.gz   (bulk: waits for the driver lock)
+//	go run ./tools/dollar5 -probe 200 work/len5/A-*.jsonl.gz            (reads 200 cases, no lock, writes nothing)
+//
+// The harness is the checkout's oracle/harness/bash (or -harness-dir), found
+// and trusted the way fix --real finds it, and it must report sandbox v2.
 //
 // Bulk writes, into DIR (never testdata/real): each record file with bash's
 // reading of those cases replaced, digests-A.json (the -digests file with the
@@ -26,9 +29,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/Nikhils-G/rashomon/corpus"
@@ -40,9 +45,9 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 type config struct {
-	harness, out, digests, quarantine, lock string
-	probe, batch                            int
-	inputs                                  []string
+	harnessDir, harness, out, digests, quarantine, lock string
+	probe, batch, workers                               int
+	inputs                                              []string
 }
 
 // quarantined is oracle/run's quarantine entry (package main there).
@@ -64,29 +69,41 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("dollar5", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	var c config
-	fl.StringVar(&c.harness, "harness", "oracle/harness/bash-v2", "the bash v2 harness")
+	fl.StringVar(&c.harnessDir, "harness-dir", "", "absolute path of the harness scripts, not writable by other users (default: oracle/harness of the checkout this tool was built from); its bash must be sandbox v2")
 	fl.StringVar(&c.out, "out", "", "output directory (bulk; must not be testdata/real)")
 	fl.StringVar(&c.digests, "digests", "testdata/real/digests-A.json", "the committed digests of the records")
 	fl.StringVar(&c.quarantine, "quarantine", "testdata/real/quarantine-A.json", "the committed quarantine list")
 	fl.StringVar(&c.lock, "lock", "/dev/shm/rashomon-driver.lock", "the driver's run lock, taken in bulk mode")
 	fl.IntVar(&c.probe, "probe", 0, "read at most N cases, spread over the list, without the lock, and write nothing")
+	fl.IntVar(&c.workers, "workers", 1, "harness calls at once (each container is capped by RASHOMON_CPUS)")
 	fl.IntVar(&c.batch, "batch", 500, "cases per harness call (v2 reads about 7 cases a second per call; realrun allows 2 min plus 100 ms a case)")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}
 	c.inputs = fl.Args()
-	if len(c.inputs) == 0 || c.batch <= 0 || c.probe < 0 || (c.probe == 0) == (c.out == "") {
+	if len(c.inputs) == 0 || c.batch <= 0 || c.workers <= 0 || c.probe < 0 || (c.probe == 0) == (c.out == "") {
 		fmt.Fprintln(stderr, "usage: dollar5 (-out DIR | -probe N) RECORDS.jsonl.gz ...")
 		return 2
 	}
 	if os.Getenv("RASHOMON_CPUS") == "" {
 		os.Setenv("RASHOMON_CPUS", "0.5") // bulk machine budget for the harness container
 	}
+	dir, err := realrun.HarnessDir(c.harnessDir, "")
+	if err != nil {
+		fmt.Fprintf(stderr, "dollar5: %v\n", err)
+		return 2
+	}
+	c.harness = filepath.Join(dir, "bash")
 	if !realrun.Available(c.harness) {
 		fmt.Fprintf(stderr, "dollar5: harness %s is not available\n", c.harness)
 		return 2
 	}
-	var err error
+	// The point of dollar5 is sandbox v2's new process id per env1 shell:
+	// re-reading with the old sandbox would record the same collisions again.
+	if v, err := exec.Command(c.harness, "--version").Output(); err != nil || !strings.Contains(string(v), "sandbox v2") {
+		fmt.Fprintf(stderr, "dollar5: %s is not sandbox v2 (its --version: %q, %v)\n", c.harness, strings.TrimSpace(string(v)), err)
+		return 2
+	}
 	if c.probe > 0 {
 		err = probe(c, stdout)
 	} else {
@@ -131,35 +148,83 @@ func collect(inputs []string) ([]dollarCase, error) {
 
 // read reads cases with the harness in two passes and folds them. A case
 // whose passes differ in ok or x gets no outcome, only a quarantine entry.
+// Batches run on c.workers goroutines; the result does not depend on their
+// order.
 func read(c config, cases []dollarCase, progress io.Writer) (map[string]reader.Outcome, []quarantined, error) {
+	type result struct {
+		got  map[string]reader.Outcome
+		quar []quarantined
+		err  error
+	}
+	nb := (len(cases) + c.batch - 1) / c.batch
+	results := make([]result, nb)
+	next := make(chan int)
+	var mu sync.Mutex
+	done := 0
+	var wg sync.WaitGroup
+	for w := 0; w < max(c.workers, 1); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for b := range next {
+				part := cases[b*c.batch : min((b+1)*c.batch, len(cases))]
+				results[b] = readBatch(c, part)
+				mu.Lock()
+				done += len(part)
+				fmt.Fprintf(progress, "dollar5: read %d of %d cases\n", done, len(cases))
+				mu.Unlock()
+			}
+		}()
+	}
+	for b := 0; b < nb; b++ {
+		next <- b
+	}
+	close(next)
+	wg.Wait()
 	got := map[string]reader.Outcome{}
 	var quar []quarantined
-	for from := 0; from < len(cases); from += c.batch {
-		part := cases[from:min(from+c.batch, len(cases))]
-		files := make([][]byte, len(part))
-		for i, dc := range part {
-			files[i] = dc.file
+	for _, r := range results {
+		if r.err != nil {
+			return nil, nil, r.err
 		}
-		var passes [2][]reader.Outcome
-		for p := range passes {
-			o, err := realrun.Batch(c.harness, files, true)
-			if err != nil {
-				return nil, nil, fmt.Errorf("cases %s..: %w", part[0].id, err)
-			}
-			passes[p] = o
+		for id, o := range r.got {
+			got[id] = o
 		}
-		for i, dc := range part {
-			o, ok := mergeRuns(passes[0][i], passes[1][i])
-			if !ok {
-				quar = append(quar, quarantined{Case: dc.id, Reader: "bash", Reason: "the two runs differ in ok or x",
-					Detail: []string{fmt.Sprintf("run 1 ok=%v x=%v", passes[0][i].OK, passes[0][i].Exec), fmt.Sprintf("run 2 ok=%v x=%v", passes[1][i].OK, passes[1][i].Exec)}})
-				continue
-			}
-			got[dc.id] = o
-		}
-		fmt.Fprintf(progress, "dollar5: read %d of %d cases\n", from+len(part), len(cases))
+		quar = append(quar, r.quar...)
 	}
 	return got, quar, nil
+}
+
+// readBatch reads one batch twice with the harness and folds the two runs.
+func readBatch(c config, part []dollarCase) (r struct {
+	got  map[string]reader.Outcome
+	quar []quarantined
+	err  error
+}) {
+	files := make([][]byte, len(part))
+	for i, dc := range part {
+		files[i] = dc.file
+	}
+	var passes [2][]reader.Outcome
+	for p := range passes {
+		o, err := realrun.Batch(c.harness, files, true)
+		if err != nil {
+			r.err = fmt.Errorf("cases %s..: %w", part[0].id, err)
+			return r
+		}
+		passes[p] = o
+	}
+	r.got = map[string]reader.Outcome{}
+	for i, dc := range part {
+		o, ok := mergeRuns(passes[0][i], passes[1][i])
+		if !ok {
+			r.quar = append(r.quar, quarantined{Case: dc.id, Reader: "bash", Reason: "the two runs differ in ok or x",
+				Detail: []string{fmt.Sprintf("run 1 ok=%v x=%v", passes[0][i].OK, passes[0][i].Exec), fmt.Sprintf("run 2 ok=%v x=%v", passes[1][i].OK, passes[1][i].Exec)}})
+			continue
+		}
+		r.got[dc.id] = o
+	}
+	return r
 }
 
 // probe reads at most c.probe cases and prints how v2 reads them next to
