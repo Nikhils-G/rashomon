@@ -18,6 +18,7 @@ func TestKeyNamesInsideValuesMasked(t *testing.T) {
 	p := write(t, "multi.env", "API_TOKEN=\"ghp_part1\n"+pieces[0]+"\n\"\nDB_PASSWORD=\"hunter2\n"+pieces[1]+"=\n\"\n")
 	runs := [][]string{
 		{"check", p}, {"check", "--json", p},
+		{"check", "--readers", "docker-run", p}, {"check", "--json", "--readers", "docker-run", p},
 		{"fix", p, "--as", "docker-run", "--dry-run", "--timeout", "5s"}, {"fix", p, "--as", "python-dotenv", "--split", "--dry-run", "--timeout", "5s"},
 		{"split", p, "--as", "docker-run", "--timeout", "5s"},
 	}
