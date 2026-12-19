@@ -209,6 +209,14 @@ func (l *lane) fold(s slot, evs []reader.Event, tail bool) (slot, verdict) {
 				}
 				s.n++
 			}
+		case reader.OpBytes: // exactly a run of OpByte
+			if s.at == inKey || s.at == inSent {
+				t := l.target(s.at)
+				if len(e.Key) > len(t)-s.n || t[s.n:s.n+len(e.Key)] != e.Key {
+					return s, dead
+				}
+				s.n += len(e.Key)
+			}
 		case reader.OpCommit:
 			switch {
 			case s.at == outside: // reader.Run ignores a commit with no assignment open

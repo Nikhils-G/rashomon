@@ -262,6 +262,14 @@ func (l *lane) apply(s slot, evs []reader.Event, tail bool) (slot, verdict) {
 				return s, dead
 			}
 			s.n++
+		case reader.OpBytes: // exactly a run of OpByte
+			if s.at != atKey && s.at != atSent {
+				continue
+			}
+			if len(e.Key) > len(target)-s.n || target[s.n:s.n+len(e.Key)] != e.Key {
+				return s, dead
+			}
+			s.n += len(e.Key)
 		case reader.OpCommit:
 			if s.at == atNone {
 				continue // reader.Run ignores a commit with nothing open

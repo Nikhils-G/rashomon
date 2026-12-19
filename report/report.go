@@ -330,6 +330,10 @@ func readAll(m reader.Machine, src []byte) readout {
 				if inAssgn {
 					curVal = append(curVal, e.B)
 				}
+			case reader.OpBytes:
+				if inAssgn {
+					curVal = append(curVal, e.Key...)
+				}
 			case reader.OpCommit:
 				if inAssgn {
 					v := reader.Var{Key: curKey, Kind: e.Kind}

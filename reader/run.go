@@ -42,6 +42,10 @@ func run(m Machine, src []byte, keep bool) (Outcome, []Event) {
 				if inAssgn {
 					curVal = append(curVal, e.B)
 				}
+			case OpBytes:
+				if inAssgn {
+					curVal = append(curVal, e.Key...)
+				}
 			case OpCommit:
 				if inAssgn {
 					v := Var{Key: curKey, Kind: e.Kind}

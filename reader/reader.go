@@ -107,6 +107,11 @@ const (
 	// know whether a command runs or which later keys are set. Run sets
 	// Outcome.Unknown; such a reading is an abstention, never a match.
 	OpUnknown
+	// OpBytes appends every byte of Event.Key to the current value, in order.
+	// It means exactly the run of OpByte events with the same rule, in one
+	// event, so a model that releases a long held value (an unterminated
+	// quote, a blank run) does not need one event per byte.
+	OpBytes
 )
 
 // RuleID names one rule of one reader, for example "bash/squote". See Rule.
