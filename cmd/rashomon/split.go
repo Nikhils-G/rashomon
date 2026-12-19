@@ -13,7 +13,7 @@ import (
 	"github.com/Nikhils-G/rashomon/report"
 )
 
-const splitUsage = `usage: rashomon split FILE --as READER [--for a,b,...] [--timeout D] [--max-bytes N]
+const splitUsage = `usage: rashomon split FILE --as READER [--for a,b,...] [--timeout D] [--max-bytes N] [--lf]
 exit: 0 the minimum layout, 1 no layout works (a file fails the model
 read-back), 2 unreadable input, 3 over --max-bytes, 4 usage error,
 5 undecided (a key, or whether the layout is the minimum).
@@ -29,6 +29,9 @@ func runSplit(args []string, stdout, stderr io.Writer) int {
 	l := in.res.Layout
 	var b strings.Builder
 	fmt.Fprintf(&b, "split: %s\nas: %s (its reading is the intended value)\nreaders: %s\n\n", report.Escape(in.path), in.as.Name(), strings.Join(names(in.ms), " "))
+	if in.lf {
+		b.WriteString("line endings: every CR LF read as LF (--lf)\n\n")
+	}
 	exit := exitAgree
 	if writeTrouble(&b, in) {
 		exit = exitUndecided

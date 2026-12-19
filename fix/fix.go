@@ -344,7 +344,7 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 			}
 		}
 		if len(cr) > 0 {
-			k.Reason = "the line ends in CR LF and " + strings.Join(cr, " and ") + " keeps the CR in the value; LF line endings fix it"
+			k.Reason = "the line ends in CR LF and " + strings.Join(cr, " and ") + " keeps the CR in the value; LF line endings fix it (--lf)"
 		}
 	}
 	return k, nil

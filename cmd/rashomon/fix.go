@@ -24,7 +24,7 @@ import (
 	"github.com/Nikhils-G/rashomon/split"
 )
 
-const fixUsage = `usage: rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--force] [--real] [--harness DIR] [--show-values] [--timeout D] [--max-bytes N]
+const fixUsage = `usage: rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--force] [--real] [--harness DIR] [--show-values] [--timeout D] [--max-bytes N] [--lf]
 exit: 0 every key fixed (NO_INTENT ones left alone) and read back, 1 not fixable (an IMPOSSIBLE key
 without --split, a failed read-back, or a --real mismatch), 2 unreadable
 input or a file not written, 3 over --max-bytes, 4 usage error, 5 some key
@@ -54,6 +54,10 @@ type fixInput struct {
 	// the one fingerprint key of this run's output.
 	keyName func(string) string
 	fpKey   []byte
+	// orig is FILE as read; src is what fix plans from: orig, or with --lf
+	// orig with every CR LF turned into LF (lf is then true).
+	orig []byte
+	lf   bool
 }
 
 // keyNamer returns fixInput.keyName. Which names may be bytes of a secret
@@ -71,6 +75,7 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 	as := fl.String("as", "", "the reader whose reading is the intended value (required)")
 	forList := fl.String("for", "", "comma-separated readers the file must work for (default: every registered model)")
 	timeout := fl.Duration("timeout", 60*time.Second, "stop the searches of the whole command after this long; keys not decided by then are UNDECIDED")
+	lf := fl.Bool("lf", false, "read and write the file with LF line endings: every CR LF becomes LF (bash keeps the CR of a CR LF line in the value)")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
 	var in fixInput
 	fail := func(code int, format string, a ...any) (fixInput, int) {
@@ -108,6 +113,10 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 	in.path = files[0]
 	if in.src, code, err = readInput(in.path, *maxBytes); err != nil {
 		return fail(code, "%s: %v", report.Escape(in.path), err)
+	}
+	in.orig = in.src
+	if *lf && bytes.Contains(in.src, []byte("\r\n")) {
+		in.src, in.lf = bytes.ReplaceAll(in.src, []byte("\r\n"), []byte("\n")), true
 	}
 	show := false // split has no --show-values: its names are always masked
 	if f := fl.Lookup("show-values"); f != nil {
@@ -256,12 +265,12 @@ func targets(in fixInput, force bool) []fix.Target {
 	}
 	var ts []fix.Target
 	for i, f := range in.res.Files {
-		if i == 0 && string(f.Bytes) == string(in.src) {
+		if i == 0 && string(f.Bytes) == string(in.orig) {
 			continue
 		}
 		t := fix.Target{Path: filePath(in, f), Data: f.Bytes, Perm: perm, Like: in.path, Force: force}
 		if i == 0 {
-			t.Old = in.src
+			t.Old = in.orig
 		} else {
 			t.Fresh = !force
 		}
@@ -278,6 +287,9 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 		b.WriteString("values: shown\n")
 	} else {
 		b.WriteString("values: hidden (--show-values prints the new lines)\n")
+	}
+	if in.lf {
+		b.WriteString("line endings: every CR LF read and written as LF (--lf)\n")
 	}
 	failed := false
 	for _, f := range in.res.Files {

@@ -366,7 +366,7 @@ func TestValuesNeverInArgv(t *testing.T) {
 	nonValue := map[string]bool{
 		"readers": true, "show-values": true, "json": true, "max-bytes": true, // check
 		"key": true, "as": true, "for": true, "cert": true, "max-states": true, "timeout": true, // prove, verify-cert (a key name, never its value)
-		"split": true, "write": true, "stdout": true, "dry-run": true, "real": true, "harness": true, "force": true, // fix
+		"split": true, "write": true, "stdout": true, "dry-run": true, "real": true, "harness": true, "force": true, "lf": true, // fix
 		"n": true, "seed": true, "repo": true, "harness-dir": true, // spot
 	}
 	file := write(t, "a.env", "K=v\n")
