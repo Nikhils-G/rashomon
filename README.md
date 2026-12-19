@@ -322,7 +322,7 @@ The fragment's counts come from the models built into the driver when the range 
 
 - every value byte it emits for `K` is the next byte of `V`. No wrong byte, even one the reader would drop later;
 - it commits `K` once, with the value `V` and nothing else. No wrong commit, so a spelling that sets `K` and then sets it again is outside, and with it any self-reference such as `K=a` LF `K=${K}${K}`;
-- it commits no other key than the sentinel `Z=end`;
+- it commits no other key than the sentinel `Z=end` (`Z0=end` when `K` is `Z`, so any key can be proved; `certcheck` works the sentinel out again from the certificate's key);
 - it runs no command, does not stop, and does not refuse the file, in any environment.
 
 A model that says unknown on the way kills that path too, but turns the answer into UNDECIDED, never IMPOSSIBLE. The certificate is a finite set of tuples of model states that contains the start, is closed under all 256 next bytes, and holds no tuple where every reader accepts and no unknown. It is finite because each model caps the buffers it holds back (`Canon`, `reader.Bounded`). SAT's "shortest" means shortest within the same fragment.
@@ -356,6 +356,8 @@ What Rashomon does **not** defend against:
 ## Edge cases
 
 **Covered:** [EDGE_CASES.md](EDGE_CASES.md) lists all 204 <!-- claim:hostile-fixtures --> hostile fixtures in `testdata/hostile` in 7 <!-- claim:hostile-categories --> categories (ambiguous quoting and expansion, malformed lines, commands, Unicode, CRLF, empty files, size limits), each with its reason and what the seven real programs read; the real programs do not all agree on 170 <!-- claim:edge-cases-differ --> of them. It is generated from the committed records, and `go test ./internal/claims` fails when it is stale.
+
+**Also covered, with known answers from real bash** (`oracle/kat/bash-v2-extra.jsonl`, checked by `models/bash TestKATv2Extra` and `TestSpecialVariables`): the variables bash sets itself. `UID` and `EUID` are readonly in a fresh shell, so `UID=1000` from a compose `.env` reads as depending on the environment for bash and `check` exits 1; `PPID`, `SHELLOPTS`, `BASHOPTS` and `BASH_VERSINFO` are never set; `GROUPS`, `RANDOM` and the other arrays and dynamic names ignore the assignment; `$IFS`, `$BASH_VERSION`, `$OPTIND` and `${10}` read exactly; values that vary (`$RANDOM`, `$LINENO`, `$PPID`, `SHLVL`) and mode switches (`POSIXLY_CORRECT`, `BASH_COMPAT`, an assignment to `IFS`) read as unknown.
 
 <a id="not-handled"></a>**Not handled**, each with the test that shows what happens instead:
 
