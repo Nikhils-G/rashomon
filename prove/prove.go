@@ -45,6 +45,11 @@ type Limits struct {
 	// Restricted). An exhausted restricted search is Undecided, never Impossible:
 	// a spelling might need a byte outside it.
 	Alphabet []byte
+	// ShortStates, when positive, limits only Solve's check for a spelling
+	// shorter than a quick witness (default shortStates). The browser page sets
+	// it low: wasm is slow, and an unfinished check is reported honestly as
+	// "maybe not the shortest".
+	ShortStates int
 	// maxLen, when positive, limits the search to spellings shorter than maxLen
 	// bytes (Solve's shortness check). One that runs out of them is Undecided.
 	maxLen int

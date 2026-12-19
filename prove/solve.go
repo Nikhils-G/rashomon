@@ -102,8 +102,12 @@ func quick(key string, value []byte, readers []reader.Machine, lim Limits) (Resu
 	if len(w) <= len(value)-2*strings.Count(string(value), "\uFFFD") {
 		return Result{Status: SAT, Spelling: w, Shortest: true}, true
 	}
-	if lim.MaxStates <= 0 || lim.MaxStates > shortStates {
-		lim.MaxStates = shortStates
+	limit := shortStates
+	if lim.ShortStates > 0 {
+		limit = lim.ShortStates
+	}
+	if lim.MaxStates <= 0 || lim.MaxStates > limit {
+		lim.MaxStates = limit
 	}
 	lim.maxLen = len(w)
 	// Only a search that ran out of shorter spellings, with no Unknown, proves w shortest.
