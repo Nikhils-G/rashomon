@@ -88,6 +88,20 @@ function cellText(c, tags, show) {
   return "value #" + tags.indexOf(c.value_b64) + ", " + n + (n === 1 ? " byte" : " bytes");
 }
 
+// renderAgreement: the green badge when no REAL CODE reader disagrees with
+// its model on this file (renderBanner covers the other case), plus the
+// recorded totals from the ledger.
+function renderAgreement(a, l) {
+  if (REAL.some((r) => !a.real[r].abstain && !a.real[r].agree)) return "";
+  const agree = REAL.filter((r) => a.real[r].agree && !a.real[r].abstain);
+  const abstain = REAL.filter((r) => a.real[r].abstain);
+  const n = (x) => Number(x).toLocaleString("en-US");
+  let h = '<p class="agree"><strong>real code and model agree</strong> on this file for ' + agree.length + " of " + REAL.length + " real-code readers";
+  if (agree.length) h += " (" + agree.map((r) => esc(LABEL[r])).join(", ") + ")";
+  if (abstain.length) h += "; the model abstains for " + abstain.map((r) => esc(LABEL[r])).join(", ") + " (it says unknown, never a guess)";
+  return h + ". Recorded runs of the real programs: " + n(l.mismatches) + " model mismatches on " + n(l.realCases) + " real cases.</p>";
+}
+
 // renderBanner: a red banner when real code and model disagree (not when the model abstains).
 function renderBanner(a) {
   const bad = REAL.filter((r) => !a.real[r].abstain && !a.real[r].agree);
@@ -175,9 +189,45 @@ function renderProve(p, show) {
     for (const s of p.minimal) h += "<li>" + s.map((r) => esc(LABEL[r])).join(", ") + "</li>";
     h += "</ul>";
     if (p.undecided_sets) h += "<p>Undecided sets (the list above is exact only up to these): " + p.undecided_sets.map((s) => "{" + s.map(esc).join(" ") + "}").join(" ") + "</p>";
-    return h + "<p class=note>One certificate per minimal set, each re-verified by certcheck in this page.</p>";
+    return h + "<p class=note>One certificate per minimal set, each re-verified by certcheck in this page. <strong>The certificate reveals the value: keep it private.</strong> (It holds spellings of the value; <code>rashomon verify-cert FILE --key K --cert PATH</code> checks it again.)</p>";
   }
   return "<p><strong>UNDECIDED</strong>: " + esc(p.reason) + "</p>";
+}
+
+// The first column of a cause, as explain.Cause.what in the CLI.
+const WHAT = { begin: "starts", commit: "ends", drop: "skips line", exec: "runs a command", reject: "refuses file", unknown: "abstains", "env-refuse": "may refuse file", stop: "stops reading" };
+
+// sourceLink: a rule's source is a permalink, sometimes followed by a note in brackets.
+function sourceLink(s) {
+  const m = /^(https:\/\/\S+)(.*)$/.exec(s);
+  return m ? '<a href="' + esc(m[1]) + '" target="_blank" rel="noopener noreferrer">' + esc(m[1]) + "</a>" + esc(m[2]) : esc(s);
+}
+
+// renderExplain: the document of `rashomon explain --json --show-values`
+// (wasm explain), masked unless show. A rule's text and link come once per reader.
+function renderExplain(d, show) {
+  const tags = [""];
+  for (const r of d.readings) if (r.status === "value" && !tags.includes(r.value_b64)) tags.push(r.value_b64);
+  let h = "<table><caption>Why each reader reads <code>" + esc(d.key) + "</code> as it does</caption><tbody>";
+  for (const r of d.readings) {
+    const tag = REAL.includes(r.reader) ? '<span class="tag real">REAL CODE (rules: our model)</span>' : '<span class="tag model">MODEL</span>';
+    h += '<tr><th scope="row">' + esc(LABEL[r.reader] || r.reader) + tag + "</th><td>" + cellText(r, tags, show) + '<ul class="causes">';
+    if (!r.causes.length) h += "<li>no line of the file assigns <code>" + esc(d.key) + "</code></li>";
+    const told = {};
+    for (const c of r.causes) {
+      let what = WHAT[c.event] || c.event;
+      if (c.event === "bytes") what = c.to - c.from === 1 ? "byte " + c.from : "bytes " + c.from + "-" + (c.to - 1);
+      h += '<li><span class="what">' + what + "</span>";
+      if (c.event === "bytes" && show) h += ' <code class="val">"' + esc(c.bytes) + '"</code>';
+      h += " <code>" + esc(c.rule) + "</code> (line " + c.line + ")";
+      if (!told[c.rule]) h += '<div class="note">' + (c.text ? esc(c.text) + " " + sourceLink(c.source) : "(no documentation is registered for this rule)") + "</div>";
+      told[c.rule] = true;
+      h += "</li>";
+    }
+    if (r.more_skipped) h += "<li>and " + r.more_skipped + " more skipped lines</li>";
+    h += "</ul></td></tr>";
+  }
+  return h + "</tbody></table><p><strong><code>" + esc(d.key) + "</code>: " + esc(d.verdict) + "</strong></p>";
 }
 
 function renderFix(f, show, base) {
@@ -208,7 +258,7 @@ function ledgerNotes(l) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { READERS, REAL, analyze, npmReal, renderTable, renderBanner, renderProve, renderFix, renderReproduce, ledgerNotes, b64, unb64, utf8 };
+  module.exports = { READERS, REAL, analyze, npmReal, renderTable, renderBanner, renderAgreement, renderExplain, renderProve, renderFix, renderReproduce, ledgerNotes, b64, unb64, utf8 };
 }
 
 // ---- browser wiring below: runs only in the page ----
@@ -224,7 +274,7 @@ async function boot() {
   go.run(instance); // resolves only when Go exits; main blocks so the API stays live
   const api = globalThis.rashomon;
   const ledger = ledgerNotes(DATA.ledger);
-  const st = { bytes: null, name: "", example: null, a: null, prove: null, fix: null };
+  const st = { bytes: null, name: "", example: null, a: null, explain: null, prove: null, fix: null };
   const show = () => !!st.example || $("show").checked;
 
   const sel = $("example");
@@ -238,14 +288,13 @@ async function boot() {
   function render() {
     $("show-wrap").hidden = !!st.example;
     $("banner").innerHTML = renderBanner(st.a);
+    $("agree").innerHTML = renderAgreement(st.a, DATA.ledger);
     $("table").innerHTML = renderTable(st.a, show(), ledger);
     $("reproduce").innerHTML = renderReproduce(st.example);
     $("download-case").hidden = !!st.example;
-    const keySel = $("prove-key");
-    const prev = keySel.value;
-    keySel.innerHTML = st.a.report.keys.map((k) => '<option value="' + esc(k.key_b64) + '">' + esc(k.key) + "</option>").join("");
-    if ([...keySel.options].some((o) => o.value === prev)) keySel.value = prev;
+    $("explain-out").innerHTML = st.explain ? renderExplain(st.explain, show()) : "";
     $("prove-out").innerHTML = st.prove ? renderProve(st.prove, show()) : "";
+    $("prove-cert").hidden = !(st.prove && st.prove.status === "impossible");
     $("fix-out").innerHTML = st.fix ? renderFix(st.fix, show(), st.name) : "";
   }
 
@@ -253,11 +302,27 @@ async function boot() {
     Object.assign(st, { bytes, name, example, prove: null, fix: null });
     try {
       st.a = analyze(api, bytes, name);
+      // Both key menus list the file's keys; explain starts on the key with the most different readings.
+      const most = st.a.report.keys.reduce((best, k) => (!best || k.readings.length > best.readings.length ? k : best), null);
+      const opts = st.a.report.keys.map((k) => '<option value="' + esc(k.key_b64) + '">' + esc(k.key) + "</option>").join("");
+      for (const id of ["prove-key", "explain-key"]) {
+        const keySel = $(id);
+        const prev = keySel.value;
+        keySel.innerHTML = opts;
+        if ([...keySel.options].some((o) => o.value === prev)) keySel.value = prev;
+        else if (id === "explain-key" && most) keySel.value = most.key_b64;
+      }
+      runExplain();
     } catch (e) {
       $("table").textContent = "error: " + e.message;
       return;
     }
     render();
+  }
+
+  function runExplain() {
+    const k = $("explain-key").value;
+    st.explain = k ? call(api.explain, st.bytes, JSON.stringify({ key_b64: k, path: st.name })) : null;
   }
 
   function pickExample() {
@@ -276,6 +341,10 @@ async function boot() {
   });
   sel.addEventListener("change", pickExample);
   $("show").addEventListener("change", render);
+  $("explain-key").addEventListener("change", () => {
+    runExplain();
+    render();
+  });
 
   const download = (name, bytes) => {
     const a = document.createElement("a");
@@ -301,7 +370,6 @@ async function boot() {
   $("prove-run").addEventListener("click", () =>
     busy("prove-out", () => {
       st.prove = call(api.prove, st.bytes, JSON.stringify({ key_b64: $("prove-key").value, as: $("prove-as").value, readers: checked("prove-for"), max_states: Number($("prove-limit").value) }));
-      $("prove-cert").hidden = st.prove.status !== "impossible";
     }),
   );
   $("prove-cert").addEventListener("click", () => download("rashomon.cert.json", utf8(st.prove.certificate)));

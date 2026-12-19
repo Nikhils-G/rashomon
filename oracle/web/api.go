@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
+	"github.com/Nikhils-G/rashomon/explain"
 	"github.com/Nikhils-G/rashomon/fix"
 	"github.com/Nikhils-G/rashomon/prove"
 	"github.com/Nikhils-G/rashomon/reader"
@@ -379,4 +380,32 @@ func fixFile(src []byte, optsJSON string, splitFiles bool) string {
 		}
 	}
 	return toJSON(doc)
+}
+
+// explainKey is exactly `rashomon explain PATH --key K --json --show-values`
+// over every model (package explain, shared with the CLI). arg is
+// {"key_b64", "path"}; the page decides whether a value is shown.
+func explainKey(src []byte, arg string) string {
+	var o struct {
+		KeyB64 string `json:"key_b64"`
+		Path   string `json:"path"`
+	}
+	if err := json.Unmarshal([]byte(arg), &o); err != nil {
+		return errJSON(err)
+	}
+	k, err := base64.StdEncoding.DecodeString(o.KeyB64)
+	if err != nil || len(k) == 0 {
+		return errJSON(fmt.Errorf("bad key_b64 %q", o.KeyB64))
+	}
+	key := string(k)
+	var ex []explain.Explained
+	for _, m := range reader.All() {
+		ex = append(ex, explain.Key(m, src, key))
+	}
+	verdict, _ := explain.Verdict(ex)
+	var b bytes.Buffer
+	if err := explain.WriteJSON(&b, o.Path, key, verdict, ex, true, report.NewFPKey()); err != nil {
+		return errJSON(err)
+	}
+	return b.String()
 }

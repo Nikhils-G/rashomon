@@ -38,28 +38,41 @@ pre { background: var(--soft); padding: .5rem; overflow-x: auto; white-space: pr
 fieldset { border: 1px solid var(--line); border-radius: 4px; margin: .5rem 0; }
 fieldset label { white-space: nowrap; margin-right: .6rem; }
 .file { border-top: 1px solid var(--line); margin-top: .5rem; }
+.legend { font-size: .85em; color: var(--muted); }
+.legend .tag { display: inline; margin: 0 .2rem 0 0; }
+.agree { border: 1px solid #0a6b2c; background: #e6f4ea; color: #0a6b2c; padding: .4rem .7rem; border-radius: 4px; margin: .5rem 0; }
+.causes { margin: 0; padding-left: 1rem; } .causes li { margin: .15rem 0; }
+.what { font-weight: 600; }
 [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <header>
 <h1>Rashomon: one .env, seven readers</h1>
-<p>What seven programs read from the same <code>.env</code> file. Columns marked <strong>REAL CODE</strong> run the upstream parser itself in this page (compose-go v2.9.1 and docker/cli v29.1.3 compiled to WebAssembly, npm dotenv 18.0.10 parse()); every such column is also computed by our model, and a disagreement shows a red banner. Columns marked <strong>MODEL</strong> are our models of the real programs. Nothing leaves this page: it makes no network request.</p>
+<p>Seven programs read the same <code>.env</code> file, and they do not agree. The table is what each one reads from the example below; edit it, or pick another. Nothing leaves this page: it makes no network request.</p>
 <p id="status" class="note" role="status">loading (about 2 MB): the WebAssembly module...</p>
 </header>
 <main>
-<h2>Input</h2>
 <div class="row">
 <label for="example">Example</label>
 <select id="example"></select>
 <span id="show-wrap" hidden><input type="checkbox" id="show"> <label for="show">show values</label></span>
 <button type="button" id="download-case" hidden>download case.env</button>
 </div>
+<p class="legend"><span class="tag real">REAL CODE</span> the upstream parser runs in this page (npm dotenv, compose, docker run); a disagreement with our model shows a red banner. <span class="tag model">MODEL</span> our model of the program, checked against its recorded real readings (python-dotenv, node --env-file, bash, systemd).</p>
+<div id="banner"></div>
+<div id="agree"></div>
+<div id="table" class="table-wrap" aria-live="polite"></div>
+
+<h2>Why: one key, rule by rule</h2>
+<div class="row"><label for="explain-key">key</label> <select id="explain-key"></select></div>
+<p class="note">For each reader: the model's events for this key, each with the upstream rule it follows and a link to that source line (the same as <code>rashomon explain FILE --key K</code>). Byte ranges count from the start of the value.</p>
+<div id="explain-out" class="table-wrap" aria-live="polite"></div>
+
+<h2>Edit the input</h2>
 <p class="note">Built-in examples are fake data, so their values are shown. Anything you type stays hidden until you tick "show values". Typed line endings become LF (browsers normalise text areas).</p>
 <label for="src" class="note">.env file</label>
 <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
-<div id="banner"></div>
-<div id="table" class="table-wrap" aria-live="polite"></div>
 
 <h2>Reproduce on your machine</h2>
 <div id="reproduce"></div>
@@ -73,7 +86,7 @@ fieldset label { white-space: nowrap; margin-right: .6rem; }
 </div>
 <p class="note">The search runs in this tab at about 1,000 states per second and the page waits for it. At the limit the answer is UNDECIDED, never a guess.</p>
 <fieldset id="prove-for"><legend>readers the line must work for</legend></fieldset>
-<div class="row"><button type="button" id="prove-run">prove</button><button type="button" id="prove-cert" hidden>download certificate</button></div>
+<div class="row"><button type="button" id="prove-run">prove</button><button type="button" id="prove-cert" hidden>download certificate (it reveals the value)</button></div>
 <div id="prove-out" aria-live="polite"></div>
 
 <h2>Fix and split</h2>

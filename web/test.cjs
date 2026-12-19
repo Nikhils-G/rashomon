@@ -3,7 +3,9 @@
 //  2. on every hostile fixture, the REAL CODE readers (compose-go and kvfile in
 //     wasm, the vendored npm dotenv parse) agree with our models, or the model abstains;
 //  3. with typed input, no value byte reaches the rendered HTML before "show values";
-//  4. prove, fix and split answer through the wasm API; the demo loads fast.
+//  4. prove, fix and split answer through the wasm API; the demo loads fast;
+//  5. explain(demo.env, PASSWORD) equals `rashomon explain --json --show-values`,
+//     and the explain, agreement and certificate panels say what they must.
 // Usage: node web/test.cjs <wasm_exec.js> <rashomon.wasm.gz> <rashomon CLI binary> [<real dotenv package dir>]
 // The optional dotenv dir (node_modules/dotenv of rashomon/js:1) also checks
 // that the vendored parse() returns what the package's own parse(Buffer) does.
@@ -53,6 +55,21 @@ function hostileFixtures(dir, rel = "") {
   if (r.status !== 0 && r.status !== 1) fail("CLI check exit " + r.status + ": " + r.stderr);
   if (api.check(demo, "demo.env") !== r.stdout) fail("check(demo.env) differs from rashomon check --json --show-values");
   else console.log("check(demo.env) equals the CLI output byte for byte");
+  const ex = (bytes, key, p) => api.explain(bytes, JSON.stringify({ key_b64: app.b64(app.utf8(key)), path: p }));
+  for (const key of ["PASSWORD", "CMD", "NOTE", "NOBODY"]) {
+    const e = spawnSync(cli, ["explain", "demo.env", "--key", key, "--json", "--show-values"], { cwd: root, encoding: "utf8" });
+    if (e.status !== 0 && e.status !== 1) fail("CLI explain exit " + e.status + ": " + e.stderr);
+    if (ex(demo, key, "demo.env") !== e.stdout) fail("explain(demo.env, " + key + ") differs from rashomon explain --json --show-values");
+  }
+  console.log("explain(demo.env) of 4 keys equals the CLI output byte for byte");
+  const pwHTML = app.renderExplain(JSON.parse(ex(demo, "PASSWORD", "demo.env")), true);
+  for (const want of ["npm-dotenv/hash", '<a href="https://github.com/motdotla/dotenv/blob/v18.0.10/lib/main.js#L8" target="_blank" rel="noopener noreferrer">', "bytes 0-3", '"p@ss"', "PASSWORD</code>: differs"]) {
+    if (!pwHTML.includes(want)) fail("renderExplain(PASSWORD) lacks " + JSON.stringify(want));
+  }
+  if (pwHTML.split("npm-dotenv/unquoted").length - 1 !== 1 || (pwHTML.match(/lib\/main\.js#L8"/g) || []).length !== 3) fail("renderExplain: a rule's text should come once per reader");
+  const agreeHTML = app.renderAgreement(a, { realCases: 8631, mismatches: 0 });
+  console.log("agreement badge on demo.env: " + agreeHTML.replace(/<[^>]+>/g, ""));
+  if (!agreeHTML.includes("real code and model agree") || !agreeHTML.includes("0 model mismatches on 8,631 real cases")) fail("agreement badge: " + agreeHTML);
 
   // 2. real code vs model on every hostile fixture
   const dir = path.join(root, "testdata", "hostile");
@@ -94,8 +111,11 @@ function hostileFixtures(dir, rel = "") {
   const fixed = JSON.parse(api.fix(tb, JSON.stringify({ as: "python-dotenv", readers: [] })));
   if (prove.status !== "sat") fail("prove S6 on three readers: want sat, got " + JSON.stringify(prove));
   if (fixed.error) fail("fix: " + fixed.error);
-  const masked = [app.renderTable(ta, false, ledger), app.renderBanner(ta), app.renderProve(prove, false), app.renderFix(fixed, false, "case.env"), app.renderReproduce(null)].join("\n");
+  const explains = ["S1", "S2", "S3", "S4", "S5", "S6"].map((k) => JSON.parse(ex(tb, k, "case.env")));
+  const masked = [app.renderTable(ta, false, ledger), app.renderBanner(ta), app.renderAgreement(ta, ledger), app.renderProve(prove, false), app.renderFix(fixed, false, "case.env"), app.renderReproduce(null)]
+    .concat(explains.map((d) => app.renderExplain(d, false))).join("\n");
   const shown = [app.renderTable(ta, true, ledger), app.renderProve(prove, true), app.renderFix(fixed, true, "case.env")].join("\n");
+  if (!app.renderExplain(explains[0], true).includes("hunter2-zz9")) fail("explain with show values does not show the value");
   const forms = (s) => {
     const parts = [s, ...s.split(/[\n# ]/).filter((p) => p.length >= 4)];
     const out = [];
@@ -116,6 +136,7 @@ function hostileFixtures(dir, rel = "") {
   const fake = { real: { "npm-dotenv": { agree: true }, compose: { agree: false, abstain: false, differ: ["K<x>"] }, "docker-run": { agree: false, abstain: true } } };
   const banner = app.renderBanner(fake);
   if (!banner.includes("model and real code disagree: this is a bug in Rashomon") || !banner.includes("K&lt;x&gt;") || banner.includes("docker run")) fail("banner: " + banner);
+  if (app.renderAgreement(fake, ledger) !== "") fail("the agreement badge shows next to a disagreement");
 
   // 4. the headline demo answers
   const pw = app.b64(app.utf8("PASSWORD"));
@@ -128,6 +149,7 @@ function hostileFixtures(dir, rel = "") {
   const imp = JSON.parse(api.prove(demo, JSON.stringify({ key_b64: pw, as: "python-dotenv", readers: ["npm-dotenv", "docker-run"] })));
   console.log(`prove PASSWORD over npm-dotenv, docker-run: ${imp.status} minimal ${JSON.stringify(imp.minimal)} (${(performance.now() - t).toFixed(0)} ms)`);
   if (imp.status !== "impossible" || !imp.certificate) fail("PASSWORD over {npm-dotenv, docker-run}: want impossible with a certificate");
+  if (!app.renderProve(imp, false).includes("The certificate reveals the value: keep it private.")) fail("IMPOSSIBLE: no certificate warning");
   t = performance.now();
   const sp = JSON.parse(api.split(demo, JSON.stringify({ as: "python-dotenv", readers: [] })));
   console.log(`split demo.env: ${sp.files.length} files, minimal ${sp.minimal} (${(performance.now() - t).toFixed(0)} ms)`);

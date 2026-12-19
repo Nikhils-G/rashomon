@@ -1,11 +1,12 @@
 // The REAL compose-go v2.9.1 env_file parser and docker/cli v29.1.3
-// pkg/kvfile, called on bytes in memory (moved here from the wasm spike).
+// pkg/kvfile (plus runc's NUL check), called on bytes in memory (moved here from the wasm spike).
 // Upstream code is used verbatim from the module cache; only the file is
 // replaced by an in-memory reader. It only parses: input is never executed.
 package main
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/oracle/run/wire"
@@ -45,6 +46,14 @@ func readDockerRun(src []byte, env map[string]string) (map[string]string, error)
 	for _, l := range lines {
 		k, v, _ := strings.Cut(l, "=")
 		vars[k] = v
+	}
+	// Then the NUL check of the container runtime, as oracle/goreal does: runc
+	// v1.3.4 refuses an entry it keeps (the last per name) holding a NUL,
+	// https://github.com/opencontainers/runc/blob/v1.3.4/libcontainer/env.go#L47-L53
+	for k, v := range vars {
+		if strings.IndexByte(k, 0) >= 0 || strings.IndexByte(v, 0) >= 0 {
+			return nil, fmt.Errorf("invalid environment variable %q: contains nul byte (\\x00)", k)
+		}
 	}
 	return vars, nil
 }

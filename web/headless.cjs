@@ -1,7 +1,9 @@
 // Loads dist/rashomon.html in a headless Chromium-family browser over the
 // DevTools protocol and checks: it renders the demo table, the CSP meta tag is
 // there and enforced (a fetch is refused), and the page made exactly one
-// request (itself). Optional: run it only where such a browser is installed.
+// request (itself); the agreement badge and the explain panel show for demo.env;
+// typed values stay out of the DOM; an IMPOSSIBLE answer offers its
+// certificate with the warning, and the download holds it. Optional: run it only where such a browser is installed.
 // Usage: node web/headless.cjs <browser binary> <page.html or http URL> <scratch dir> [screenshot.png]
 "use strict";
 const fs = require("fs");
@@ -45,6 +47,7 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   const evaluate = async (expr) => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result.result.value;
   await send("Network.enable");
   await send("Page.enable");
+  await send("Browser.setDownloadBehavior", { behavior: "deny" }); // the certificate download is read from its Blob below
   const t0 = Date.now();
   await send("Page.navigate", { url: page.startsWith("http") ? page : "file://" + path.resolve(page) });
   let status = "";
@@ -58,10 +61,36 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   const loaded = requests.slice(); // before the fetch probe below
   const blocked = await evaluate("fetch('https://example.com/').then(() => 'fetch allowed', (e) => 'fetch refused')");
   const banner = await evaluate("document.getElementById('banner').textContent");
+  const agree = await evaluate("document.getElementById('agree').textContent");
+  const explainText = await evaluate("document.getElementById('explain-out').textContent");
+  const explainLinks = await evaluate("document.querySelectorAll('#explain-out a[href^=\"https://\"]').length");
+  const explainOK = /PASSWORD: differs/.test(explainText) && explainText.includes("npm-dotenv/hash") && explainLinks >= 7;
+  console.log(`agreement: ${agree}\nexplain: ${explainText.length} chars, ${explainLinks} source links, ok ${explainOK}`);
+  // An IMPOSSIBLE answer on demo.env: PASSWORD for npm dotenv and docker run.
+  const certOK = await evaluate(`(async () => {
+    const $ = (id) => document.getElementById(id);
+    for (const box of $('prove-for').querySelectorAll('input')) box.checked = box.value === 'npm-dotenv' || box.value === 'docker-run';
+    $('prove-key').value = btoa('PASSWORD');
+    let blob = null;
+    const orig = URL.createObjectURL;
+    URL.createObjectURL = (b) => { blob = b; return orig(b); };
+    $('prove-run').click();
+    for (let i = 0; i < 100 && !/IMPOSSIBLE/.test($('prove-out').textContent); i++) await new Promise((r) => setTimeout(r, 50));
+    const shown = !$('prove-cert').hidden && $('prove-out').textContent.includes('The certificate reveals the value: keep it private.');
+    $('prove-cert').click();
+    URL.createObjectURL = orig;
+    const cert = blob ? JSON.parse(await blob.text()) : null;
+    for (const box of $('prove-for').querySelectorAll('input')) box.checked = true;
+    return shown && Array.isArray(cert) && cert.length === 1;
+  })()`);
+  console.log(`IMPOSSIBLE certificate: button and warning shown, download holds one certificate: ${certOK}`);
   // Typed input: no value in the DOM until "show values"; then prove and split run.
   const secret = "zq9x-s3cr3t";
   await evaluate(`(() => { const t = document.getElementById('src'); t.value = 'TOKEN=${secret}\\nB=x # y\\n'; t.dispatchEvent(new Event('input')); })()`);
   await sleep(600);
+  await evaluate("(() => { const k = document.getElementById('explain-key'); k.value = btoa('TOKEN'); k.dispatchEvent(new Event('change')); })()");
+  const certHidden = await evaluate("document.getElementById('prove-cert').hidden");
+  const explainTyped = await evaluate("document.getElementById('explain-out').textContent");
   const leakBefore = await evaluate(`document.body.innerHTML.includes('${secret}')`);
   await evaluate("document.getElementById('prove-run').click()");
   await evaluate("document.getElementById('split-run').click()");
@@ -73,11 +102,12 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   const shownAfter = await evaluate(`document.body.innerHTML.includes('${secret}')`);
   console.log(`typed: value in DOM before show values: ${leakBefore}, after prove+split: ${leakAfterRuns}, after show values: ${shownAfter}`);
   console.log(`prove: ${proveText.slice(0, 120)}\nsplit: ${splitText.slice(0, 160)}`);
-  const typedOK = !leakBefore && !leakAfterRuns && shownAfter && /SAT|IMPOSSIBLE|UNDECIDED/.test(proveText) && /download/.test(splitText);
+  console.log(`typed: certificate button hidden after new input: ${certHidden}; explain: ${explainTyped.slice(0, 80)}`);
+  const typedOK = certHidden && /reads TOKEN as/.test(explainTyped) && !leakBefore && !leakAfterRuns && shownAfter && /SAT|IMPOSSIBLE|UNDECIDED/.test(proveText) && /download/.test(splitText);
   if (shot) fs.writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot", { captureBeyondViewport: true })).result.data, "base64"));
   console.log(`status: ${status} (${wall} ms wall from navigate); table rows: ${rows}; banner: ${JSON.stringify(banner)}`);
   console.log(`csp: ${csp}`);
   console.log(`${blocked}; requests while loading: ${loaded.length} ${JSON.stringify(loaded)}`);
-  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && typedOK;
+  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && /real code and model agree/.test(agree) && explainOK && certOK && typedOK;
   done(ok ? 0 : 1, ok ? "PASS" : "FAIL");
 })().catch((e) => done(1, "FAIL " + e.message));
