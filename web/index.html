@@ -184,7 +184,7 @@ footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
   .toolbar { padding: 10px 12px 12px; }
   .toolbar .field, .toolbar select { width: 100%; flex: 1 1 100%; }
   .toolbar .end { margin-left: auto; }
-  #explain-out table, #explain-out tbody, #explain-out tr, #explain-out th, #explain-out td { display: block; width: auto; }
+  #explain-out table, #explain-out tbody, #explain-out tr, #explain-out th, #explain-out td, #explain-out caption { display: block; width: auto; }
   #explain-out tbody th { padding-bottom: 0; }
   #explain-out tbody td { border-top: 0; padding-top: 8px; }
   .cmds th { width: 7rem; white-space: normal; }
@@ -206,6 +206,7 @@ footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
 <p class="legend"><span class="tag real">real code</span> the upstream parser runs in this page (npm dotenv, compose, docker run); a disagreement with our model shows a red banner. <span class="tag model">model</span> our model of the program, checked against its recorded real readings (python-dotenv, node --env-file, bash, systemd).</p>
 <div class="verdict"><div id="banner"></div><div id="agree"></div></div>
 <div class="card table-card"><div id="table" class="table-wrap" aria-live="polite"></div></div>
+<p class="note">Shown values are escaped as the command line writes them: <code>\n</code> line break, <code>\r</code> carriage return, <code>\t</code> tab, <code>\\</code> backslash, <code>\"</code> quote, <code>\xNN</code> any other byte that does not print.</p>
 
 <section class="section" aria-labelledby="edit-h">
 <h2 id="edit-h">Edit the input</h2>

@@ -103,7 +103,15 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   console.log(`typed: value in DOM before show values: ${leakBefore}, after prove+split: ${leakAfterRuns}, after show values: ${shownAfter}`);
   console.log(`prove: ${proveText.slice(0, 120)}\nsplit: ${splitText.slice(0, 160)}`);
   console.log(`typed: certificate button hidden after new input: ${certHidden}; explain: ${explainTyped.slice(0, 80)}`);
-  const typedOK = certHidden && /reads TOKEN as/.test(explainTyped) && !leakBefore && !leakAfterRuns && shownAfter && /SAT|IMPOSSIBLE|UNDECIDED/.test(proveText) && /download/.test(splitText);
+  // Empty values (A= and B="") must replace the previous file's rows, not stall the table.
+  await evaluate(`(() => { const t = document.getElementById('src'); t.value = 'FIRST=1\\n'; t.dispatchEvent(new Event('input')); })()`);
+  await sleep(600);
+  await evaluate(`(() => { const t = document.getElementById('src'); t.value = 'DEBUG=\\nEMPTY=""\\nPORT=8080\\n'; t.dispatchEvent(new Event('input')); })()`);
+  await sleep(600);
+  const emptyRows = await evaluate("[...document.querySelectorAll('#table tbody th')].map((t) => t.textContent).join(' ')");
+  const emptyOK = /DEBUG/.test(emptyRows) && /EMPTY/.test(emptyRows) && !/FIRST/.test(emptyRows);
+  console.log(`empty values: rows ${JSON.stringify(emptyRows)}: ${emptyOK}`);
+  const typedOK = emptyOK && certHidden && /reads TOKEN as/.test(explainTyped) && !leakBefore && !leakAfterRuns && shownAfter && /SAT|IMPOSSIBLE|UNDECIDED/.test(proveText) && /download/.test(splitText);
   if (shot) fs.writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot", { captureBeyondViewport: true })).result.data, "base64"));
   console.log(`status: ${status} (${wall} ms wall from navigate); table rows: ${rows}; banner: ${JSON.stringify(banner)}`);
   console.log(`csp: ${csp}`);

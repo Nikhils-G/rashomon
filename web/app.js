@@ -83,7 +83,7 @@ const same = (a, b) => a.status === b.status && (a.value_b64 || "") === (b.value
 // cellText: plain words; a value is shown escaped, or as "value #n, len" when masked.
 function cellText(c, tags, show) {
   if (c.status !== "value") return esc(WORDS[c.status] || c.status);
-  const n = unb64(c.value_b64).length;
+  const n = unb64(c.value_b64 || "").length;
   if (show) return '<span class="vw">value </span><code class="val">"' + esc(c.value) + '"</code>';
   return "value #" + tags.indexOf(c.value_b64) + ", " + n + (n === 1 ? " byte" : " bytes");
 }
@@ -290,7 +290,6 @@ if (typeof document !== "undefined") boot();
 
 async function boot() {
   const $ = (id) => document.getElementById(id);
-  const t0 = performance.now();
   $("commit-pill").textContent = $("commit").textContent;
   // Tool tabs: one panel shown; arrow keys move between tabs (they work while the module loads).
   const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -327,7 +326,19 @@ async function boot() {
     $(id).insertAdjacentHTML("beforeend", READERS.map((r) => '<label><input type="checkbox" value="' + r + '" checked> ' + esc(LABEL[r]) + "</label>").join(" ")); // keeps the legend
   }
 
+  // render shows an error in place of the table rather than leaving the last
+  // file's readings on screen.
   function render() {
+    try {
+      renderAll();
+    } catch (e) {
+      $("table").textContent = "error while showing this file: " + e.message;
+      $("banner").innerHTML = "";
+      $("agree").innerHTML = "";
+    }
+  }
+
+  function renderAll() {
     $("show-wrap").hidden = !!st.example;
     $("banner").innerHTML = renderBanner(st.a);
     $("agree").innerHTML = renderAgreement(st.a, DATA.ledger);
@@ -431,5 +442,6 @@ async function boot() {
 
   sel.value = "0";
   pickExample();
-  $("status").textContent = "ready in " + Math.round(performance.now() - t0) + " ms";
+  // performance.now() counts from navigation start, so the download is in it.
+  $("status").textContent = "ready " + (performance.now() / 1000).toFixed(1) + " s after you opened it";
 }

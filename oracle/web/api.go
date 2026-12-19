@@ -61,8 +61,8 @@ type outVar struct {
 	Key      string `json:"key"`
 	KeyB64   string `json:"key_b64"`
 	Kind     string `json:"kind"`
-	Value    string `json:"value,omitempty"`
-	ValueB64 string `json:"value_b64,omitempty"`
+	Value    *string `json:"value,omitempty"`     // set for kind "v" only; an empty value is ""
+	ValueB64 *string `json:"value_b64,omitempty"` // likewise
 }
 
 type outDoc struct {
@@ -76,7 +76,8 @@ func encodeOutcome(o reader.Outcome) outDoc {
 	for _, v := range o.Vars {
 		ov := outVar{Key: report.Escape(v.Key), KeyB64: b64(v.Key), Kind: string(v.Kind.Letter())}
 		if v.Kind == reader.Value {
-			ov.Value, ov.ValueB64 = report.Escape(v.Val), b64(v.Val)
+			e, b := report.Escape(v.Val), b64(v.Val)
+			ov.Value, ov.ValueB64 = &e, &b
 		}
 		d.Vars = append(d.Vars, ov)
 	}
@@ -92,7 +93,11 @@ func decodeOutcome(d outDoc) (reader.Outcome, error) {
 			return o, fmt.Errorf("bad var %q", ov.KeyB64)
 		}
 		kind, ok := reader.KindFromLetter(ov.Kind[0])
-		val, err := base64.StdEncoding.DecodeString(ov.ValueB64)
+		var vb string
+		if ov.ValueB64 != nil {
+			vb = *ov.ValueB64
+		}
+		val, err := base64.StdEncoding.DecodeString(vb)
 		if !ok || err != nil {
 			return o, fmt.Errorf("bad var %q", ov.KeyB64)
 		}

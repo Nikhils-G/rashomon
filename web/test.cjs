@@ -136,6 +136,11 @@ function hostileFixtures(dir, rel = "") {
   if (!shown.includes("hunter2-zz9")) fail("show values does not show the value (the leak test would be vacuous)");
   if (!shown.includes("ghpSecretPartZ7")) fail("show values does not show the key docker run reads from S7's second line (the S7 check would be vacuous)");
   console.log(`typed input: ${leaks} value leaks in the masked render`);
+  // Empty values: real code reports them like any value, masked or shown.
+  const ea = app.analyze(api, app.utf8('A=\nB=""\nC=x\n'), "empty.env");
+  const emptyMasked = app.renderTable(ea, false, ledger), emptyShown = app.renderTable(ea, true, ledger);
+  if (!emptyMasked.includes("0 bytes") || !emptyShown.includes('<code class="val">""</code>')) fail("empty values do not render");
+  console.log("empty values render (masked and shown)");
   const fake = { real: { "npm-dotenv": { agree: true }, compose: { agree: false, abstain: false, differ: ["K<x>"] }, "docker-run": { agree: false, abstain: true } } };
   const banner = app.renderBanner(fake);
   if (!banner.includes("model and real code disagree: this is a bug in Rashomon") || !banner.includes("K&lt;x&gt;") || banner.includes("docker run")) fail("banner: " + banner);
