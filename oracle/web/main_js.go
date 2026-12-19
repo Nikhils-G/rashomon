@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-// Command web is the wasm half of the browser playground (design F17): the
+// Command web is the wasm half of the browser playground (web/): the
 // seven reader models, the prover, split and fix from the root module, plus
 // the REAL compose-go and docker/cli kvfile parsers (real.go). It sets one JS
 // global, rashomon, whose functions take (Uint8Array, string) and return a

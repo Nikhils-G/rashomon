@@ -1,4 +1,4 @@
-// Node test of the browser playground (design F17), without a browser:
+// Node test of the browser playground, without a browser:
 //  1. check(demo.env) from the wasm equals `rashomon check demo.env --json --show-values`;
 //  2. on every hostile fixture, the REAL CODE readers (compose-go and kvfile in
 //     wasm, the vendored npm dotenv parse) agree with our models, or the model abstains;

@@ -1,4 +1,4 @@
-// Rashomon browser playground (design F17). The Go side (oracle/web, compiled
+// Rashomon browser playground (the live page). The Go side (oracle/web, compiled
 // to wasm) answers check / prove / fix / split and runs the REAL compose-go and
 // docker/cli kvfile parsers; dotenvParse (web/vendor/dotenv-parse.js) is the
 // REAL npm dotenv 18.0.10 parse() (a global, set by that script). This file

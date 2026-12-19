@@ -1,4 +1,4 @@
-// The JSON API of the browser playground (design F17). Every function takes
+// The JSON API of the browser playground (web/). Every function takes
 // the file bytes plus a JSON options string and returns a JSON string, so the
 // syscall/js glue in main_js.go stays a few lines. Keys and values always come
 // twice: escaped for display (report.Escape) and base64 (exact bytes). The

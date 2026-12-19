@@ -1,11 +1,14 @@
 // Builds dist/rashomon.html: web/index.html with wasm_exec.js, the vendored
 // npm dotenv parse(), the data (examples, ledger numbers, the gzipped wasm in
 // base64) and web/app.js inlined. Called by web/build.sh.
-// Usage: node assemble.cjs <repo root> <wasm_exec.js> <rashomon.wasm.gz> <out.html>
+// Usage: node assemble.cjs <repo root> <wasm_exec.js> <rashomon.wasm.gz> <out.html> <commit>
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const [root, execJS, wasmGz, out] = process.argv.slice(2);
+const commit = process.argv[6] || "unknown";
+// It goes into the HTML as text, so only a short hash (or "unknown") is allowed.
+if (!/^([0-9a-f]{4,40}(-dirty)?|unknown)$/.test(commit)) throw new Error("bad commit " + JSON.stringify(commit));
 const web = path.join(root, "web");
 
 // Built-in examples: fake data, values shown. demo.env plus small hostile fixtures.
@@ -37,6 +40,7 @@ const parts = {
   "/*DOTENV*/": fs.readFileSync(path.join(web, "vendor", "dotenv-parse.js"), "utf8"),
   "/*DATA*/": dataJS,
   "/*APP*/": fs.readFileSync(path.join(web, "app.js"), "utf8"),
+  "/*COMMIT*/": commit,
 };
 let html = fs.readFileSync(path.join(web, "index.html"), "utf8");
 for (const [mark, body] of Object.entries(parts)) {
