@@ -8,8 +8,8 @@ var digests = map[string]string{
 	"python-dotenv": "a28d74dc2d27678fcf2e5950b02b89c31b464a5709160f38ece6629a830fd8eb",
 	"npm-dotenv":    "7e17be5878325f9fe5cc969c6f387376af6ae98dc0433d14fc554ab6181805ac",
 	"node-env-file": "d88aa20a041db11498f09deac3789d9dcb3774fea822d5c330cdb9aad5a6a560",
-	"compose":       "456965e93ba9ebdc24808abf3f06546314063168162529c3643c55eb54c150f6",
+	"compose":       "0340fa6a5c0495e3abe7420bba6e6e8176fcc10260a2142a11ffb6adf6f10326",
 	"docker-run":    "417e46be2b339bbe20146dbd2662d0f5dd0664f636eabb222da8a4531f18916e",
-	"bash":          "29b291189b79cbf68be80562654482fd643370f3c708a94a727d35d4d05d3498",
+	"bash":          "95d6930a39f4dbffc673a9d8c341367e708cd55263859dd3022d6dfacfbf4ccd",
 	"systemd":       "98c32bcd55378e2ce6a81f53b3ae87dc43693719076347e7869eaee7008e5a76",
 }

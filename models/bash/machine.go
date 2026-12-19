@@ -192,7 +192,6 @@ type state struct {
 	self                    bool   // env1 may give this assignment its own v1_<key> (unchanged: no effect)
 	abs1                    bool   // some key may be absent from env1's effect
 	ref                     bool   // ${NAME?w}: env0 exits, env1 goes on
-	unk                     bool   // a key was committed Unknown
 	roLine                  bool   // a readonly assignment failed on this line: bash discards the rest of it
 	idw                     string // the raw input's current identifier run, while it may be a watched name (special.go)
 	bi                      uint8  // the builtin the current simple command runs (biNone: none so far)
@@ -1467,7 +1466,6 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 			s.defs = addSet(s.defs, key)
 		}
 		s.dvals = addEntry(s.dvals, key, kind, val, vrule)
-		s.unk = s.unk || kind == reader.Unknown
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rAssign]})
 		for i := 0; i < len(val); {
 			// One OpBytes per run of bytes with the same rule: a 2 MB value is a few
@@ -1610,7 +1608,7 @@ func (s *state) arrayError(bad byte, out []reader.Event) []reader.Event {
 		return s.lose(out) // readonly or unset already took effect, but the line never runs
 	}
 	*s = state{mode: mSkipLine, seek: bad, nulSkip: s.nulSkip, nuls: s.nuls,
-		defs: s.defs, arrs: s.arrs, dvals: s.dvals, abs1: s.abs1, ref: s.ref, unk: s.unk,
+		defs: s.defs, arrs: s.arrs, dvals: s.dvals, abs1: s.abs1, ref: s.ref,
 		ros: s.ros, unsets: s.unsets}
 	return append(out, ev(reader.OpWarn, rArrayError))
 }

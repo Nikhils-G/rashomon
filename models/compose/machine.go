@@ -96,7 +96,6 @@ type state struct {
 	name  string        // the ${NAME so far, capped at maxName+1 bytes
 	req   uint8         // tReq: 1 for '?', 2 for ':?'
 	ref   bool          // a ${NAME?e} refuses the file in env0 only
-	unk   bool          // a key was committed Unknown
 }
 
 // maxName is wire.MaxEnv1Name: env1 sets no name longer than this.
@@ -307,7 +306,6 @@ func (s *state) inherit(key string, out []reader.Event) []reader.Event {
 	kind, rule := reader.Env, ruleInherit
 	if !isIdent(key) {
 		kind, rule = reader.Unknown, ruleInheritOdd
-		s.unk = true
 	}
 	return append(out,
 		reader.Event{Op: reader.OpBegin, Key: key, Rule: rule},
@@ -376,7 +374,6 @@ func (s *state) finish(end reader.RuleID, out []reader.Event) []reader.Event {
 	}
 	s.def = true
 	s.defs = addSet(s.defs, s.key.s)
-	s.unk = s.unk || s.kind == reader.Unknown
 	return append(out, reader.Event{Op: reader.OpCommit, Kind: s.kind, Rule: rule})
 }
 
