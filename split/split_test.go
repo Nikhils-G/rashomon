@@ -1,6 +1,9 @@
+// Tests of package split: the partition against brute force, the real models,
+// and the edges (undecided searches, failed certificate checks, the key Z).
 package split
 
 import (
+	"errors"
 	"math/bits"
 	"math/rand"
 	"os"
@@ -390,4 +393,35 @@ func TestCheapSAT(t *testing.T) {
 		t.Fatal("cheapSAT never held")
 	}
 	t.Logf("%d of %d values skip the prover", skipped, len(vals))
+}
+
+// TestSentinelKeyZ: a user key named Z (the usual sentinel's key) needs no
+// file of its own: one file for all seven readers.
+func TestSentinelKeyZ(t *testing.T) {
+	f := Analyze([]Want{{"Z", []byte("1")}, {"NAME", []byte("hello")}}, real7, prove.Limits{MaxStates: 20_000})
+	if l := Minimum(f); len(l.Groups) != 1 || !l.Minimal {
+		t.Errorf("groups %b minimal %v", l.Groups, l.Minimal)
+	}
+	// A conflict on Z itself is proved, with a checked certificate.
+	f = Analyze([]Want{{"Z", []byte("a b#c")}}, real7, prove.Limits{MaxStates: 20_000})
+	if k := f.Keys[0]; len(k.C.Minimal) == 0 || len(k.Unproved) > 0 {
+		t.Errorf("Z=a b#c: minimal %v unproved %v %v", k.C.Minimal, k.Unproved, k.Errs)
+	}
+}
+
+// TestCertErrorKept: a certificate the checker rejects keeps its error next
+// to the unproved set, and every group holding that set is undecided because of it.
+func TestCertErrorKept(t *testing.T) {
+	boom := errors.New("BOOM: prover and checker disagree")
+	defer func(old func(certcheck.Cert, []byte) error) { checkCert = old }(checkCert)
+	checkCert = func(certcheck.Cert, []byte) error { return boom }
+	f := Analyze([]Want{{"PASSWORD", []byte("p@ss#word$1")}}, real7, prove.Limits{MaxStates: 20_000})
+	k := f.Keys[0]
+	if len(k.Unproved) == 0 || len(k.Errs) != len(k.Unproved) || len(k.C.Minimal) != 0 {
+		t.Fatalf("unproved %v errs %v minimal %v", k.Unproved, k.Errs, k.C.Minimal)
+	}
+	m := mask(k.Unproved[0])
+	if _, err := k.Why(m); k.Status(m) != prove.Undecided || err != boom {
+		t.Errorf("status %v, why %v", k.Status(m), err)
+	}
 }

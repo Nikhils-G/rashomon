@@ -1,7 +1,10 @@
+// Tests of the quick path: the lower bound it rests on, its witnesses, the
+// shortness check (never Impossible), and that Canon keeps readings.
 package prove
 
 import (
 	"math/rand"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -65,8 +68,12 @@ func TestQuick(t *testing.T) {
 		ms := models(t, strings.Split(c.readers, ",")...)
 		t0 := time.Now()
 		r := Solve("S1", []byte(c.value), ms, Limits{MaxStates: 500_000})
-		if d := time.Since(t0); d > 2*time.Second {
+		// The state count is the deterministic guard; wall time only with RASHOMON_PERF=1.
+		if d := time.Since(t0); d > 2*time.Second && os.Getenv("RASHOMON_PERF") == "1" {
 			t.Errorf("%q: %v", c.value, d)
+		}
+		if n := len(r.Tree.Parent); n > shortStates {
+			t.Errorf("%q: %d states, more than the shortness check's %d", c.value, n, shortStates)
 		}
 		if r.Status != SAT || string(r.Spelling) != c.want || r.Shortest != c.shortest || r.Shortest != (r.Alphabet == nil) {
 			t.Errorf("%q %s: got %v %q shortest=%v alphabet=%d (%s), want %q shortest=%v",

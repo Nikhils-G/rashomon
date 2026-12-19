@@ -13,7 +13,7 @@ import (
 	"github.com/Nikhils-G/rashomon/report"
 )
 
-const splitUsage = `usage: rashomon split FILE --as READER [--for a,b,...] [--max-bytes N]
+const splitUsage = `usage: rashomon split FILE --as READER [--for a,b,...] [--timeout D] [--max-bytes N]
 `
 
 func runSplit(args []string, stdout, stderr io.Writer) int {
@@ -27,6 +27,9 @@ func runSplit(args []string, stdout, stderr io.Writer) int {
 	var b strings.Builder
 	fmt.Fprintf(&b, "split: %s\nas: %s (its reading is the intended value)\nreaders: %s\n\n", report.Escape(in.path), in.as.Name(), strings.Join(names(in.ms), " "))
 	exit := exitAgree
+	if writeTrouble(&b, in) {
+		exit = exitUndecided
+	}
 	failed := false
 	for _, f := range in.res.Files {
 		failed = failed || len(f.Problems) > 0

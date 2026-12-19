@@ -1,3 +1,5 @@
+// WriteFiles: how package fix puts its planned files on disk, atomically and
+// all-or-nothing, never through a symlink.
 package fix
 
 import (
@@ -19,11 +21,15 @@ type Target struct {
 	// Old, when not nil, is what Path must still hold just before the rename:
 	// the file may not change between reading and replacing it.
 	Old []byte
+	// Fresh: Path must not exist just before the rename (a file the user did
+	// not name is never replaced).
+	Fresh bool
 }
 
 // WriteFiles writes every target atomically and all-or-nothing as far as the
 // file system allows: each goes to a temp file in its own directory and is
-// fsynced; only when all are complete and every Old still matches are they
+// fsynced; only when all are complete, every Old still matches and no Fresh
+// target exists are they
 // renamed into place, and the directories fsynced. A target that is a symlink
 // or not a regular file is refused before anything is written.
 func WriteFiles(ts []Target) (err error) {
@@ -67,6 +73,9 @@ func WriteFiles(ts []Target) (err error) {
 		}
 	}
 	for _, t := range ts {
+		if _, err := os.Lstat(t.Path); t.Fresh && err == nil {
+			return fmt.Errorf("%s exists; refusing to replace it; nothing written", report.Escape(t.Path))
+		}
 		if t.Old == nil {
 			continue
 		}
@@ -82,13 +91,12 @@ func WriteFiles(ts []Target) (err error) {
 	}
 	for _, t := range ts {
 		d, err := os.Open(filepath.Dir(t.Path))
-		if err != nil {
-			return err
+		if err == nil {
+			err = d.Sync()
+			d.Close()
 		}
-		err = d.Sync()
-		d.Close()
 		if err != nil {
-			return fmt.Errorf("fsync of the directory of %s: %v", report.Escape(t.Path), unwrapPath(err))
+			return fmt.Errorf("the files were written, but the fsync of the directory of %s failed: %v", report.Escape(t.Path), unwrapPath(err))
 		}
 	}
 	return nil

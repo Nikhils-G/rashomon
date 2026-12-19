@@ -130,9 +130,9 @@ func TestImpossible(t *testing.T) {
 }
 
 func TestPrefixKills(t *testing.T) {
-	// The key "Z" is the sentinel's.
-	if r := Search("Z", []byte("a"), []reader.Machine{mRaw}, Limits{}); r.Status != Undecided {
-		t.Errorf("key Z: got %v", r.Status)
+	// The key "Z" is the usual sentinel's: its witness file ends with Z0=end instead.
+	if r := Search("Z", []byte("a"), []reader.Machine{mRaw}, Limits{}); r.Status != SAT || string(r.Spelling) != "a" {
+		t.Errorf("key Z: got %v %q", r.Status, r.Spelling)
 	}
 	// "K\n=" is a line break and an assignment of the empty key: nothing can follow.
 	if r := Search("K\n", []byte("a"), []reader.Machine{mRaw}, Limits{}); r.Status != Impossible {
@@ -143,7 +143,7 @@ func TestPrefixKills(t *testing.T) {
 func TestUndecided(t *testing.T) {
 	// Without Canon the trim reader's pending spaces grow without bound.
 	r := Search(testKey, []byte("a "), []reader.Machine{noCanon{mTrim}}, Limits{MaxStates: 200})
-	if r.Status != Undecided || !strings.Contains(r.Reason, "state limit 200") || len(r.Tree.Parent) != 200 {
+	if r.Status != Undecided || r.Stop != StateLimit || !strings.Contains(r.Reason, "state limit 200") || len(r.Tree.Parent) != 200 {
 		t.Errorf("no canon: got %v %q with %d nodes", r.Status, r.Reason, len(r.Tree.Parent))
 	}
 	r = Search(testKey, []byte("0123456789"), []reader.Machine{mRaw}, Limits{MaxValue: 5})

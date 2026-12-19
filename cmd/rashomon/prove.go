@@ -57,6 +57,7 @@ type proveDoc struct {
 	Undecided   [][]string `json:"undecided_sets,omitempty"`
 	Certificate string     `json:"certificate,omitempty"` // escaped path; empty when --cert was not given
 	Reason      string     `json:"reason,omitempty"`
+	stop        prove.Stop // the limit behind Reason
 }
 
 func runProve(args []string, stdout, stderr io.Writer) int {
@@ -120,8 +121,8 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	stop := progress(stderr, *timeout)
 	exit, certs := decide(&doc, *key, value, ms, *show, fpKey, lim)
 	stop()
-	if doc.Reason != "" {
-		doc.Reason = strings.ReplaceAll(doc.Reason, "time limit reached", "time limit "+timeout.String()+" reached")
+	if doc.stop == prove.TimeLimit && doc.Reason != "" {
+		doc.Reason += " (--timeout " + timeout.String() + ")"
 	}
 	if certs != nil && *certPath != "" {
 		body, err := json.Marshal(certs)
@@ -231,7 +232,7 @@ func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show b
 		return undecided("no readers")
 	}
 	r := prove.Solve(key, value, ms, lim)
-	doc.States = len(r.Tree.Parent)
+	doc.States, doc.stop = len(r.Tree.Parent), r.Stop
 	switch r.Status {
 	case prove.Undecided:
 		return undecided(r.Reason)
@@ -263,8 +264,11 @@ func decide(doc *proveDoc, key string, value []byte, ms []reader.Machine, show b
 		certs = append(certs, cert)
 		doc.Minimal = append(doc.Minimal, names(sub))
 	}
-	for _, set := range c.Undecided {
+	for i, set := range c.Undecided {
 		doc.Undecided = append(doc.Undecided, names(pick(ms, set)))
+		if c.Stops[i] == prove.TimeLimit {
+			doc.stop = prove.TimeLimit
+		}
 	}
 	switch {
 	case len(certs) == 0 && len(c.Undecided) > 0:

@@ -1,6 +1,7 @@
 // Package prove is the prover: it searches for the shortest spelling s such
-// that every given reader reads the file "KEY=" + s + "\n" + corpus.Sentinel
-// as exactly KEY=value and Z=end, or shows that no spelling exists.
+// that every given reader reads the file "KEY=" + s + "\n" + the sentinel line
+// as exactly KEY=value and the sentinel, or shows that no spelling exists. The
+// sentinel line is corpus.Sentinel (Z=end), or Z0=end when KEY is Z (Sentinel).
 //
 // The search is breadth-first over tuples of reader situations ("slots"): one
 // machine state per reader plus what that reader has done with the key so far.
@@ -46,6 +47,18 @@ const (
 
 func (s Status) String() string { return [...]string{"undecided", "sat", "impossible"}[s] }
 
+// Stop says which limit ended a search early; Result.Reason says it in words.
+type Stop uint8
+
+const (
+	NoStop            Stop = iota // the search ran to its end, or stopped on bad input
+	StateLimit                    // Limits.MaxStates tuples were kept
+	TimeLimit                     // Limits.Deadline passed
+	LengthBound                   // no spelling shorter than the bound of Solve's shortness check
+	AlphabetExhausted             // a restricted alphabet was searched to its end
+	ModelUnknown                  // a model answered Unknown, so the answer is not Impossible
+)
+
 // Limits bound a search. Zero fields take the defaults.
 type Limits struct {
 	MaxStates int // tuples kept, root included; default 2,000,000
@@ -80,6 +93,7 @@ type Result struct {
 	Spelling []byte   // SAT: the line is key + "=" + Spelling; Search finds the shortest, ties by byte order
 	Shortest bool     // SAT: no shorter spelling exists within the fragment (package comment), over all 256 bytes (Alphabet is then nil)
 	Reason   string   // Undecided: why; SAT and not Shortest: why it may not be the shortest
+	Stop     Stop     // the limit behind Reason, for code to branch on; NoStop when none
 	Unknown  []string // names of the readers that answered Unknown on a tuple that might have lived, in input order
 	Alphabet []byte   // the bytes tried, sorted; nil means all 256. A SAT spelling is then shortest at most over these
 	Tree     Tree     // the explored tuples, for certificates
@@ -123,6 +137,23 @@ func (t Tree) Spelling(i int) []byte {
 // must commit exactly this assignment.
 var sentKey, sentVal, _ = strings.Cut(strings.TrimSuffix(corpus.Sentinel, "\n"), "=")
 
+// Sentinel is the assignment that ends the witness file of key: the one in
+// corpus.Sentinel, or, when key is its key, the same with "0" appended to the
+// key, so that a user key never collides with it. certcheck derives it alike.
+func Sentinel(key string) reader.Var {
+	k := sentKey
+	if key == sentKey {
+		k += "0"
+	}
+	return reader.Var{Key: k, Kind: reader.Value, Val: sentVal}
+}
+
+// tailOf is what follows the spelling: "\n" + the sentinel line of key.
+func tailOf(key string) string {
+	s := Sentinel(key)
+	return "\n" + s.Key + "=" + s.Val + "\n"
+}
+
 // pos says which assignment a reader is inside.
 type pos uint8
 
@@ -156,6 +187,8 @@ type lane struct {
 	bounded reader.Bounded // nil when the machine has no buffers to cap
 	key     string
 	val     string
+	sent    string // the sentinel's key
+	tail    string // tailOf(key)
 	ids     map[slot]int32
 	slots   []slot
 	buf     []reader.Event
@@ -198,7 +231,7 @@ func (l *lane) fold(s slot, evs []reader.Event, tail bool) (slot, verdict) {
 			s.at, s.n = inOther, 0
 			if e.Key == l.key {
 				s.at = inKey
-			} else if tail && e.Key == sentKey {
+			} else if tail && e.Key == l.sent {
 				s.at = inSent
 			}
 		case reader.OpByte:
@@ -251,10 +284,10 @@ func (l *lane) target(at pos) string {
 	return sentVal
 }
 
-// accepts feeds "\n" + corpus.Sentinel and End to a copy of the slot.
+// accepts feeds l.tail and End to a copy of the slot.
 func (l *lane) accepts(s slot) verdict {
 	v := live
-	for _, b := range []byte("\n" + corpus.Sentinel) {
+	for _, b := range []byte(l.tail) {
 		if s, v = l.feed(s, b, true); v != live {
 			return v
 		}
@@ -286,15 +319,13 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 		return Result{Reason: fmt.Sprintf("more than %d readers", MaxReaders)}
 	case len(value) > lim.MaxValue:
 		return Result{Reason: fmt.Sprintf("value longer than %d bytes", lim.MaxValue)}
-	case key == sentKey:
-		return Result{Reason: "the key is the sentinel key " + sentKey}
 	}
 
 	lanes := make([]*lane, len(readers))
 	var root tuple
 	rootDead := false
 	for i, m := range readers {
-		l := &lane{m: m, key: key, val: string(value), ids: map[slot]int32{}}
+		l := &lane{m: m, key: key, val: string(value), sent: Sentinel(key).Key, tail: tailOf(key), ids: map[slot]int32{}}
 		l.bounded, _ = m.(reader.Bounded)
 		lanes[i] = l
 		s, v := slot{st: m.Start()}, live
@@ -345,7 +376,7 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 			break // breadth-first: every later tuple is at least as deep
 		}
 		if q&63 == 0 && !lim.Deadline.IsZero() && time.Now().After(lim.Deadline) {
-			res.Reason = "time limit reached"
+			res.Reason, res.Stop = "time limit reached", TimeLimit
 			return finish(lanes, res)
 		}
 		cur := tuples[q]
@@ -372,7 +403,7 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 				continue
 			}
 			if len(tuples) >= lim.MaxStates {
-				res.Reason = fmt.Sprintf("state limit %d reached", lim.MaxStates)
+				res.Reason, res.Stop = fmt.Sprintf("state limit %d reached", lim.MaxStates), StateLimit
 				return finish(lanes, res)
 			}
 			seen[child] = int32(len(tuples))
@@ -387,11 +418,11 @@ func Search(key string, value []byte, readers []reader.Machine, lim Limits) Resu
 		}
 	}
 	if lim.maxLen > 0 {
-		res.Reason = fmt.Sprintf("no spelling shorter than %d bytes", lim.maxLen)
+		res.Reason, res.Stop = fmt.Sprintf("no spelling shorter than %d bytes", lim.maxLen), LengthBound
 		return finish(lanes, res)
 	}
 	if res.Alphabet != nil {
-		res.Reason = fmt.Sprintf("no spelling found over the %d-byte alphabet %q", len(alpha), alpha)
+		res.Reason, res.Stop = fmt.Sprintf("no spelling found over the %d-byte alphabet %q", len(alpha), alpha), AlphabetExhausted
 		return finish(lanes, res)
 	}
 	res.Status = Impossible
@@ -436,7 +467,7 @@ func finish(lanes []*lane, res Result) Result {
 		}
 	}
 	if res.Status == Impossible && len(res.Unknown) > 0 {
-		res.Status = Undecided
+		res.Status, res.Stop = Undecided, ModelUnknown
 		res.Reason = "a model answered unknown: " + strings.Join(res.Unknown, ", ")
 	}
 	return res
@@ -453,13 +484,15 @@ type Conflicts struct {
 	Proofs []Result
 	// Undecided holds the sets whose search was Undecided.
 	Undecided [][]int
+	// Stops[i] is the limit that stopped the search of Undecided[i].
+	Stops []Stop
 }
 
 // MinimalConflicts searches reader subsets smallest first and lists the minimal
 // Impossible ones. Supersets of a known conflict are skipped: adding a reader
 // can only kill more tuples, so they are Impossible too and not minimal. A
 // subset that reads back a spelling already known to work for some readers
-// (one of Solve's candidates, or any SAT found so far) is SAT
+// (one of Candidates, or any SAT found so far) is SAT
 // without a search; otherwise it is decided by Solve.
 func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Limits) Conflicts {
 	var c Conflicts
@@ -469,10 +502,10 @@ func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Li
 		for i := range all {
 			all[i] = i
 		}
-		c.Undecided = [][]int{all}
+		c.Undecided, c.Stops = [][]int{all}, []Stop{NoStop}
 		return c
 	}
-	pool := candidates(value)
+	pool := Candidates(value)
 	var known []int
 	for size := 1; size <= n; size++ {
 	masks:
@@ -507,6 +540,7 @@ func MinimalConflicts(key string, value []byte, readers []reader.Machine, lim Li
 				c.Proofs = append(c.Proofs, r)
 			case Undecided:
 				c.Undecided = append(c.Undecided, idx)
+				c.Stops = append(c.Stops, r.Stop)
 			}
 		}
 	}

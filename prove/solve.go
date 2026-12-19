@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
-	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
@@ -31,7 +30,7 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 		return r
 	}
 	r := Search(key, value, readers, lim)
-	if r.Status != Undecided || !strings.HasPrefix(r.Reason, "state limit") {
+	if r.Status != Undecided || r.Stop != StateLimit {
 		return r
 	}
 	lim.Alphabet = Restricted(value)
@@ -39,7 +38,10 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 	if r2.Status == SAT {
 		return r2
 	}
+	// The restricted search ran last, so its stop is the one a caller acts on
+	// (a time limit there means the deadline passed).
 	r.Reason += "; then, over the restricted alphabet: " + r2.Reason
+	r.Stop = r2.Stop
 	return r
 }
 
@@ -47,10 +49,11 @@ func Solve(key string, value []byte, readers []reader.Machine, lim Limits) Resul
 // witness costs about a second at most; Limits.MaxStates still applies.
 const shortStates = 20_000
 
-// candidates are the spellings quick tries: the value bare, in single quotes,
-// in double quotes, and in double quotes with a backslash before each \ " $
-// and ` (the escapes bash, python-dotenv and systemd need there).
-func candidates(value []byte) [][]byte {
+// Candidates are the spellings people write, which quick, MinimalConflicts,
+// split and fix try before any search: the value bare, in double quotes, in
+// single quotes, and in double quotes with a backslash before each \ " $ and `
+// (the escapes bash, python-dotenv and systemd need there).
+func Candidates(value []byte) [][]byte {
 	v := string(value)
 	var esc strings.Builder
 	for _, c := range value {
@@ -77,9 +80,9 @@ func candidates(value []byte) [][]byte {
 // (CRLF and CR to LF) only ever shrink, an expansion makes the key Env (dead
 // for the prover), and
 // npm-dotenv's backtracking re-reads text for later lines, never twice for the
-// key's value. The bytes after the spelling ("\n" + corpus.Sentinel) never
+// key's value. The bytes after the spelling (tailOf(key)) never
 // reach the key's value in an accepting reading: they start a new line, and a
-// quote left open to swallow them would also swallow Z=end. So every spelling
+// quote left open to swallow them would also swallow the sentinel. So every spelling
 // has at least len(value) - 2*k bytes, k = the number of U+FFFD in the value
 // (TestLowerBound checks this on random spellings of every model).
 //
@@ -91,7 +94,7 @@ func candidates(value []byte) [][]byte {
 // returned with Shortest false, the Alphabet of the last check and a Reason.
 func quick(key string, value []byte, readers []reader.Machine, lim Limits) (Result, bool) {
 	var w []byte
-	for _, c := range candidates(value) {
+	for _, c := range Candidates(value) {
 		if ReadsBack(key, value, c, readers) {
 			w = c
 			break
@@ -113,7 +116,7 @@ func quick(key string, value []byte, readers []reader.Machine, lim Limits) (Resu
 	lim.maxLen = len(w)
 	// Only a search that ran out of shorter spellings, with no Unknown, proves w shortest.
 	exhausted := func(r Result) bool {
-		return r.Status == Undecided && r.Unknown == nil && strings.HasPrefix(r.Reason, "no spelling shorter than")
+		return r.Status == Undecided && r.Unknown == nil && r.Stop == LengthBound
 	}
 	r := Search(key, value, readers, lim)
 	if exhausted(r) {
@@ -129,20 +132,20 @@ func quick(key string, value []byte, readers []reader.Machine, lim Limits) (Resu
 	case exhausted(r):
 		return Result{Status: SAT, Spelling: w, Alphabet: r.Alphabet, Tree: r.Tree}, true
 	}
-	return Result{Status: SAT, Spelling: w, Alphabet: r.Alphabet, Tree: r.Tree,
+	return Result{Status: SAT, Spelling: w, Alphabet: r.Alphabet, Tree: r.Tree, Stop: r.Stop,
 		Reason: "maybe not the shortest: the check for a shorter spelling stopped: " + r.Reason}, true
 }
 
-// ReadsBack reports whether every reader reads key + "=" + s + "\n" +
-// corpus.Sentinel as exactly key=value and Z=end, with reader.Run: the ground
-// truth a SAT spelling must meet, whatever found it.
+// ReadsBack reports whether every reader reads key + "=" + s + "\n" + the
+// sentinel line as exactly key=value and Sentinel(key), with reader.Run: the
+// ground truth a SAT spelling must meet, whatever found it.
 func ReadsBack(key string, value, s []byte, readers []reader.Machine) bool {
 	want := reader.Outcome{OK: true, Vars: []reader.Var{
 		{Key: key, Kind: reader.Value, Val: string(value)},
-		{Key: sentKey, Kind: reader.Value, Val: sentVal},
+		Sentinel(key),
 	}}
 	reader.SortVars(want.Vars)
-	file := append(append([]byte(key+"="), s...), "\n"+corpus.Sentinel...)
+	file := append(append([]byte(key+"="), s...), tailOf(key)...)
 	for _, m := range readers {
 		if !reader.Run(m, file).Equal(want) {
 			return false

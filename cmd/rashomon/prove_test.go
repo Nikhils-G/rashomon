@@ -66,10 +66,11 @@ func TestProveSecret(t *testing.T) {
 	f := writeEnv(t, "S1=hunter2-zz9\n")
 	t0 := time.Now()
 	out, errOut, code := runCLI("prove", f, "--key", "S1", "--as", "compose", "--for", "python-dotenv,npm-dotenv,compose", "--show-values")
-	if code != exitAgree || !strings.Contains(out, `line "S1=hunter2-zz9"`) || !strings.Contains(out, "shortest within the fragment") {
+	// "written plain": decided with no search at all, the deterministic guard.
+	if code != exitAgree || !strings.Contains(out, `line "S1=hunter2-zz9"`) || !strings.Contains(out, "shortest within the fragment: the value written plain") {
 		t.Fatalf("code %d\n%s%s", code, out, errOut)
 	}
-	if d := time.Since(t0); d > time.Second {
+	if d := time.Since(t0); d > time.Second && os.Getenv("RASHOMON_PERF") == "1" {
 		t.Errorf("took %v", d)
 	}
 }
@@ -198,7 +199,7 @@ func TestProveTimeout(t *testing.T) {
 	defer func() { progressEvery = old }()
 	f := writeEnv(t, "K=a#b\n") // the npm-dotenv toy never finishes this search (TestProveUndecided)
 	out, errOut, code := runCLI("prove", f, "--key", "K", "--as", "compose", "--for", "npm-dotenv", "--max-states", "1000000000", "--timeout", "200ms")
-	if code != exitUndecided || !strings.Contains(out, "UNDECIDED: time limit 200ms reached") || !strings.Contains(errOut, "rashomon prove: still searching") {
+	if code != exitUndecided || !strings.Contains(out, "UNDECIDED: time limit reached (--timeout 200ms)") || !strings.Contains(errOut, "rashomon prove: still searching") {
 		t.Errorf("code %d\n%s%s", code, out, errOut)
 	}
 }

@@ -76,7 +76,7 @@ func TestDeadline(t *testing.T) {
 	lim := Limits{MaxStates: 1 << 30, Deadline: time.Now().Add(50 * time.Millisecond)}
 	t0 := time.Now()
 	r := Solve(testKey, []byte("a#b"), []reader.Machine{noCanon{mTrim}, mHashcut}, lim)
-	if r.Status != Undecided || !strings.HasPrefix(r.Reason, "time limit reached") {
+	if r.Status != Undecided || r.Stop != TimeLimit || !strings.HasPrefix(r.Reason, "time limit reached") {
 		t.Errorf("got %v %q", r.Status, r.Reason)
 	}
 	if d := time.Since(t0); d > 10*time.Second {

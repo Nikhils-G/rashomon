@@ -1,3 +1,5 @@
+// Tests of package fix: plans on the real models, located entries, the
+// properties every plan keeps, and WriteFiles.
 package fix
 
 import (
@@ -298,6 +300,26 @@ func TestWriteFiles(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(p); string(got) != "new\n" {
 		t.Errorf("the file changed: %q", got)
+	}
+	// A Fresh target that exists is never replaced, and nothing else is written.
+	err = WriteFiles([]Target{{Path: p, Data: []byte("newer\n"), Perm: 0o640, Old: []byte("new\n")}, {Path: p + ".bash", Data: []byte("c\n"), Perm: 0o640, Fresh: true}})
+	if got, _ := os.ReadFile(p + ".bash"); err == nil || !strings.Contains(err.Error(), "exists; refusing to replace it") || string(got) != "b\n" {
+		t.Errorf("Fresh over an existing file: %v, %q", err, got)
+	}
+	if got, _ := os.ReadFile(p); string(got) != "new\n" {
+		t.Errorf("the first file was written although a Fresh target was refused: %q", got)
+	}
+}
+
+// TestSentinelKeyZ: a key named Z is fixed like any other key.
+func TestSentinelKeyZ(t *testing.T) {
+	r := mustFix(t, "Z=1\nNAME=hello\n", "python-dotenv", get(t, reader.Names...), false)
+	if f := r.Files[0]; statusOf(f, "Z") != Kept || statusOf(f, "NAME") != Kept || len(f.Problems) > 0 {
+		t.Errorf("%+v", f.Keys)
+	}
+	r = mustFix(t, "Z=a b\n", "python-dotenv", get(t, "python-dotenv", "bash"), false)
+	if f := r.Files[0]; statusOf(f, "Z") != Rewritten || len(f.Problems) > 0 {
+		t.Errorf("Z=a b: %+v %v", f.Keys, f.Problems)
 	}
 }
 

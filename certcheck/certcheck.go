@@ -8,7 +8,8 @@
 // when the set of node tuples contains the start, is closed under all 256 next
 // bytes (each successor is listed or dead), and holds no tuple that accepts
 // and no Unknown. Then no spelling s makes every reader read
-// "KEY=" + s + "\n" + corpus.Sentinel as exactly KEY=value and Z=end, within
+// "KEY=" + s + "\n" + the sentinel line as exactly KEY=value and the sentinel
+// (corpus.Sentinel, Z=end; for the key Z itself, Z0=end), within
 // the fragment the prover's package comment states: a tuple dies as soon as a
 // reader emits a wrong value byte, commits the key wrongly, commits another
 // key, or emits Exec, Stop, Reject or EnvRefuse. An Unknown commit or an
@@ -85,9 +86,6 @@ func Check(c Cert, value []byte) error {
 		return errors.New("parent and byte lists differ in length")
 	}
 	key := string(c.Key)
-	if key == sentKey {
-		return errors.New("the key is the sentinel's")
-	}
 	lanes := make([]*lane, len(c.Readers))
 	for i, r := range c.Readers {
 		m, ok := reader.Get(r.Name)
@@ -97,7 +95,7 @@ func Check(c Cert, value []byte) error {
 		if d, ok := digests[r.Name]; !ok || d != r.Digest {
 			return fmt.Errorf("reader %s: model digest %q, this build has %q", r.Name, r.Digest, d)
 		}
-		lanes[i] = &lane{m: m, key: key, val: string(value)}
+		lanes[i] = &lane{m: m, key: key, val: string(value), sent: sentinelKey(key)}
 		lanes[i].canon, _ = m.(reader.Bounded)
 	}
 
@@ -185,6 +183,15 @@ func spelling(c Cert, i int) []byte {
 
 var sentKey, sentVal, _ = strings.Cut(strings.TrimSuffix(corpus.Sentinel, "\n"), "=")
 
+// sentinelKey is the sentinel's key in the witness file of key: sentKey, or
+// sentKey + "0" when key is sentKey. Re-derived here, not taken from the prover.
+func sentinelKey(key string) string {
+	if key == sentKey {
+		return sentKey + "0"
+	}
+	return sentKey
+}
+
 type verdict uint8
 
 const (
@@ -218,6 +225,7 @@ type lane struct {
 	m        reader.Machine
 	canon    reader.Bounded
 	key, val string
+	sent     string // the sentinel's key, sentinelKey(key)
 	evs      []reader.Event
 }
 
@@ -249,7 +257,7 @@ func (l *lane) apply(s slot, evs []reader.Event, tail bool) (slot, verdict) {
 			switch {
 			case e.Key == l.key:
 				s.at = atKey
-			case tail && e.Key == sentKey:
+			case tail && e.Key == l.sent:
 				s.at = atSent
 			default:
 				s.at = atOther
@@ -313,13 +321,13 @@ func next(lanes []*lane, t tuple, b byte) (tuple, verdict) {
 	return out, worst
 }
 
-// acceptsAny feeds "\n" + corpus.Sentinel and End to every reader: dead if
+// acceptsAny feeds "\n" + the sentinel line and End to every reader: dead if
 // some reader rejects the ending, unknown if some cannot tell, live if all accept.
 func acceptsAny(lanes []*lane, t tuple) verdict {
 	worst := alive
 	for i, l := range lanes {
 		s, v := t[i], alive
-		for _, b := range []byte("\n" + corpus.Sentinel) {
+		for _, b := range []byte("\n" + l.sent + "=" + sentVal + "\n") {
 			if s, v = l.step(s, b, true); v != alive {
 				break
 			}

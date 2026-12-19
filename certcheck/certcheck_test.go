@@ -2,7 +2,8 @@
 // current, an honest certificate passes, and every kind of tampering fails.
 // The honest certificates are built here by a plain breadth-first walk over
 // the checker's own step function, so this package never imports prove; that
-// the prover's certificates pass is tested in prove (TestG1).
+// the prover's certificates pass, and fail once tampered with, is tested in
+// prove (TestG1, prove/certcheck_test.go).
 package certcheck
 
 import (
@@ -93,7 +94,7 @@ func build(t *testing.T, key, value string, names ...string) Cert {
 			t.Fatalf("no model %s", n)
 		}
 		c.Readers = append(c.Readers, Reader{Name: n, Digest: digests[n]})
-		l := &lane{m: m, key: key, val: value}
+		l := &lane{m: m, key: key, val: value, sent: sentinelKey(key)}
 		l.canon, _ = m.(reader.Bounded)
 		lanes = append(lanes, l)
 	}
@@ -176,6 +177,20 @@ func TestHonestAndTampered(t *testing.T) {
 	}
 	if err := Check(good, []byte("p@ss#word$2")); err == nil {
 		t.Error("another value: accepted")
+	}
+}
+
+// TestSentinelKeyZ: for the key Z the sentinel is Z0=end, so the node "a",
+// which docker-run reads as Z=a, accepts. With Z=end as the sentinel the
+// tail would reassign the key, hide every accepting node, and let a closed
+// tree prove a false IMPOSSIBLE.
+func TestSentinelKeyZ(t *testing.T) {
+	c := Cert{Version: Version, Key: []byte("Z"),
+		Readers: []Reader{{Name: "docker-run", Digest: digests["docker-run"]}},
+		Parent:  []int32{-1, 0}, Byte: []byte{0, 'a'}}
+	bind(&c, "a")
+	if err := Check(c, []byte("a")); err == nil || !strings.Contains(err.Error(), `"a") accepts`) {
+		t.Errorf("got %v, want node 1 accepts", err)
 	}
 }
 

@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Nikhils-G/rashomon/fix"
 	"github.com/Nikhils-G/rashomon/prove"
@@ -21,29 +23,35 @@ import (
 	"github.com/Nikhils-G/rashomon/split"
 )
 
-const fixUsage = `usage: rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--real] [--harness DIR] [--show-values] [--max-bytes N]
+const fixUsage = `usage: rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--force] [--real] [--harness DIR] [--show-values] [--timeout D] [--max-bytes N]
 `
 
 // fixLimits bounds every prover search of fix and split; a variable for tests.
+// --timeout sets its Deadline, one for the whole command.
 var fixLimits = prove.Limits{MaxStates: 100_000}
+
+// fixPlan is fix.Fix; a variable so tests can inject a failing certificate check.
+var fixPlan = fix.Fix
 
 // realCheck is realrun.Check; a variable so tests can fake the real programs.
 var realCheck = realrun.Check
 
 // fixInput is what fix and split share: the file, the truth reader and the plan.
 type fixInput struct {
-	path string
-	src  []byte
-	as   reader.Machine
-	ms   []reader.Machine
-	res  fix.Result
+	path    string
+	src     []byte
+	as      reader.Machine
+	ms      []reader.Machine
+	res     fix.Result
+	timeout time.Duration
 }
 
-// loadFix parses FILE --as --for --max-bytes (plus the flags already defined
+// loadFix parses FILE --as --for --timeout --max-bytes (plus the flags already defined
 // on fl) and plans the fix. It returns -1 when the caller should go on.
 func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool, stderr io.Writer) (fixInput, int) {
 	as := fl.String("as", "", "the reader whose reading is the intended value (required)")
 	forList := fl.String("for", "", "comma-separated readers the file must work for (default: every registered model)")
+	timeout := fl.Duration("timeout", 60*time.Second, "stop the searches of the whole command after this long; keys not decided by then are UNDECIDED")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
 	var in fixInput
 	fail := func(code int, format string, a ...any) (fixInput, int) {
@@ -61,6 +69,8 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 		return fail(exitUsage, "--as is required: rashomon never guesses which reading you meant\n%s", use)
 	case *maxBytes <= 0:
 		return fail(exitUsage, "--max-bytes must be positive")
+	case *timeout <= 0:
+		return fail(exitUsage, "--timeout must be positive")
 	}
 	asM, err := selectReaders(*as)
 	if err != nil || len(asM) != 1 {
@@ -80,7 +90,9 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 	if in.src, code, err = readInput(in.path, *maxBytes); err != nil {
 		return fail(code, "%s: %v", report.Escape(in.path), err)
 	}
-	in.res, err = fix.Fix(in.src, fix.Options{Truth: in.as, Readers: in.ms, Split: *splitFiles, Limits: fixLimits})
+	lim := fixLimits
+	lim.Deadline, in.timeout = time.Now().Add(*timeout), *timeout
+	in.res, err = fixPlan(in.src, fix.Options{Truth: in.as, Readers: in.ms, Split: *splitFiles, Limits: lim})
 	if err != nil {
 		return fail(exitInput, "%s: %v", report.Escape(in.path), err)
 	}
@@ -90,7 +102,8 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 func runFix(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("fix", flag.ContinueOnError)
 	splitFiles := fl.Bool("split", false, "give the readers the fewest files instead of failing on an IMPOSSIBLE key")
-	write := fl.Bool("write", false, "write the files (replaces FILE)")
+	write := fl.Bool("write", false, "write the files (replaces FILE; refuses to replace any other file that exists)")
+	force := fl.Bool("force", false, "with --write, also replace the other files (FILE.READER) when they exist")
 	toStdout := fl.Bool("stdout", false, "print the fixed file on stdout; the report goes to stderr")
 	dry := fl.Bool("dry-run", false, "only report what would be written (the default)")
 	real := fl.Bool("real", false, "also read every file back with the real programs available here")
@@ -143,7 +156,11 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	}
 	if exit == exitDiffer || unverified || (!*write && !*toStdout) {
 		if exit != exitDiffer && !unverified {
-			b.WriteString("dry run: nothing written (--write writes " + strings.Join(targetNames(in), " and ") + ")\n")
+			b.WriteString("dry run: nothing written (--write writes " + strings.Join(targetNames(in), " and "))
+			for _, p := range existing(in) {
+				b.WriteString("; replaces existing " + report.Escape(p) + " only with --force")
+			}
+			b.WriteString(")\n")
 		}
 		io.WriteString(rep, b.String())
 		return exit
@@ -156,7 +173,12 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 		}
 		return exit
 	}
-	ts := targets(in)
+	if ex := existing(in); len(ex) > 0 && !*force {
+		io.WriteString(rep, b.String()+"nothing written\n")
+		fmt.Fprintf(stderr, "rashomon fix: %s exists and is not FILE; refusing to replace it (--force replaces it)\n", report.Escape(ex[0]))
+		return exitInput
+	}
+	ts := targets(in, *force)
 	if err := fix.WriteFiles(ts); err != nil {
 		io.WriteString(rep, b.String())
 		fmt.Fprintf(stderr, "rashomon fix: %v\n", err)
@@ -185,9 +207,22 @@ func targetNames(in fixInput) []string {
 	return out
 }
 
+// existing lists the files other than FILE that the plan would write and that
+// exist already: the user did not name them, so --write needs --force.
+func existing(in fixInput) []string {
+	var out []string
+	for _, f := range in.res.Files[1:] {
+		if _, err := os.Lstat(filePath(in, f)); err == nil {
+			out = append(out, filePath(in, f))
+		}
+	}
+	return out
+}
+
 // targets: the first file replaces FILE (only if it changed, and only if FILE
-// still holds what was read); the others take FILE's permissions.
-func targets(in fixInput) []fix.Target {
+// still holds what was read); the others take FILE's permissions and, without
+// force, must not exist when they are renamed into place.
+func targets(in fixInput, force bool) []fix.Target {
 	perm := os.FileMode(0o600)
 	if fi, err := os.Stat(in.path); err == nil {
 		perm = fi.Mode().Perm()
@@ -200,6 +235,8 @@ func targets(in fixInput) []fix.Target {
 		t := fix.Target{Path: filePath(in, f), Data: f.Bytes, Perm: perm}
 		if i == 0 {
 			t.Old = in.src
+		} else {
+			t.Fresh = !force
 		}
 		ts = append(ts, t)
 	}
@@ -218,6 +255,9 @@ func writeFixReport(b *strings.Builder, in fixInput, splitFiles, show bool, fpKe
 	failed := false
 	for _, f := range in.res.Files {
 		failed = failed || len(f.Problems) > 0
+	}
+	if writeTrouble(b, in) && exit == exitAgree {
+		exit = exitUndecided
 	}
 	if splitFiles {
 		l := in.res.Layout
@@ -290,6 +330,29 @@ func keyDetail(k fix.Key, show bool, fpKey []byte) string {
 		return k.Reason + "; minimal conflicts: " + strings.Join(sets, " ") + " (--split gives them separate files)"
 	}
 	return k.Reason
+}
+
+// writeTrouble prints, as prove does, every certificate check that failed (an
+// internal error: the prover and certcheck disagree), and whether --timeout
+// cut searches short. It reports whether there was a failed check.
+func writeTrouble(b *strings.Builder, in fixInput) bool {
+	failed, timed := false, false
+	for _, k := range in.res.Facts.Keys {
+		timed = timed || slices.Contains(k.C.Stops, prove.TimeLimit)
+		for i, set := range k.Unproved {
+			fmt.Fprintf(b, "internal error: %s {%s}: certificate check failed: %s\n", report.KeyText(k.Key), strings.Join(names(pick(in.res.Facts.Readers, set)), " "), report.Escape(k.Errs[i].Error()))
+			failed = true
+		}
+	}
+	for _, f := range in.res.Files {
+		for _, k := range f.Keys {
+			timed = timed || k.Stop == prove.TimeLimit
+		}
+	}
+	if timed {
+		fmt.Fprintf(b, "time limit %s reached (--timeout): the searches it cut short count as undecided\n", in.timeout)
+	}
+	return failed
 }
 
 // writeBlocks prints the minimality certificate: every layout with fewer

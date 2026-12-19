@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/prove"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/report"
@@ -54,6 +53,7 @@ type Key struct {
 	Entry     []byte     // Rewritten, Omitted: the new bytes of the entry (a moved comment included)
 	Old       []byte     // Rewritten, Omitted: the input bytes Entry replaces
 	Conflicts [][]string // Impossible: the minimal conflicting reader sets in this file
+	Stop      prove.Stop // Undecided: the prover limit that left it undecided, if any
 }
 
 // File is one output file.
@@ -263,12 +263,22 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 		}
 		return k, nil
 	case prove.Undecided:
-		k.Status, k.Reason = Undecided, "the prover reached its limits for these readers"
+		stop, err := fk.Why(g)
+		k.Status, k.Stop, k.Reason = Undecided, stop, "the prover reached its limits for these readers"
+		switch {
+		case err != nil:
+			k.Reason = "internal error: certificate check failed: " + report.Escape(err.Error())
+		case stop == prove.TimeLimit:
+			k.Reason = timeReason
+		}
 		return k, nil
 	}
-	s, ok := spell(k.Key, k.Value, ms, fx.o.Limits)
+	s, stop, ok := spell(k.Key, k.Value, ms, fx.o.Limits)
 	if !ok {
-		k.Status, k.Reason = Undecided, "no spelling found within the limits"
+		k.Status, k.Stop, k.Reason = Undecided, stop, "no spelling found within the limits"
+		if stop == prove.TimeLimit {
+			k.Reason = timeReason
+		}
 		return k, nil
 	}
 	nl := e.eol
@@ -296,6 +306,9 @@ func (fx *fixer) key(row report.Row, g uint32, ms []reader.Machine) (Key, *edit)
 	return k, nil
 }
 
+// timeReason is the Reason of a key the deadline (Limits.Deadline) left undecided.
+const timeReason = "the time limit was reached before the prover decided these readers"
+
 func uniq(a, b []byte) [][]byte {
 	if bytes.Equal(a, b) {
 		return [][]byte{a}
@@ -305,35 +318,39 @@ func uniq(a, b []byte) [][]byte {
 
 // spell finds a spelling every reader reads back: the value bare, or in single
 // or double quotes (what people write, and cheap to check), else prove.Solve's
-// shortest one. Solve alone can take seconds on readers that hold bytes back.
-func spell(key string, value []byte, ms []reader.Machine, lim prove.Limits) ([]byte, bool) {
+// shortest one. Single quotes come first here, unlike prove.Candidates (which
+// follows the search's byte order): of two equally long spellings fix writes
+// the one with no escapes or expansions in any reader. Solve alone can take seconds on readers that hold bytes back.
+// Not found, it returns the limit that stopped Solve.
+func spell(key string, value []byte, ms []reader.Machine, lim prove.Limits) ([]byte, prove.Stop, bool) {
 	v := string(value)
 	for _, s := range []string{v, "'" + v + "'", `"` + v + `"`} {
 		if prove.ReadsBack(key, value, []byte(s), ms) {
-			return []byte(s), true
+			return []byte(s), prove.NoStop, true
 		}
 	}
-	if r := prove.Solve(key, value, ms, lim); r.Status == prove.SAT && prove.ReadsBack(key, value, r.Spelling, ms) {
-		return r.Spelling, true
+	r := prove.Solve(key, value, ms, lim)
+	if r.Status == prove.SAT && prove.ReadsBack(key, value, r.Spelling, ms) {
+		return r.Spelling, prove.NoStop, true
 	}
-	return nil, false
+	return nil, r.Stop, false
 }
 
-// readsAlone: every reader reads block + line ending + corpus.Sentinel as
-// exactly key=value and Z=end.
+// readsAlone: every reader reads block + line ending + the sentinel line of
+// key as exactly key=value and prove.Sentinel(key).
 func readsAlone(block []byte, eol, key string, value []byte, ms []reader.Machine) bool {
-	want := reader.Outcome{OK: true, Vars: []reader.Var{{Key: key, Kind: reader.Value, Val: string(value)}, sentinel}}
+	want := reader.Outcome{OK: true, Vars: []reader.Var{{Key: key, Kind: reader.Value, Val: string(value)}, prove.Sentinel(key)}}
 	reader.SortVars(want.Vars)
-	return readsAs(block, eol, want, ms)
+	return readsAs(block, eol, key, want, ms)
 }
 
-var sentinel = reader.Var{Key: "Z", Kind: reader.Value, Val: "end"}
-
-func readsAs(block []byte, eol string, want reader.Outcome, ms []reader.Machine) bool {
+// readsAs: every reader reads block + line ending + the sentinel line of key as want.
+func readsAs(block []byte, eol, key string, want reader.Outcome, ms []reader.Machine) bool {
 	if eol == "" {
 		eol = "\n"
 	}
-	file := append(append(append([]byte{}, block...), eol...), corpus.Sentinel...)
+	s := prove.Sentinel(key)
+	file := append(append(append([]byte{}, block...), eol...), s.Key+"="+s.Val+"\n"...)
 	for _, m := range ms {
 		if !reader.Run(m, file).Equal(want) {
 			return false
@@ -536,7 +553,7 @@ func (fx *fixer) findComment(key string, value []byte) {
 			continue
 		}
 		if readsAlone(fx.src[e.start:e.start+e.prefix+i], e.eol, key, value, ms) &&
-			readsAs(v[i:], e.eol, reader.Outcome{OK: true, Vars: []reader.Var{sentinel}}, ms) {
+			readsAs(v[i:], e.eol, key, reader.Outcome{OK: true, Vars: []reader.Var{prove.Sentinel(key)}}, ms) {
 			e.comment, e.tail = i, i
 			for e.tail > 0 && (v[e.tail-1] == ' ' || v[e.tail-1] == '\t') {
 				e.tail--

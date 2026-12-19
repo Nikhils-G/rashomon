@@ -12,6 +12,7 @@
 package split
 
 import (
+	"errors"
 	"math/bits"
 	"runtime"
 	"slices"
@@ -37,6 +38,9 @@ type Key struct {
 	// Unproved holds conflicts whose certificate failed the check. Their
 	// supersets were never searched, so each one counts as undecided.
 	Unproved [][]int
+	// Errs[i] is why Unproved[i] has no checked certificate: a disagreement
+	// between the prover and certcheck, so an internal error to report.
+	Errs []error
 }
 
 // Facts is the prover's answer for every key over the same readers.
@@ -74,15 +78,20 @@ func analyze(w Want, readers []reader.Machine, lim prove.Limits) Key {
 	if !cheapSAT(w, readers) {
 		c = prove.MinimalConflicts(w.Key, w.Value, readers, lim)
 	}
-	k.C = prove.Conflicts{Undecided: c.Undecided}
+	k.C = prove.Conflicts{Undecided: c.Undecided, Stops: c.Stops}
 	for i, set := range c.Minimal {
 		sub := make([]reader.Machine, len(set))
 		for j, r := range set {
 			sub[j] = readers[r]
 		}
 		cert, ok := prove.Certificate(w.Key, w.Value, sub, c.Proofs[i])
-		if !ok || checkCert(cert, w.Value) != nil {
+		err := errors.New("the prover made no certificate")
+		if ok {
+			err = checkCert(cert, w.Value)
+		}
+		if err != nil {
 			k.Unproved = append(k.Unproved, set)
+			k.Errs = append(k.Errs, err)
 			continue
 		}
 		k.C.Minimal = append(k.C.Minimal, set)
@@ -107,17 +116,16 @@ func Each(n int, fn func(i int)) {
 	wg.Wait()
 }
 
-// cheapSAT reports whether one of MinimalConflicts' first spellings (the value
-// bare, in single or double quotes) reads back for every reader. Then it reads
-// back for every subset too, so MinimalConflicts would search nothing and
-// return an empty Conflicts; this skips its 2^n subset loop (most keys).
+// cheapSAT reports whether one of MinimalConflicts' first spellings
+// (prove.Candidates) reads back for every reader. Then it reads back for every
+// subset too, so MinimalConflicts would search nothing and return an empty
+// Conflicts; this skips its 2^n subset loop (most keys).
 func cheapSAT(w Want, readers []reader.Machine) bool {
 	if len(readers) > prove.MaxReaders {
 		return false
 	}
-	v := string(w.Value)
-	for _, s := range []string{v, "'" + v + "'", `"` + v + `"`} {
-		if prove.ReadsBack(w.Key, w.Value, []byte(s), readers) {
+	for _, s := range prove.Candidates(w.Value) {
+		if prove.ReadsBack(w.Key, w.Value, s, readers) {
 			return true
 		}
 	}
@@ -145,6 +153,22 @@ func (k Key) Status(m uint32) prove.Status {
 		}
 	}
 	return prove.SAT
+}
+
+// Why says why Status(m) is Undecided: the error of an unproved conflict
+// inside m, else the limit that stopped m's own search.
+func (k Key) Why(m uint32) (prove.Stop, error) {
+	for i, s := range k.Unproved {
+		if sm := mask(s); m&sm == sm {
+			return prove.NoStop, k.Errs[i]
+		}
+	}
+	for i, s := range k.C.Undecided {
+		if mask(s) == m {
+			return k.C.Stops[i], nil
+		}
+	}
+	return prove.NoStop, nil
 }
 
 // Omitted reports whether no reader in m can hold the value alone.
