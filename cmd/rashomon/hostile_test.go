@@ -1,6 +1,6 @@
 //go:build unix
 
-// Hostile input for the CLI itself (design F13, V11, V12): every subcommand
+// Hostile input for the CLI itself (README "Edge cases"): every subcommand
 // on empty, odd, huge and non-regular inputs must end with a defined exit code
 // and terminal-safe output, never a panic, a hang or a spawned shell.
 package main
@@ -250,8 +250,13 @@ func TestHostileHugeInputs(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			all := hostileArgs(t, c.path)
+			// Over the default --max-bytes (8 MiB): refused from the size alone.
+			if _, errOut, code, _ := runBounded(t, 5*time.Second, all["check"]...); code != exitLimit {
+				t.Errorf("default limit: exit %d, want %d; stderr %.300q", code, exitLimit, errOut)
+			}
 			for _, r := range c.runs {
-				out, errOut, code, took := runBounded(t, 10*time.Minute, all[r]...)
+				args := append(all[r], "--max-bytes", "67108864") // the cost with the limit raised
+				out, errOut, code, took := runBounded(t, 10*time.Minute, args...)
 				terminalSafe(t, r, out+errOut)
 				ok := c.want[r]
 				if ok == nil {
@@ -299,7 +304,7 @@ func peakHeap(fn func()) uint64 {
 func TestHuge100MB(t *testing.T) {
 	realModels(t)
 	dir := t.TempDir()
-	// A sparse 100 MB file: the default 64 MiB limit refuses it from its size.
+	// A sparse 100 MB file: the default 8 MiB limit refuses it from its size.
 	sparse := filepath.Join(dir, "sparse.env")
 	f, err := os.Create(sparse)
 	if err != nil {
@@ -349,19 +354,20 @@ func TestHuge100MB(t *testing.T) {
 func TestValuesNeverInArgv(t *testing.T) {
 	nonValue := map[string]bool{
 		"readers": true, "show-values": true, "json": true, "max-bytes": true, // check
-		"key": true, "as": true, "for": true, "cert": true, // prove (a key name, never its value)
+		"key": true, "as": true, "for": true, "cert": true, "max-states": true, "timeout": true, // prove, verify-cert (a key name, never its value)
 		"split": true, "write": true, "stdout": true, "dry-run": true, "real": true, "harness": true, // fix
 		"n": true, "seed": true, "repo": true, "harness-dir": true, // spot
 	}
 	file := write(t, "a.env", "K=v\n")
 	flagLine := regexp.MustCompile(`(?m)^  -([a-z-]+)`)
 	extra := map[string][]string{
-		"check":    {"check", file, "secret-value"},
-		"prove":    {"prove", file, "secret-value", "--key", "K", "--as", "python-dotenv"},
-		"split":    {"split", file, "secret-value", "--as", "python-dotenv"},
-		"fix":      {"fix", file, "secret-value", "--as", "python-dotenv"},
-		"selftest": {"selftest", "secret-value"},
-		"spot":     {"spot", "secret-value"},
+		"check":       {"check", file, "secret-value"},
+		"prove":       {"prove", file, "secret-value", "--key", "K", "--as", "python-dotenv"},
+		"split":       {"split", file, "secret-value", "--as", "python-dotenv"},
+		"fix":         {"fix", file, "secret-value", "--as", "python-dotenv"},
+		"selftest":    {"selftest", "secret-value"},
+		"spot":        {"spot", "secret-value"},
+		"verify-cert": {"verify-cert", file, "secret-value", "--key", "K", "--cert", file},
 	}
 	for name := range commands {
 		out, errOut, _ := runCLI(name, "--help")

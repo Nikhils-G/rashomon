@@ -19,20 +19,21 @@ import (
 type Status uint8
 
 const (
-	Value   Status = iota // the key is set to exactly Reading.Val
-	NoValue               // present without a value (python-dotenv's bare KEY)
-	Env                   // value or presence depends on the environment
-	Exec                  // reading this key's line runs a command (bash)
-	Refused               // the reader refused the whole file
-	Unknown               // the model abstains: outside its fragment
-	NotSet                // the reader does not set this key
-	Read                  // file row only: the reader reads the file
+	Value      Status = iota // the key is set to exactly Reading.Val
+	NoValue                  // present without a value (python-dotenv's bare KEY)
+	Env                      // value or presence depends on the environment
+	Exec                     // reading this key's line runs a command (bash)
+	Refused                  // the reader refused the whole file
+	Unknown                  // the model abstains: outside its fragment
+	NotSet                   // the reader does not set this key
+	Read                     // file row only: the reader reads the file
+	EnvRefused               // file row only: the reader refuses the file in some environments (OpEnvRefuse)
 )
 
 // words are the plain-text names; codes the stable JSON names.
 var (
-	words = [...]string{"value", "no value", "depends on the environment", "runs a command", "refused", "unknown", "not set", "reads it"}
-	codes = [...]string{"value", "no-value", "env", "exec", "refused", "unknown", "not-set", "read"}
+	words = [...]string{"value", "no value", "depends on the environment", "runs a command", "refused", "unknown", "not set", "reads it", "refused in some environments"}
+	codes = [...]string{"value", "no-value", "env", "exec", "refused", "unknown", "not-set", "read", "env-refused"}
 )
 
 func (s Status) String() string { return words[s] }
@@ -86,6 +87,29 @@ func (r Report) Agree() bool {
 	}
 	for _, k := range r.Keys {
 		if k.Verdict != Match {
+			return false
+		}
+	}
+	return true
+}
+
+// Safe is the check exit rule: every reader reads the file in every
+// environment, runs no command, and reads every key as the same fixed value
+// (the same bytes, or python-dotenv's bare KEY as "no value", which no
+// environment changes). Agreement alone is not enough: readers that all run a
+// command, refuse the file or abstain agree, and a key every reader reads as
+// "depends on the environment" has no fixed value.
+func (r Report) Safe() bool {
+	if !r.Agree() {
+		return false
+	}
+	for _, g := range r.File.Groups {
+		if g.Status != Read {
+			return false
+		}
+	}
+	for _, k := range r.Keys {
+		if st := k.Groups[0].Status; st != Value && st != NoValue {
 			return false
 		}
 	}
@@ -167,8 +191,12 @@ func Build(src []byte, ms []reader.Machine) Report {
 		switch {
 		case r.exec:
 			file[i] = Reading{Status: Exec}
+		case r.unknown: // whether a command ran is not known, even if the file was refused
+			file[i] = Reading{Status: Unknown}
 		case !r.ok:
 			file[i] = Reading{Status: Refused}
+		case r.envRef:
+			file[i] = Reading{Status: EnvRefused}
 		default:
 			file[i] = Reading{Status: Read}
 		}
@@ -204,6 +232,9 @@ func keyReading(r readout, v *reader.Var, exec bool) Reading {
 	}
 	if !r.ok {
 		return Reading{Status: Refused}
+	}
+	if r.unknown { // the model lost track: a later line may set or change any key
+		return Reading{Status: Unknown}
 	}
 	if v == nil {
 		return Reading{Status: NotSet}
@@ -271,8 +302,8 @@ func group(key string, names []string, rs []Reading) Row {
 // readout is reader.Run's Outcome before its map and sort: every commit in
 // order (a later one of a key wins), nothing for a refused file.
 type readout struct {
-	ok, exec, envRef bool
-	commits          []reader.Var
+	ok, exec, envRef, unknown bool
+	commits                   []reader.Var
 }
 
 // readAll folds m's events over src exactly as reader.Run does
@@ -318,6 +349,8 @@ func readAll(m reader.Machine, src []byte) readout {
 				return false
 			case reader.OpEnvRefuse:
 				r.envRef = true
+			case reader.OpUnknown:
+				r.unknown = true
 			}
 		}
 		return true
@@ -331,19 +364,19 @@ func readAll(m reader.Machine, src []byte) readout {
 			st, buf = bm.StepAll(st, src[:n], buf[:0])
 			src = src[n:]
 			if !apply(buf) {
-				return readout{exec: r.exec}
+				return readout{exec: r.exec, unknown: r.unknown}
 			}
 		}
 	} else {
 		for _, b := range src {
 			st, buf = m.Step(st, b, buf[:0])
 			if !apply(buf) {
-				return readout{exec: r.exec}
+				return readout{exec: r.exec, unknown: r.unknown}
 			}
 		}
 	}
 	if !apply(m.End(st, buf[:0])) {
-		return readout{exec: r.exec}
+		return readout{exec: r.exec, unknown: r.unknown}
 	}
 	r.ok = true
 	return r

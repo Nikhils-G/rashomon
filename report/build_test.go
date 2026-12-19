@@ -42,8 +42,12 @@ func refBuild(src []byte, ms []reader.Machine) Report {
 		switch {
 		case o.Exec:
 			file[i] = Reading{Status: Exec}
+		case o.Unknown:
+			file[i] = Reading{Status: Unknown}
 		case !o.OK:
 			file[i] = Reading{Status: Refused}
+		case envRefused(ms[i], src):
+			file[i] = Reading{Status: EnvRefused}
 		default:
 			file[i] = Reading{Status: Read}
 		}
@@ -62,6 +66,8 @@ func refBuild(src []byte, ms []reader.Machine) Report {
 				per[i] = Reading{Status: Exec}
 			case !o.OK:
 				per[i] = Reading{Status: Refused}
+			case o.Unknown:
+				per[i] = Reading{Status: Unknown}
 			case !ok:
 				per[i] = Reading{Status: NotSet}
 			case v.Kind == reader.Value:
@@ -77,6 +83,21 @@ func refBuild(src []byte, ms []reader.Machine) Report {
 		rep.Keys = append(rep.Keys, group(k, rep.Readers, per))
 	}
 	return rep
+}
+
+// envRefused: an OpEnvRefuse before any OpStop, read from reader.Trace with
+// reader.Run's rule that nothing after OpStop counts.
+func envRefused(m reader.Machine, src []byte) bool {
+	_, evs := reader.Trace(m, src)
+	for _, e := range evs {
+		switch e.Op {
+		case reader.OpStop:
+			return false
+		case reader.OpEnvRefuse:
+			return true
+		}
+	}
+	return false
 }
 
 // sample is about 500 files from every family, every hostile fixture,
@@ -146,7 +167,7 @@ func TestReadAllIsRun(t *testing.T) {
 		}
 		for _, m := range ms {
 			r := readAll(m, src)
-			got := reader.Outcome{OK: r.ok, Exec: r.exec}
+			got := reader.Outcome{OK: r.ok, Exec: r.exec, Unknown: r.unknown}
 			if r.ok {
 				last := map[string]reader.Var{}
 				for _, v := range r.commits {

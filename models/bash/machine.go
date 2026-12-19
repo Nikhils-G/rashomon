@@ -45,8 +45,10 @@
 // $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
 // and ., command words that may expand to nothing or hold a '/', substitutions
 // holding anything else, more than 256 NUL bytes.
-// After such a construct the model is "lost": it commits Unknown for the keys of that line
-// and for every later line that starts with NAME=, and emits nothing else.
+// After such a construct the model is "lost": it emits OpUnknown (whether a command runs
+// and which keys later lines set is no longer known, so the whole reading is an
+// abstention), commits Unknown for the keys of that line and for every later line that
+// starts with NAME=, and emits nothing else.
 package bash
 
 import (
@@ -1141,8 +1143,11 @@ func (s *state) syntax(out []reader.Event) []reader.Event {
 	return append(out, ev(reader.OpStop, rSyntax))
 }
 
-// lose leaves the fragment: every key the current line may set becomes Unknown.
+// lose leaves the fragment: the file's effect becomes unknown (OpUnknown: a
+// pipe or a redirection may run a command with no assignment on its line), and
+// every key the current line may set becomes Unknown.
 func (s *state) lose(out []reader.Event) []reader.Event {
+	out = append(out, ev(reader.OpUnknown, rUnknown))
 	unk := func(key string, _ reader.Kind, _, _ string) {
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rUnknown]},
 			reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleIDs[rUnknown]})

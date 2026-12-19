@@ -22,6 +22,13 @@ import (
 // newFPKey is a variable so the golden test can fix the fingerprint key.
 var newFPKey = report.NewFPKey
 
+// checkExits is the exit rule of check (report.Safe), printed by check -h.
+const checkExits = `exit 0 only when every selected reader reads every key as the same fixed value
+(the same bytes, or all "no value"), and no selected reader runs a command,
+refuses the file (in any environment) or is unknown (its model abstains);
+otherwise exit 1. 2: unreadable input, 3: over --max-bytes, 4: usage error.
+`
+
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("check", flag.ContinueOnError)
 	fl.SetOutput(stderr)
@@ -29,7 +36,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	show := fl.Bool("show-values", false, "print values, escaped (default: length and fingerprint only)")
 	asJSON := fl.Bool("json", false, "print a JSON document")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
-	fl.Usage = func() { fmt.Fprint(stderr, usage); fl.PrintDefaults() }
+	fl.Usage = func() { fmt.Fprint(stderr, usage, checkExits); fl.PrintDefaults() }
 
 	files, err := parseInterspersed(fl, args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -70,7 +77,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "rashomon check: writing output: %v\n", err)
 		return exitInput
 	}
-	if rep.Agree() {
+	if rep.Safe() {
 		return exitAgree
 	}
 	return exitDiffer

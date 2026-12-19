@@ -32,7 +32,11 @@ func runSelftest(args []string, stdout, stderr io.Writer) int {
 		return exitInput
 	}
 	rep.WriteReport(stdout)
-	verdict := "PASS: every model reads every embedded case exactly as the real program did"
+	abstained := 0
+	for _, c := range rep.Readers {
+		abstained += c.Unknown
+	}
+	verdict := fmt.Sprintf("PASS: no model disagrees with a real reading (%d readings abstained)", abstained)
 	code := exitAgree
 	if rep.Failed() {
 		verdict, code = "FAIL: a model disagrees with a real reading", exitDiffer

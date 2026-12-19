@@ -1,7 +1,7 @@
 // Rules of the bash 5.2.21 model: one plain sentence and an upstream link each.
 // Sources are pinned at the bash-5.2 tag of the GNU savannah repository; the
 // cgit server does not serve stable line anchors, so links name the file and
-// the function (see prep/readers-bash-zsh-systemd.md for the observations).
+// the function (the observed behaviour is pinned by the oracle/kat/bash.jsonl cases).
 package bash
 
 import "github.com/Nikhils-G/rashomon/reader"
@@ -62,7 +62,7 @@ func init() {
 		reader.Rule{ID: ruleIDs[rSeparator], Text: "; ends a simple command; an empty command before ; (or ;;) is a syntax error.", Source: src + "parse.y?h=bash-5.2 (simple_list1)"},
 		reader.Rule{ID: ruleIDs[rSyntax], Text: "A syntax error (unexpected token, quote open at end of file) discards the whole command line and stops sourcing; earlier lines stay set.", Source: src + "builtins/evalstring.c?h=bash-5.2 (parse_and_execute)"},
 		reader.Rule{ID: ruleIDs[rBadSubst], Text: "${} is a bad substitution: the rest of that command line is discarded and sourcing goes on with the next line.", Source: src + "subst.c?h=bash-5.2 (parameter_brace_expand, exp_jump_to_top_level)"},
-		reader.Rule{ID: ruleIDs[rUnknown], Text: "The input uses a construct outside the model's fragment (arrays, redirections, pipes, arithmetic, ${...} operators), so the model does not guess.", Source: src + "parse.y?h=bash-5.2"},
+		reader.Rule{ID: ruleIDs[rUnknown], Text: "The input uses a construct outside the model's fragment (arrays, redirections, pipes, arithmetic, ${...} operators), so the model does not guess whether a command runs or what any later line sets: the whole reading is an abstention.", Source: src + "parse.y?h=bash-5.2"},
 		reader.Rule{ID: ruleIDs[rNUL], Text: "NUL bytes are deleted on read, but the byte after a deleted NUL is not checked, so a second NUL in a row survives and cuts the file there; more than 256 deleted NULs refuse the file.", Source: src + "builtins/evalfile.c?h=bash-5.2 (_evalfile, the NUL loop)"},
 		reader.Rule{ID: ruleIDs[rComsubExit], Text: "A syntax error inside $(...) makes bash exit while sourcing, so no environment comes back: the file counts as refused.", Source: src + "parse.y?h=bash-5.2 (parse_comsub)"},
 		reader.Rule{ID: ruleIDs[rArrayError], Text: "A ; or ( inside NAME=(...) is an error bash recovers from: that command line is dropped, the rest of its input line is skipped, and sourcing goes on.", Source: src + "parse.y?h=bash-5.2 (parse_compound_assignment)"},
