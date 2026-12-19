@@ -278,16 +278,11 @@ func proveKey(src []byte, optsJSON string) string {
 		d.Reason = "no readers"
 		return toJSON(d)
 	}
-	// Restricted alphabet first: in wasm (about 1,000 states/s) the full search
-	// can spend the whole limit on a plain value the restricted one spells at
-	// once. Only a SAT answer is taken from it; anything else runs Solve, whose
-	// IMPOSSIBLE is over all 256 bytes and so has a certificate.
-	quick := lim
-	quick.Alphabet = prove.Restricted(value)
-	r := prove.Search(key, value, ms, quick)
-	if r.Status != prove.SAT {
-		r = prove.Solve(key, value, ms, lim)
-	}
+	// Solve tries the cheap spellings first (bare, quoted), so a plain secret
+	// is answered at once even at wasm speed; its IMPOSSIBLE is over all 256
+	// bytes and so has a certificate.
+	lim.ShortStates = 2_000 // about 2 s in wasm; an unproven witness says so
+	r := prove.Solve(key, value, ms, lim)
 	d.States = len(r.Tree.Parent)
 	switch r.Status {
 	case prove.Undecided:
@@ -299,7 +294,7 @@ func proveKey(src []byte, optsJSON string) string {
 			return toJSON(d)
 		}
 		line := key + "=" + string(r.Spelling)
-		d.Status, d.Line, d.LineB64, d.Shortest = "sat", report.Escape(line), b64(line), r.Alphabet == nil
+		d.Status, d.Line, d.LineB64, d.Shortest = "sat", report.Escape(line), b64(line), r.Shortest
 		return toJSON(d)
 	}
 	c := prove.MinimalConflicts(key, value, ms, lim)
