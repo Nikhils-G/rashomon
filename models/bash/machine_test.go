@@ -77,7 +77,8 @@ var cases = []struct {
 	{"tilde", "K=~\nZ=end\n", out(false, "K", "e", "", "Z", "v", "end")},
 	{"tilde no user", "K=~a\nZ=end\n", out(false, "K", "v", "~a", "Z", "v", "end")},
 	{"tilde quoted", "K=~\\a\n", out(false, "K", "v", "~a")},
-	{"tilde user is outside", "K=~root\n", out(false, "K", "u", "")},
+	{"tilde root is /root", "K=~root\n", out(false, "K", "v", "/root")},
+	{"tilde other user is outside", "K=~bin\n", out(false, "K", "u", "")},
 	{"not tilde after =", "K=a=~\n", out(false, "K", "v", "a=~")},
 	{"cmdsubst runs", "A=$(b)\n", out(true, "A", "v", "")},
 	{"empty backquotes", "K=``\nZ=end\n", out(false, "K", "v", "", "Z", "v", "end")},
@@ -105,8 +106,24 @@ var cases = []struct {
 	{"array then word byte abstains", "K=(a)b\nZ=end\n", out(false, "K", "u", "", "Z", "u", "")},
 	{"array over an exported key abstains", "K=1\nK=(a)\nZ=end\n", out(false, "K", "u", "", "Z", "v", "end")},
 	{"expanding an array abstains", "K=(a)\nA=$K\nZ=end\n", out(false, "A", "u", "", "Z", "v", "end")},
-	{"expanding an earlier key abstains", "A=1\nB=${A}\n", out(false, "A", "v", "1", "B", "u", "")},
-	{"tilde after the file sets HOME abstains", "HOME=/x\nA=~/y\n", out(false, "A", "u", "", "HOME", "v", "/x")},
+	{"expanding an earlier key", "A=1\nB=${A}\n", out(false, "A", "v", "1", "B", "v", "1")},
+	{"tilde after the file sets HOME", "HOME=/x\nA=~/y\n", out(false, "A", "v", "/x/y", "HOME", "v", "/x")},
+	// m-bash2: real records (A up to length 4, D) and sandbox probes of 19 Dec
+	{"array error skips the physical line", "K=((a\\\nZ=end\n", out(false, "Z", "v", "end")},
+	{"array error peek continues", "K=((\\\nZ=end\n", out(false)},
+	{"array error peek after ;;", "K=(;;\\\n\\\nZ=end\nY=1\n", out(false, "Y", "v", "1")},
+	{"array error peek reads an empty line", "K=(;\\\n\nZ=end\n", out(false, "Z", "v", "end")},
+	{"function header error in $( exits", "K=$(a(\nZ=end\n", refused},
+	{"empty group in $( exits", "K=$({;\nZ=end\n", refused},
+	{"function header error stops", "A=1\nf(x)\nZ=end\n", out(false, "A", "v", "1")},
+	{"empty group stops", "A=1\n{ ;\nZ=end\n", out(false, "A", "v", "1")},
+	{"continued brace stays a keyword", "K=\n{\\\n\nZ=end\n", out(false, "K", "v", "")},
+	{"earlier value in quotes", "A=x\nB=\"$A y\"\nZ=end\n", out(false, "A", "v", "x", "B", "v", "x y", "Z", "v", "end")},
+	{"same line value", "A=1 B=$A\n", out(false, "A", "v", "1", "B", "v", "1")},
+	{"dropped prefix assignment", "A=1 B=$A x\nC=$A\n", out(true, "C", "e", "")},
+	{"earlier env value abstains", "A=v1_A\nB=$A\n", out(false, "A", "e", "", "B", "u", "")},
+	{"empty HOME", "HOME=\nA=~\n", out(false, "A", "v", "", "HOME", "v", "")},
+	{"self reference", "K=1\nK=$K$K\n", out(false, "K", "v", "11")},
 	{"underscore is reset by bash", "_=x\n__=y\n", out(false, "__", "v", "y")},
 	{"own v1 token is env", "K=v1_K\nZ=end\n", out(false, "K", "e", "", "Z", "v", "end")},
 	{"required env-refuse", "A=1\nB=${C:?missing}\nZ=end\n", out(false, "A", "e", "", "B", "e", "", "Z", "e", "")},
@@ -223,7 +240,7 @@ func TestCanon(t *testing.T) {
 		}
 		return st
 	}
-	long := m.Canon(step("A=1;K=abcdefgh"), 3).(state)
+	long := m.Canon(step("A=12345;K=abcdefgh"), 3).(state)
 	if len(long.val.s) != 4 || len(long.vrule.s) != 4 {
 		t.Errorf("value not capped: %q", long.val.s)
 	}
@@ -232,17 +249,27 @@ func TestCanon(t *testing.T) {
 			t.Errorf("pending value not capped: %q", v)
 		}
 	})
-	short := step("K=ab")
+	short := step("K=abc")
 	if m.Canon(short, 3) != short {
 		t.Error("Canon changed a state whose buffers fit")
 	}
 	if m.Canon(m.Canon(step("K=abcdefgh"), 3), 3) != m.Canon(step("K=abcdefgh"), 3) {
 		t.Error("Canon is not idempotent")
 	}
-	// A capped buffer still reads the same up to the cap.
-	o := reader.Run(m, []byte("K=abcdefgh\n"))
-	if o.Vars[0].Val[:4] != long.val.s {
-		t.Errorf("cap %q is not a prefix of %q", long.val.s, o.Vars[0].Val)
+	// Doomed buffers collapse: an open quote past the value reaches one state.
+	if m.Canon(step("K='abcd\nx"), 3) != m.Canon(step("K='wxyz\ny"), 3) {
+		t.Error("two values longer than room give two states")
+	}
+	// A value that may still become v1_<key> keeps its bytes: K=v1_K is Env.
+	if c := m.Canon(step("K=v1_"), 2).(state); c.val.s != "v1_" {
+		t.Errorf("prefix of v1_K changed to %q", c.val.s)
+	}
+	// After Canon the machine still reads the same when the value fits.
+	c := m.Canon(step("K=v1_"), 2)
+	c, evs := m.Step(c, 'K', nil)
+	c, evs = m.Step(c, '\n', evs)
+	if o := reader.Run(m, []byte("K=v1_K\n")); o.Vars[0].Kind != reader.Env || evs[len(evs)-1].Kind != reader.Env {
+		t.Errorf("K=v1_K after Canon: %+v, events %+v", o, evs)
 	}
 }
 

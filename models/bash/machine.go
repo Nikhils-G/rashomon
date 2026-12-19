@@ -31,12 +31,20 @@
 //   - ${NAME?w} and ${NAME:?w}: env0 exits there, env1 goes on, so every key is Env
 //     (OpEnvRefuse, emitted only when no key is Unknown, so an abstention stays one).
 //
-//   - A name set earlier in the file expands to the file's value: Unknown.
+//   - A name set earlier in the file expands, inside an assignment, to the file's value
+//     when that value is exact (Value); otherwise Unknown. ~ uses the file's own HOME,
+//     ~root is /root (the image's /etc/passwd).
+//
+//   - NAME ( must be followed by ")" and "{" by a command: anything else is a syntax
+//     error (inside $(...) bash exits). After a bad ( or ; in NAME=(...) bash drops the
+//     rest of the physical line, plus the next one when its read_token peek met a
+//     backslash-newline.
 //
 // OUTSIDE (Unknown): NAME[...]=, +=, redirections, pipes, &, &&, ||, subshells
 // and groups, arithmetic, ${...} operators, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
-// $'...', ~user and ~+ ~- ~N, reserved words, exec and ., command words that may expand to
-// nothing or hold a '/', substitutions holding anything else, more than 256 NUL bytes.
+// $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
+// and ., command words that may expand to nothing or hold a '/', substitutions
+// holding anything else, more than 256 NUL bytes.
 // After such a construct the model is "lost": it commits Unknown for the keys of that line
 // and for every later line that starts with NAME=, and emits nothing else.
 package bash
@@ -71,11 +79,12 @@ const (
 	mBack       // inside `
 	mBackEsc    // after \ inside `
 	mSeek       // looking for the closing byte of a construct we cannot parse
-	mSkipLine   // after an error inside NAME=(...): the rest of the line is discarded
+	mSkipLine   // after an error inside NAME=(...): the rest of the line is discarded (seek: the bad byte while its peek is pending)
 	mComment
 	mTilde  // after ~ at a value start: the tilde prefix
 	mArr    // inside NAME=( ... ), between elements
 	mArrEnd // just after the ) of NAME=(...)
+	mFunc   // after NAME ( in command position: only ")" may follow (seek ')' inside $(...))
 	mLost
 	mDead
 )
@@ -130,7 +139,7 @@ type state struct {
 	cmdQuoted, cmdSlash     bool
 	tilde                   string
 	sub                     string // the text of $(...) or `...` so far
-	seek                    byte   // mSeek: ')' , '}' or 'a' (array)
+	seek                    byte   // mSeek: ')', '}', or '{' (a group with no command yet)
 	nwords                  uint8
 	sc                      string // assignments of the current simple command
 	scAny, scCmd, scExec    bool
@@ -146,6 +155,7 @@ type state struct {
 	nuls                    uint16
 	pname                   string // the name being expanded, capped at maxName+1 bytes
 	defs, arrs              text   // sets of the names exported so far / turned into arrays
+	dvals                   text   // the exported assignments so far, as list entries, latest last
 	akey                    string // the key of the open NAME=(...)
 	self                    bool   // env1 may give this assignment its own v1_<key> (unchanged: no effect)
 	abs1                    bool   // some key may be absent from env1's effect
@@ -219,18 +229,38 @@ func (s *state) envRefuse(out []reader.Event) []reader.Event {
 	return out
 }
 
-// Canon implements reader.Bounded: value buffers are capped at room+1 bytes.
+// Canon implements reader.Bounded: every value buffer longer than room becomes
+// one fixed doomed buffer of room+1 bytes, whatever its bytes were, so an open
+// quote that runs past the target value reaches the same state on every path.
+//
+// Why this is sound: bash emits each assignment whole inside one Step (Begin,
+// bytes, Commit at the end of its line, in flush), so between two Steps no
+// assignment is half emitted, and by the Bounded contract at most room more
+// value bytes can be emitted. A value buffer is only ever appended
+// to, cleared (an expansion makes it Env or Unknown), replaced by a later
+// assignment of the same key (put), dropped (a command word, an array), compared
+// with "v1_"+key (endWord), or emitted. Emitting more than room bytes kills the
+// slot whatever the bytes are, and appending keeps it longer than room, so the
+// bytes matter only for the "v1_"+key test: the current word is kept as it is
+// while it is still a prefix of "v1_"+key. The doomed buffer starts with 0xFF,
+// which no NAME holds, so it never becomes "v1_"+key either. The tilde prefix
+// needs no cap: it grows only while it is a prefix of a user name (userPrefix).
+// dvals keeps its bytes (a later $NAME copies them), and needs no cap: a live
+// slot has committed no key but the target, and that one only as the target.
 func (Machine) Canon(st reader.State, room int) reader.State {
 	s := st.(state)
-	if len(s.val.s) > room+1 {
-		s.val, s.vrule = text{s: s.val.s[:room+1]}, text{s: s.vrule.s[:room+1]}
+	if len(s.val.s) > room && !strings.HasPrefix("v1_"+s.key, s.val.s) {
+		s.val, s.vrule = doomed(room)
 	}
-	s.val, s.vrule, s.defs, s.arrs = s.val.plain(), s.vrule.plain(), s.defs.plain(), s.arrs.plain()
-	if len(s.tilde) > room+1 {
-		s.tilde = s.tilde[:room+1]
-	}
-	s.sc, s.pend = capList(s.sc, room+1), capList(s.pend, room+1)
+	s.val, s.vrule, s.defs, s.arrs, s.dvals = s.val.plain(), s.vrule.plain(), s.defs.plain(), s.arrs.plain(), s.dvals.plain()
+	s.sc, s.pend = capList(s.sc, room), capList(s.pend, room)
 	return s
+}
+
+// doomed is the canonical value buffer (and its rule codes) of a value that
+// is longer than room bytes.
+func doomed(room int) (val, vrule text) {
+	return text{s: strings.Repeat("\xff", room+1)}, text{s: strings.Repeat(str(rAssign), room+1)}
 }
 
 func ev(op reader.Op, rule uint8) reader.Event { return reader.Event{Op: op, Rule: ruleIDs[rule]} }
@@ -372,7 +402,18 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		switch b {
 		case ')':
 			return s.closeSub(true, out)
-		case '\'', '"', '\\', '`', '$', '(', '#':
+		case '(':
+			// The parser reads $(...) with the line, so an error at this ( exits bash.
+			_, stopped, lost, mode := innerRun(s.sub+"(", false)
+			switch {
+			case stopped && !lost:
+				return s.comsubExit(out)
+			case mode == mFunc:
+				s.mode, s.seek = mFunc, ')'
+			default:
+				s.mode, s.seek = mSeek, ')'
+			}
+		case '\'', '"', '\\', '`', '$', '#':
 			// Only bash's full grammar finds the closing ) now; an end of file
 			// with no ) left is still certain: a syntax error.
 			if s.subError() {
@@ -400,18 +441,50 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			s.sub += "\\" + str(b)
 		}
 	case mSeek:
+		if s.seek == '{' {
+			switch {
+			case isBlank(b) || b == '\n':
+				return out
+			case b == ';' || b == '&' || b == '|':
+				return s.syntax(out) // "{ ;": a group needs a command first
+			}
+			s.seek = '}'
+		}
 		if b == s.seek || b == '(' || b == ')' {
 			return s.lose(out)
+		}
+	case mFunc:
+		switch {
+		case isBlank(b):
+		case b == '\\':
+			s.esc = true
+		case b == ')':
+			return s.lose(out) // a function definition
+		case s.seek == ')':
+			return s.comsubExit(out)
+		default:
+			return s.syntax(out) // function_def: WORD '(' ')'
 		}
 	case mArr:
 		return s.arrByte(b, out)
 	case mArrEnd:
 		return s.arrEnd(b, out)
 	case mSkipLine:
-		switch b {
-		case '\\':
-			s.esc = true
-		case '\n':
+		// jump_to_top_level(DISCARD) drops the rest of shell_getc's physical line,
+		// so a backslash there continues nothing. But read_token peeked at the byte
+		// after the bad ( or ; (after ";;" once more), and a backslash-newline at
+		// that peek had already pulled the next line in: that line goes too.
+		switch {
+		case s.seek == 0:
+		case b == '\\':
+			s.esc = true // a newline next: continuation, peek again; else escaped ends the peek
+			return out
+		case b == ';' && s.seek == ';':
+			s.seek = ':' // ";;": one more peek, for ";;&"
+		default:
+			s.seek = 0
+		}
+		if b == '\n' {
 			s.mode = mBlank
 		}
 	case mComment:
@@ -451,7 +524,7 @@ func (s *state) blank(b byte, out []reader.Event) []reader.Event {
 		case !s.scAny:
 			s.mode, s.seek = mSeek, ')' // a subshell
 		case s.scCmd && s.nwords == 1:
-			return s.lose(out) // a function definition
+			s.mode, s.seek = mFunc, 0
 		default:
 			return s.syntax(out)
 		}
@@ -491,7 +564,7 @@ func (s *state) toCmd() {
 // word handles a byte in the unquoted part of a word.
 func (s *state) word(b byte, out []reader.Event) []reader.Event {
 	if b == '\\' {
-		s.esc, s.cmdQuoted = true, true // tildeOK survives a line continuation
+		s.esc = true // tildeOK and an unquoted keyword survive a line continuation
 		return out
 	}
 	tildeOK := s.tildeOK
@@ -559,7 +632,7 @@ func (s *state) escaped(b byte, out []reader.Event) []reader.Event {
 		s.cmdQuoted = true
 		s.add(b, rBackslash)
 	case mWord:
-		s.tildeOK = false
+		s.tildeOK, s.cmdQuoted = false, true
 		s.add(b, rBackslash)
 	case mTilde:
 		s.tildeLiteral()
@@ -573,6 +646,13 @@ func (s *state) escaped(b byte, out []reader.Event) []reader.Event {
 		s.mode, s.lit = mWord, true // an element starting with an escaped byte
 	case mArrEnd:
 		return s.lose(out) // ")\x": one scalar word, not modelled
+	case mFunc:
+		if s.seek == ')' {
+			return s.comsubExit(out)
+		}
+		return s.syntax(out)
+	case mSkipLine:
+		s.seek = 0 // the peek saw a backslash, not a continuation
 	case mDQ:
 		if b == '$' || b == '`' || b == '"' || b == '\\' {
 			s.add(b, rDQEscape)
@@ -599,8 +679,7 @@ func (s *state) dollarByte(b byte, out []reader.Event) []reader.Event {
 		s.unknown()
 		s.ret, s.mode = s.mode, mParam
 	case isNameStart(b):
-		s.env(xVar)
-		s.ret, s.mode, s.pname = s.mode, mParam, str(b)
+		s.ret, s.mode, s.pname = s.mode, mParam, str(b) // named decides the expansion
 	case b >= '1' && b <= '9' || b == '@' || b == '*':
 		s.env(xVar)
 	case b == '#' || b == '$':
@@ -653,9 +732,7 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 		case isNameByte(b):
 			s.pname = capName(s.pname, b)
 		case b == '}':
-			if s.brace == bName {
-				s.env(xVar)
-			} else {
+			if s.brace == bHashName {
 				s.env(xFull) // ${#NAME} is a length: never empty
 			}
 			s.mode = s.ret
@@ -747,15 +824,54 @@ func (s *state) required(out []reader.Event) []reader.Event {
 	return out
 }
 
-// named finishes the expansion of s.pname. A name the file set earlier
-// expands to the file's value, which the model does not track.
-func (s *state) named(selfable bool) {
-	if s.isSet(s.pname) {
+// named finishes the expansion of s.pname ($NAME, ${NAME}; ${#NAME} when
+// plain is false). A name the file set earlier expands to the file's value:
+// exact inside an assignment (no word splitting there) when that value is.
+func (s *state) named(plain bool) {
+	switch {
+	case !s.isSet(s.pname):
+		if plain {
+			s.env(xVar)
+			if s.wtype == wAssign && strings.HasPrefix(s.key, s.pname) {
+				s.self = true // env1 gives v1_<name>, a prefix of v1_<key>
+			}
+		}
+	case plain && s.wtype == wAssign:
+		s.fileExpand(s.pname, rParam)
+	default:
 		s.unknown()
-	} else if selfable && s.wtype == wAssign && strings.HasPrefix(s.key, s.pname) {
-		s.self = true // env1 gives v1_<name>, a prefix of v1_<key>
 	}
 	s.pname = ""
+}
+
+// fileExpand appends the value the file gave name, or commits Unknown when
+// that value is not exact (Env, Unknown or an array).
+func (s *state) fileExpand(name string, rule uint8) {
+	v, ok := s.fileVal(name)
+	if !ok {
+		s.unknown()
+		return
+	}
+	s.exp |= xFull
+	for i := 0; i < len(v); i++ {
+		s.add(v[i], rule)
+	}
+}
+
+// fileVal returns the value the file set name to last, and whether that value
+// is the same in env0 and env1. An Env value is not: K=v1_K reads as Env but
+// expands to the same bytes in both.
+func (s *state) fileVal(name string) (string, bool) {
+	if inSet(s.arrs, name) {
+		return "", false
+	}
+	for _, list := range []string{s.sc, s.pend} {
+		if kind, val, ok := find(list, name); ok {
+			return val, kind == reader.Value
+		}
+	}
+	kind, val, ok := lookup(s.dvals, name)
+	return val, ok && kind == reader.Value
 }
 
 // isSet reports whether the file has set name so far (this line included).
@@ -780,7 +896,7 @@ func (s *state) arrByte(b byte, out []reader.Event) []reader.Event {
 	case b == ')':
 		s.mode = mArrEnd
 	case b == ';' || b == '(':
-		return s.arrayError(out)
+		return s.arrayError(b, out)
 	case b == '&' || b == '|' || b == '<' || b == '>' || b == '[':
 		return s.lose(out)
 	case b == '\\':
@@ -849,12 +965,17 @@ func (s *state) tildeByte(b byte, out []reader.Event) []reader.Event {
 
 func (s *state) tildeResolve() {
 	switch {
+	case s.tilde == "" && s.isSet("HOME"):
+		s.fileExpand("HOME", rTilde) // the file's own HOME (an empty one gives "")
 	case s.tilde == "":
 		s.env(xFull) // $HOME
-		if s.isSet("HOME") {
-			s.unknown() // the file's own HOME
-		} else if s.wtype == wAssign && strings.HasPrefix(s.key, "HOME") {
+		if s.wtype == wAssign && strings.HasPrefix(s.key, "HOME") {
 			s.self = true
+		}
+	case s.tilde == "root":
+		s.exp |= xFull
+		for _, c := range []byte("/root") { // root's home in the image's /etc/passwd
+			s.add(c, rTilde)
 		}
 	case userPrefix(s.tilde, true):
 		s.unknown()
@@ -925,7 +1046,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		case !s.cmdQuoted && s.cmd == "}" && s.nwords == 1:
 			return s.syntax(out)
 		case !s.cmdQuoted && s.cmd == "{" && s.nwords == 1:
-			s.mode, s.seek = mSeek, '}' // a group: only a missing } is certain
+			s.mode, s.seek = mSeek, '{' // a group: only a missing } or no command is certain
 			return out
 		case !s.lit && s.exp&xUnk != 0 || s.cmdSlash || !s.cmdQuoted && reserved[s.cmd] && (s.nwords == 1 || s.cmd != "{" && s.cmd != "}"):
 			return s.lose(out) // a path, a keyword, exec or .
@@ -994,6 +1115,7 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 		if !inSet(s.defs, key) {
 			s.defs = addSet(s.defs, key)
 		}
+		s.dvals = addEntry(s.dvals, key, kind, val, vrule)
 		s.unk = s.unk || kind == reader.Unknown
 		out = slices.Grow(out, len(val)+2) // a long value: one allocation, not a doubling per append
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rAssign]})
@@ -1069,6 +1191,11 @@ func (s *state) end(out []reader.Event) []reader.Event {
 			return s.comsubExit(out)
 		}
 		return s.syntax(out)
+	case mFunc:
+		if s.seek == ')' {
+			return s.lose(out) // shortcut: end of file in a function header inside $( is not probed
+		}
+		return s.syntax(out)
 	case mSQ, mDQ, mAnsi, mAnsiEsc, mParenStart, mBack, mBackEsc, mBrace, mSeek, mArr:
 		return s.syntax(out) // unexpected EOF while looking for the closing quote
 	case mArrEnd:
@@ -1093,9 +1220,9 @@ func (s *state) end(out []reader.Event) []reader.Event {
 // arrayError: a ; or ( inside NAME=(...) is a syntax error that bash recovers
 // from (parse_compound_assignment discards): the whole line is dropped, the rest
 // of the input line is skipped, and sourcing goes on.
-func (s *state) arrayError(out []reader.Event) []reader.Event {
-	*s = state{mode: mSkipLine, nulSkip: s.nulSkip, nuls: s.nuls,
-		defs: s.defs, arrs: s.arrs, abs1: s.abs1, ref: s.ref, unk: s.unk}
+func (s *state) arrayError(bad byte, out []reader.Event) []reader.Event {
+	*s = state{mode: mSkipLine, seek: bad, nulSkip: s.nulSkip, nuls: s.nuls,
+		defs: s.defs, arrs: s.arrs, dvals: s.dvals, abs1: s.abs1, ref: s.ref, unk: s.unk}
 	return append(out, ev(reader.OpWarn, rArrayError))
 }
 
@@ -1103,7 +1230,7 @@ func (s *state) arrayError(out []reader.Event) []reader.Event {
 // subshell, so we read it with this same model. $(...) is parsed with the
 // line, so its syntax errors are the line's; `...` is parsed only when it runs.
 func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
-	exec, stopped, lost := innerRun(s.sub, true)
+	exec, stopped, lost, _ := innerRun(s.sub, true)
 	s.sub, s.mode = "", s.ret
 	s.exp |= xSubst
 	switch {
@@ -1119,7 +1246,7 @@ func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
 
 // subError reports a syntax error in the $(... text read so far.
 func (s *state) subError() bool {
-	_, stopped, lost := innerRun(s.sub, false)
+	_, stopped, lost, _ := innerRun(s.sub, false)
 	return stopped && !lost
 }
 
@@ -1131,20 +1258,22 @@ func (s *state) comsubExit(out []reader.Event) []reader.Event {
 }
 
 // innerRun reads a substitution's text as a script. final: the text is complete,
-// so an error at its end (an open quote or group) counts too.
-func innerRun(src string, final bool) (exec, stopped, lost bool) {
+// so an error at its end (an open quote or group) counts too. mode is the mode
+// the text ends in.
+func innerRun(src string, final bool) (exec, stopped, lost bool, mode uint8) {
 	s := state{lostStart: true}
 	var evs []reader.Event
 	for i := 0; i < len(src) && s.mode != mDead; i++ {
 		if evs = s.step(src[i], evs); s.mode == mLost {
-			return false, false, true
+			return false, false, true, mLost
 		}
 	}
 	if s.mode != mDead && final {
 		if evs = s.end(evs); s.mode == mLost {
-			return false, false, true
+			return false, false, true, mLost
 		}
 	}
+	mode = s.mode
 	for _, e := range evs {
 		switch {
 		case e.Op == reader.OpExec:
@@ -1155,7 +1284,7 @@ func innerRun(src string, final bool) (exec, stopped, lost bool) {
 			lost = true
 		}
 	}
-	return exec, stopped, lost
+	return exec, stopped, lost, mode
 }
 
 // --- encoded assignment lists: kind, key length, key, value length, value, rules ---
@@ -1170,6 +1299,50 @@ func put(list, key string, kind reader.Kind, val, vrule string) string {
 		}
 	})
 	return out + enc(key, kind, val, vrule)
+}
+
+// find returns key's entry in list (the last one, if there are several).
+func find(list, key string) (kind reader.Kind, val string, ok bool) {
+	each(list, func(k string, kd reader.Kind, v, _ string) {
+		if k == key {
+			kind, val, ok = kd, v, true
+		}
+	})
+	return kind, val, ok
+}
+
+// lookup finds key's latest entry in an append-only text of list entries:
+// through an index of entry offsets on the newest view of a spilled text
+// (built on first use), else by a scan. Linear time over a whole file.
+func lookup(t text, key string) (kind reader.Kind, val string, ok bool) {
+	if !t.tip() {
+		return find(t.s, key)
+	}
+	g := t.g
+	if g.idx == nil {
+		g.idx = map[string]int{}
+		for off := 0; off < len(t.s); {
+			k, _, _, _, rest := entry(t.s[off:])
+			g.idx[k] = off
+			off = len(t.s) - len(rest)
+		}
+	}
+	off, ok := g.idx[key]
+	if !ok {
+		return 0, "", false
+	}
+	_, kind, val, _, _ = entry(t.s[off:])
+	return kind, val, true
+}
+
+// addEntry appends an entry to t, keeping lookup's index current on an in-place append.
+func addEntry(t text, key string, kind reader.Kind, val, vrule string) text {
+	off, g := len(t.s), t.g
+	t = t.add(enc(key, kind, val, vrule))
+	if t.g == g && g != nil && g.idx != nil {
+		g.idx[key] = off
+	}
+	return t
 }
 
 func holds(list, key string) bool {
@@ -1194,11 +1367,13 @@ func envAll(list string) string {
 	return out
 }
 
-func capList(list string, n int) string {
+// capList makes every value longer than room the doomed buffer (see Canon).
+func capList(list string, room int) string {
 	out := ""
 	each(list, func(k string, kd reader.Kind, v, r string) {
-		if len(v) > n {
-			v, r = v[:n], r[:n]
+		if len(v) > room {
+			dv, dr := doomed(room)
+			v, r = dv.s, dr.s
 		}
 		out += enc(k, kd, v, r)
 	})
@@ -1213,16 +1388,21 @@ func u32(n int) string { return string([]byte{byte(n >> 24), byte(n >> 16), byte
 
 func get32(s string) int { return int(s[0])<<24 | int(s[1])<<16 | int(s[2])<<8 | int(s[3]) }
 
+// entry decodes the first entry of a list.
+func entry(list string) (key string, kind reader.Kind, val, vrule, rest string) {
+	kind = reader.Kind(list[0])
+	kl := get32(list[1:])
+	key = list[5 : 5+kl]
+	list = list[5+kl:]
+	vl := get32(list)
+	return key, kind, list[4 : 4+vl], list[4+vl : 4+2*vl], list[4+2*vl:]
+}
+
 func each(list string, f func(key string, kind reader.Kind, val, vrule string)) {
 	for len(list) > 0 {
-		kind := reader.Kind(list[0])
-		kl := get32(list[1:])
-		key := list[5 : 5+kl]
-		list = list[5+kl:]
-		vl := get32(list)
-		val, vrule := list[4:4+vl], list[4+vl:4+2*vl]
-		list = list[4+2*vl:]
+		key, kind, val, vrule, rest := entry(list)
 		f(key, kind, val, vrule)
+		list = rest
 	}
 }
 
