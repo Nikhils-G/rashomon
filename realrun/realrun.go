@@ -18,7 +18,8 @@ import (
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
-// Status is the read-back verdict for one reader.
+// Status is the read-back verdict for one reader, ordered from best to worst
+// (rashomon fix keeps the maximum).
 type Status uint8
 
 const (

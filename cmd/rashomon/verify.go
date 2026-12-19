@@ -6,7 +6,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -26,17 +25,12 @@ const maxCertBytes = 256 << 20
 
 func runVerifyCert(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("verify-cert", flag.ContinueOnError)
-	fl.SetOutput(stderr)
 	key := fl.String("key", "", "the key the certificate is about (required)")
 	certPath := fl.String("cert", "", "the certificate file prove --cert wrote (required)")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse a FILE larger than this many bytes")
-	fl.Usage = func() { fmt.Fprint(stderr, verifyUsage); fl.PrintDefaults() }
-	files, err := parseInterspersed(fl, args)
-	if errors.Is(err, flag.ErrHelp) {
-		return exitAgree
-	}
-	if err != nil {
-		return exitUsage
+	files, code := parseFlags(fl, args, verifyUsage, stderr)
+	if code >= 0 {
+		return code
 	}
 	fail := func(code int, format string, a ...any) int {
 		fmt.Fprintf(stderr, "rashomon verify-cert: "+format+"\n", a...)

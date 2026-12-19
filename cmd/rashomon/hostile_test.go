@@ -24,13 +24,14 @@ import (
 // hostileArgs are the subcommand runs every input goes through. prove writes
 // its certificate into a temporary directory, never into the package.
 func hostileArgs(t *testing.T, path string) map[string][]string {
-	cert := filepath.Join(t.TempDir(), "cert.json")
+	// Two paths: prove writes a certificate only to a path that does not exist yet.
+	cert, cert2 := filepath.Join(t.TempDir(), "cert.json"), filepath.Join(t.TempDir(), "cert.json")
 	return map[string][]string{
 		"check":       {"check", path},
 		"check-json":  {"check", "--json", "--show-values", path},
 		"check-show":  {"check", "--show-values", path},
 		"prove":       {"prove", path, "--key", "K", "--as", "python-dotenv", "--cert", cert},
-		"prove-json":  {"prove", path, "--key", "K", "--as", "python-dotenv", "--cert", cert, "--json", "--show-values"},
+		"prove-json":  {"prove", path, "--key", "K", "--as", "python-dotenv", "--cert", cert2, "--json", "--show-values"},
 		"split":       {"split", path, "--as", "python-dotenv"},
 		"fix":         {"fix", path, "--as", "python-dotenv"},
 		"fix-show":    {"fix", path, "--as", "python-dotenv", "--split", "--show-values"},

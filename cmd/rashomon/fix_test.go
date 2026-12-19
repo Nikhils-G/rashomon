@@ -163,20 +163,28 @@ func TestFixReal(t *testing.T) {
 	defer func() { realCheck = realrun.Check }()
 	p := copyDemo(t)
 	orig := read(t, p)
-	args := []string{"fix", p, "--as", "python-dotenv", "--for", "python-dotenv,systemd", "--real", "--write"}
+	args := []string{"fix", p, "--as", "python-dotenv", "--for", "python-dotenv,systemd", "--real", "--write", "--harness", trustedDir(t)}
 	realCheck = func(dir string, file []byte, ms []reader.Machine) []realrun.Result {
 		return []realrun.Result{{Reader: "python-dotenv", Status: realrun.RealOK}, {Reader: "systemd", Status: realrun.Mismatch, Detail: "differs", Diff: []string{"secret"}}}
 	}
-	out, _, code := runCLI(args...)
+	out, errOut, code := runCLI(args...)
 	if code != exitDiffer || read(t, p) != orig || !strings.Contains(out, "MISMATCH") || strings.Contains(out, "secret") {
-		t.Errorf("mismatch: exit %d\n%s", code, out)
+		t.Errorf("mismatch: exit %d\n%s%s", code, out, errOut)
 	}
 	realCheck = func(dir string, file []byte, ms []reader.Machine) []realrun.Result {
 		return []realrun.Result{{Reader: "python-dotenv", Status: realrun.RealOK}, {Reader: "systemd", Status: realrun.ModelOK, Detail: "not available"}}
 	}
+	// Fail closed: a reader with no real program here is not verified.
 	out, _, code = runCLI(args...)
-	if code != exitAgree || read(t, p) == orig || !strings.Contains(out, "MODEL_OK") {
+	if code != exitUndecided || read(t, p) != orig || !strings.Contains(out, "MODEL_OK") || !strings.Contains(out, "nothing written") {
 		t.Errorf("model ok: exit %d\n%s", code, out)
+	}
+	realCheck = func(dir string, file []byte, ms []reader.Machine) []realrun.Result {
+		return []realrun.Result{{Reader: "python-dotenv", Status: realrun.RealOK}, {Reader: "systemd", Status: realrun.RealOK}}
+	}
+	out, _, code = runCLI(args...)
+	if code != exitAgree || read(t, p) == orig || !strings.Contains(out, "written: ") {
+		t.Errorf("real ok: exit %d\n%s", code, out)
 	}
 }
 

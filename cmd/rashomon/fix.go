@@ -5,7 +5,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -46,19 +45,14 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 	as := fl.String("as", "", "the reader whose reading is the intended value (required)")
 	forList := fl.String("for", "", "comma-separated readers the file must work for (default: every registered model)")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
-	fl.SetOutput(stderr)
-	fl.Usage = func() { fmt.Fprint(stderr, use); fl.PrintDefaults() }
 	var in fixInput
 	fail := func(code int, format string, a ...any) (fixInput, int) {
 		fmt.Fprintf(stderr, "rashomon "+name+": "+format+"\n", a...)
 		return in, code
 	}
-	files, err := parseInterspersed(fl, args)
-	if errors.Is(err, flag.ErrHelp) {
-		return in, exitAgree
-	}
-	if err != nil {
-		return in, exitUsage
+	files, code := parseFlags(fl, args, use, stderr)
+	if code >= 0 {
+		return in, code
 	}
 	switch {
 	case len(files) != 1:
@@ -83,7 +77,6 @@ func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool
 		return fail(exitUsage, "--for is empty: name at least one reader (or leave it out for all)")
 	}
 	in.path = files[0]
-	var code int
 	if in.src, code, err = readInput(in.path, *maxBytes); err != nil {
 		return fail(code, "%s: %v", report.Escape(in.path), err)
 	}
@@ -101,11 +94,19 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	toStdout := fl.Bool("stdout", false, "print the fixed file on stdout; the report goes to stderr")
 	dry := fl.Bool("dry-run", false, "only report what would be written (the default)")
 	real := fl.Bool("real", false, "also read every file back with the real programs available here")
-	harness := fl.String("harness", "oracle/harness", "directory of the harness scripts, for --real")
+	harness := fl.String("harness", "", "absolute path of the harness scripts for --real, not writable by other users (default: oracle/harness of the checkout this binary was built from)")
 	show := fl.Bool("show-values", false, "print the new lines, escaped (default: length and fingerprint only)")
 	in, code := loadFix("fix", fixUsage, fl, args, splitFiles, stderr)
 	if code >= 0 {
 		return code
+	}
+	if *real {
+		dir, err := harnessDir(*harness, "")
+		if err != nil {
+			fmt.Fprintf(stderr, "rashomon fix: --real: %s\n", report.Escape(err.Error()))
+			return exitInput
+		}
+		*harness = dir
 	}
 	modes := 0
 	for _, b := range []bool{*write, *toStdout, *dry} {
@@ -127,16 +128,21 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	}
 	var b strings.Builder
 	exit := writeFixReport(&b, in, *splitFiles, *show, newFPKey())
-	if exit == exitAgree || exit == exitUndecided {
-		if *real && !realReadBack(&b, in, *harness, *show) {
+	unverified := false // --real could not run some selected reader's real program
+	if *real && (exit == exitAgree || exit == exitUndecided) {
+		switch realReadBack(&b, in, *harness, *show) {
+		case realrun.Mismatch:
 			exit = exitDiffer
+		case realrun.ModelOK:
+			exit, unverified = exitUndecided, true
+			b.WriteString("--real: a selected reader's real program is not available here, so the fix is not verified (choose readers with --for)\n")
 		}
 	}
-	if exit == exitDiffer {
+	if exit == exitDiffer || unverified {
 		b.WriteString("nothing written\n")
 	}
-	if exit == exitDiffer || (!*write && !*toStdout) {
-		if exit != exitDiffer {
+	if exit == exitDiffer || unverified || (!*write && !*toStdout) {
+		if exit != exitDiffer && !unverified {
 			b.WriteString("dry run: nothing written (--write writes " + strings.Join(targetNames(in), " and ") + ")\n")
 		}
 		io.WriteString(rep, b.String())
@@ -315,17 +321,19 @@ func writeBlocks(b *strings.Builder, f split.Facts, l split.Layout) {
 	}
 }
 
-// realReadBack reads every file back with the real programs; false on any MISMATCH.
-func realReadBack(b *strings.Builder, in fixInput, dir string, show bool) bool {
-	ok := true
+// realReadBack reads every file back with the real programs. It returns the
+// worst status: Mismatch on any MISMATCH, else ModelOK when some reader's real
+// program is unavailable, else RealOK.
+func realReadBack(b *strings.Builder, in fixInput, dir string, show bool) realrun.Status {
+	worst := realrun.RealOK
 	for _, f := range in.res.Files {
 		fmt.Fprintf(b, "\nreal read-back of %s:\n", report.Escape(filePath(in, f)))
 		for _, r := range realCheck(dir, f.Bytes, f.Readers) {
 			b.WriteString(strings.TrimRight(fmt.Sprintf("  %-13s  %-8s  %s", r.Reader, r.Status, report.Escape(r.Detail)), " ") + "\n")
+			worst = max(worst, r.Status)
 			if r.Status != realrun.Mismatch {
 				continue
 			}
-			ok = false
 			if !show && len(r.Diff) > 0 {
 				fmt.Fprintf(b, "    %d difference(s) (--show-values prints them)\n", len(r.Diff))
 			}
@@ -336,7 +344,7 @@ func realReadBack(b *strings.Builder, in fixInput, dir string, show bool) bool {
 			}
 		}
 	}
-	return ok
+	return worst
 }
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./+:@%=,-]+$`)

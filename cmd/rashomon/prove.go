@@ -6,16 +6,15 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Nikhils-G/rashomon/certcheck"
-	"github.com/Nikhils-G/rashomon/fix"
 	"github.com/Nikhils-G/rashomon/prove"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/report"
@@ -24,6 +23,9 @@ import (
 const exitUndecided = 5 // prove: no answer within the limits
 
 const proveUsage = `usage: rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH] [--max-states N] [--timeout D] [--max-bytes N]
+A certificate (--cert) holds spellings of the value: it reveals the value, so
+keep it as private as the file. It is written with mode 0600, only to a path
+that does not exist yet.
 `
 
 // proveLimits bounds every search; a variable so tests can shrink it. Its
@@ -59,24 +61,19 @@ type proveDoc struct {
 
 func runProve(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("prove", flag.ContinueOnError)
-	fl.SetOutput(stderr)
 	key := fl.String("key", "", "the key (required)")
 	as := fl.String("as", "", "the reader whose reading of --key is the target value (required)")
 	forList := fl.String("for", "", "comma-separated readers the line must work for (default: every registered model)")
 	show := fl.Bool("show-values", false, "print the line, escaped (default: length and fingerprint only)")
 	asJSON := fl.Bool("json", false, "print a JSON document")
-	certPath := fl.String("cert", "", "write an IMPOSSIBLE answer's certificates to this file (default: none written)")
+	certPath := fl.String("cert", "", "write an IMPOSSIBLE answer's certificates to this new file, mode 0600; it reveals the value (default: none written)")
 	maxStates := fl.Int("max-states", proveLimits.MaxStates, "stop each search after this many states (UNDECIDED)")
 	timeout := fl.Duration("timeout", 20*time.Second, "stop the whole proof after this long (UNDECIDED)")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
-	fl.Usage = func() { fmt.Fprint(stderr, proveUsage); fl.PrintDefaults() }
 
-	files, err := parseInterspersed(fl, args)
-	if errors.Is(err, flag.ErrHelp) {
-		return exitAgree
-	}
-	if err != nil {
-		return exitUsage
+	files, code := parseFlags(fl, args, proveUsage, stderr)
+	if code >= 0 {
+		return code
 	}
 	fail := func(code int, format string, a ...any) int {
 		fmt.Fprintf(stderr, "rashomon prove: "+format+"\n", a...)
@@ -129,10 +126,10 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 	if certs != nil && *certPath != "" {
 		body, err := json.Marshal(certs)
 		if err == nil {
-			err = fix.WriteFiles([]fix.Target{{Path: *certPath, Data: append(body, '\n'), Perm: 0o644}})
+			err = writeSecretFile(*certPath, append(body, '\n'))
 		}
 		if err != nil {
-			return fail(exitInput, "writing the certificate: %v", err)
+			return fail(exitInput, "writing the certificate %s: %v", report.Escape(*certPath), err)
 		}
 		doc.Certificate = report.Escape(*certPath)
 	}
@@ -147,6 +144,28 @@ func runProve(args []string, stdout, stderr io.Writer) int {
 		return fail(exitInput, "writing output: %v", err)
 	}
 	return exit
+}
+
+// writeSecretFile creates path with mode 0600 and writes data. O_EXCL makes
+// it refuse a path that exists, a symlink included (never followed); a
+// partial file is removed.
+func writeSecretFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return plainErr(err)
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+		return plainErr(err)
+	}
+	return nil
 }
 
 // emptyList reports whether the list flag name was given, but empty.
@@ -293,8 +312,9 @@ func writeProveText(w io.Writer, d proveDoc) error {
 		}
 		if d.Certificate != "" {
 			fmt.Fprintf(&b, "  certificate: %s (one per minimal set, each checked by certcheck)\n", d.Certificate)
+			b.WriteString("  the certificate reveals the value: keep it private (written with mode 0600)\n")
 		} else {
-			b.WriteString("  certificates: checked by certcheck, not written (--cert PATH writes them)\n")
+			b.WriteString("  certificates: checked by certcheck, not written (--cert PATH writes them); a certificate reveals the value\n")
 		}
 	default:
 		fmt.Fprintf(&b, "UNDECIDED: %s\n", report.Escape(d.Reason))

@@ -31,19 +31,14 @@ otherwise exit 1. 2: unreadable input, 3: over --max-bytes, 4: usage error.
 
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("check", flag.ContinueOnError)
-	fl.SetOutput(stderr)
 	readers := fl.String("readers", "", "comma-separated readers (default: every registered model)")
 	show := fl.Bool("show-values", false, "print values, escaped (default: length and fingerprint only)")
 	asJSON := fl.Bool("json", false, "print a JSON document")
 	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
-	fl.Usage = func() { fmt.Fprint(stderr, usage, checkExits); fl.PrintDefaults() }
 
-	files, err := parseInterspersed(fl, args)
-	if errors.Is(err, flag.ErrHelp) {
-		return exitAgree
-	}
-	if err != nil {
-		return exitUsage
+	files, code := parseFlags(fl, args, usage+checkExits, stderr)
+	if code >= 0 {
+		return code
 	}
 	if len(files) != 1 {
 		fmt.Fprintf(stderr, "rashomon check: want exactly one FILE, got %d\n%s", len(files), usage)
@@ -51,6 +46,10 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	if *maxBytes <= 0 {
 		fmt.Fprintln(stderr, "rashomon check: --max-bytes must be positive")
+		return exitUsage
+	}
+	if emptyList(fl, "readers") {
+		fmt.Fprintln(stderr, "rashomon check: --readers is empty: name at least one reader (or leave it out for all)")
 		return exitUsage
 	}
 	ms, err := selectReaders(*readers)
@@ -83,17 +82,30 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	return exitDiffer
 }
 
-// parseInterspersed lets flags come before or after FILE, as the usage line
-// shows; the flag package alone stops at the first non-flag argument.
-func parseInterspersed(fl *flag.FlagSet, args []string) ([]string, error) {
-	var pos []string
+// parseFlags parses args, with flags before or after FILE as the usage line
+// shows (the flag package alone stops at the first non-flag argument). The
+// flag package echoes a bad flag's raw name, so its own output is discarded
+// and the error is printed escaped. -h prints use and the flag defaults on
+// stderr. code is -1 when the caller should go on.
+func parseFlags(fl *flag.FlagSet, args []string, use string, stderr io.Writer) (pos []string, code int) {
+	fl.SetOutput(io.Discard)
+	fl.Usage = func() {}
 	for {
-		if err := fl.Parse(args); err != nil {
-			return nil, err
+		err := fl.Parse(args)
+		switch {
+		case errors.Is(err, flag.ErrHelp):
+			fmt.Fprint(stderr, use)
+			fl.SetOutput(stderr)
+			fl.PrintDefaults()
+			fl.SetOutput(io.Discard)
+			return nil, exitAgree
+		case err != nil:
+			fmt.Fprintf(stderr, "rashomon %s: %s\n%s", fl.Name(), report.Escape(err.Error()), use)
+			return nil, exitUsage
 		}
 		rest := fl.Args()
 		if len(rest) == 0 {
-			return pos, nil
+			return pos, -1
 		}
 		pos = append(pos, rest[0])
 		args = rest[1:]

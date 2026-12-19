@@ -36,33 +36,36 @@ var spotTimeout = 5 * time.Minute
 
 func runSpot(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("spot", flag.ContinueOnError)
-	fl.SetOutput(stderr)
 	n := fl.Int("n", 300, "how many committed cases to re-read")
 	seed := fl.Int64("seed", 0, "seed of the sample (default: from the clock, printed)")
-	repo := fl.String("repo", ".", "repository root: testdata/real, testdata/hostile and demo.env")
-	harness := fl.String("harness-dir", "", "directory of the harness scripts (default: REPO/oracle/harness)")
-	fl.Usage = func() { fmt.Fprint(stderr, spotUsage); fl.PrintDefaults() }
-	if err := fl.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return exitAgree
-		}
-		return exitUsage
+	repo := fl.String("repo", "", "repository root: testdata/real, testdata/hostile and demo.env (default: the checkout this binary was built from)")
+	harness := fl.String("harness-dir", "", "absolute path of the harness scripts, not writable by other users (default: REPO/oracle/harness)")
+	rest, code := parseFlags(fl, args, spotUsage, stderr)
+	if code >= 0 {
+		return code
 	}
-	if fl.NArg() != 0 || *n <= 0 {
+	if len(rest) != 0 || *n <= 0 {
 		fmt.Fprintf(stderr, "rashomon spot: --n must be positive and no other argument is taken\n%s", spotUsage)
 		return exitUsage
 	}
 	if *seed == 0 {
 		*seed = time.Now().UnixNano()
 	}
-	if *harness == "" {
-		*harness = filepath.Join(*repo, "oracle", "harness")
-	}
 	// Messages carry paths and harness output: escaped once, here.
 	fail := func(format string, a ...any) int {
 		fmt.Fprintln(stderr, "rashomon spot: "+report.Escape(fmt.Sprintf(format, a...)))
 		return exitInput
 	}
+	root, err := checkout(*repo)
+	if err != nil {
+		return fail("%v", err)
+	}
+	*repo = root
+	dir, err := harnessDir(*harness, root)
+	if err != nil {
+		return fail("%v", err)
+	}
+	*harness = dir
 
 	// The harnesses first: a missing Docker should not cost a pass over the records.
 	for _, name := range reader.Names {

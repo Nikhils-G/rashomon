@@ -67,6 +67,9 @@ func fakeRepo(t *testing.T, n int) (repo, harness string) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module "+modulePath+"\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return repo, harness
 }
 

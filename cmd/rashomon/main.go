@@ -36,10 +36,10 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 const defaultMaxBytes = 8 << 20
 
 const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [--json] [--max-bytes N]
-       rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--real] [--show-values]
-       rashomon split FILE --as READER [--for a,b,...]
-       rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH]
-       rashomon verify-cert FILE --key K --cert PATH
+       rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--real] [--harness DIR] [--show-values] [--max-bytes N]
+       rashomon split FILE --as READER [--for a,b,...] [--max-bytes N]
+       rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH] [--max-states N] [--timeout D] [--max-bytes N]
+       rashomon verify-cert FILE --key K --cert PATH [--max-bytes N]
        rashomon selftest
        rashomon spot [--n 300] [--seed S] [--harness-dir DIR] [--repo DIR]
 `
