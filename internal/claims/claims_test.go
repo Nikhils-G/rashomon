@@ -385,7 +385,7 @@ func TestReadmeDemo(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "rashomon")
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/Nikhils-G/rashomon/cmd/rashomon").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", bin, "github.com/Nikhils-G/rashomon/cmd/rashomon").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	work := filepath.Join(dir, "work")

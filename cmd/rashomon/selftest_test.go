@@ -28,7 +28,7 @@ func TestSelftestOutsideTheRepo(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "rashomon")
-	build := exec.Command("go", "build", "-o", bin, ".")
+	build := exec.Command("go", "build", "-buildvcs=false", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

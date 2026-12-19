@@ -9,7 +9,7 @@ Code Olympics Winter 2026, Precision lane. Go, standard library only in the root
 ## The judge path (a few minutes)
 
 ```sh
-go test -short ./...                       # about a minute on a 2-CPU box (measured: 56 s with GOMAXPROCS=2 and the build cache warm)
+go test -short ./...                       # about a minute with a warm build cache (56 s at GOMAXPROCS=2); about 4 minutes cold in golang:1.27 with --cpus 1
 go run ./cmd/rashomon selftest             # the models against the real readings embedded in the binary (a few seconds)
 go run ./cmd/rashomon check demo.env       # the five lines below, as the seven readers see them
 go run ./cmd/rashomon spot --n 100         # needs Docker and the pinned images: re-read 100 committed cases with the real programs
@@ -47,7 +47,7 @@ A `.env` file gets the same treatment. Python, Node, Docker Compose, `docker run
 
 ## What it does
 
-`rashomon` below is `go run ./cmd/rashomon`, or the binary from `go build ./cmd/rashomon`. Values are hidden by default: a value prints as its length and a fingerprint that is random per run, so equal values can be matched within one output and nowhere else. `--show-values` prints them, escaped. Values are only ever read from the file, never from the command line.
+`rashomon` below is `go run ./cmd/rashomon`, or the binary from `go build ./cmd/rashomon` (add `-buildvcs=false` when git refuses the checkout, as it does for a bind mount owned by another user inside a container). Values are hidden by default: a value prints as its length and a fingerprint that is random per run, so equal values can be matched within one output and nowhere else. `--show-values` prints them, escaped. Values are only ever read from the file, never from the command line.
 
 Every `console` block below is the output of the current binary, run in a directory holding only `demo.env`: `go test ./internal/claims -run ReadmeDemo` re-runs each command and fails if the output drifted (fingerprints and times aside). The two `text` blocks need Docker and the real programs, so they are recorded output and are not re-run by the test.
 
