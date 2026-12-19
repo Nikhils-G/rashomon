@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Builds oracle/sh2/noexec/noexec.so from noexec.c in a pinned Alpine 3.19 (the
+# base of bash:5.2.21, musl) with pinned compiler packages, and prints its sha256
+# for oracle/sandbox2.lock. Network is used here only (apk); the harness never builds.
+#   oracle/sh2/noexec/build          rebuild noexec.so
+#   oracle/sh2/noexec/build --check  rebuild into a temp file and compare with noexec.so
+set -euo pipefail
+image='alpine@sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1' # alpine:3.19.9
+pkgs='gcc=13.2.1_git20231014-r0 binutils=2.41-r1 musl-dev=1.2.4_git20230717-r6'
+dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+out=$dir/noexec.so
+[[ ${1-} == --check ]] && out=$(mktemp)
+
+docker run --rm --cpus 1 -v "$dir/noexec.c":/src/noexec.c:ro "$image" sh -c "
+	apk add -q --no-cache $pkgs >&2 &&
+	gcc -O2 -fPIC -shared -s -Wall -Wextra -Wno-unused-parameter -Werror -o /tmp/noexec.so /src/noexec.c >&2 &&
+	cat /tmp/noexec.so" >"$out"
+sha256sum "$out"
+if [[ ${1-} == --check ]]; then
+	cmp "$out" "$dir/noexec.so" && echo "reproduced: identical to $dir/noexec.so"
+	rm -f "$out"
+fi

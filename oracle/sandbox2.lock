@@ -1,0 +1,8 @@
+# oracle/sandbox2.lock: pins of the bash sandbox v2 (oracle/harness/bash-v2), next to oracle/images.lock.
+# oracle/harness/bash-v2 refuses to run unless oracle/sh2/noexec/noexec.so has the sha256 below.
+# Rebuild and re-check: oracle/sh2/noexec/build --check   (needs network for apk only)
+image alpine:3.19.9 sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1
+package gcc 13.2.1_git20231014-r0
+package binutils 2.41-r1
+package musl-dev 1.2.4_git20230717-r6
+file oracle/sh2/noexec/noexec.so sha256:58d2e12ade155388e29df6f5adbc8933246fd9bc779ef92191328dbc0daff9ab
