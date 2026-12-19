@@ -109,6 +109,9 @@ func run(args []string, stderr io.Writer) int {
 	if b, err := os.ReadFile(filepath.Join(*root, "oracle", "images.lock")); err == nil {
 		frag.ImagesLockSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
+	if h, err := claims.SourceHash(*root); err == nil {
+		frag.SourceSHA256 = h
+	}
 	counts, ws, err := solve(*cache, vals, sets, prove.Limits{MaxStates: *states}, *timeout, *solvers, stderr)
 	if err != nil {
 		return fail(err)

@@ -45,6 +45,7 @@ type ProveRealFragment struct {
 	Start            string          `json:"start"`
 	Seconds          float64         `json:"seconds"`
 	ImagesLockSHA256 string          `json:"images_lock_sha256"`
+	SourceSHA256     string          `json:"source_sha256,omitempty"` // SourceHash of the code the prover ran on
 	MaxStates        int             `json:"max_states"`
 	TimeoutSeconds   float64         `json:"timeout_seconds"`
 	Values           int             `json:"values"`
