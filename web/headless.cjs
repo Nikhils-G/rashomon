@@ -4,7 +4,8 @@
 // request (itself); the agreement badge and the explain panel show for demo.env;
 // at 390x844 the page does not scroll sideways and every reader's reading
 // of the first key is on screen; typed values stay out of the DOM; an IMPOSSIBLE answer offers its
-// certificate with the warning, and the download holds it. Optional: run it only where such a browser is installed.
+// certificate with the warning, and the download holds it; without DecompressionStream the status pill
+// says why the page did not start. Optional: run it only where such a browser is installed.
 // Usage: node web/headless.cjs <browser binary> <page.html or http URL> <scratch dir> [screenshot.png]
 "use strict";
 const fs = require("fs");
@@ -50,7 +51,8 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   await send("Page.enable");
   await send("Browser.setDownloadBehavior", { behavior: "deny" }); // the certificate download is read from its Blob below
   const t0 = Date.now();
-  await send("Page.navigate", { url: page.startsWith("http") ? page : "file://" + path.resolve(page) });
+  const url = page.startsWith("http") ? page : "file://" + path.resolve(page);
+  await send("Page.navigate", { url });
   let status = "";
   for (let i = 0; i < 100 && !/^ready/.test(status); i++) {
     await sleep(100);
@@ -132,9 +134,19 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   console.log(`empty values: rows ${JSON.stringify(emptyRows)}: ${emptyOK}`);
   const typedOK = emptyOK && certHidden && /reads TOKEN as/.test(explainTyped) && !leakBefore && !leakAfterRuns && shownAfter && /SAT|IMPOSSIBLE|UNDECIDED/.test(proveText) && /download/.test(splitText);
   if (shot) fs.writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot", { captureBeyondViewport: true })).result.data, "base64"));
+  // A browser without DecompressionStream: the status pill says why, instead of staying on "loading".
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "delete globalThis.DecompressionStream" });
+  await send("Page.navigate", { url });
+  let noInflate = "";
+  for (let i = 0; i < 100 && !/^not started/.test(noInflate); i++) {
+    await sleep(100);
+    noInflate = (await evaluate("document.getElementById('status') && document.getElementById('status').textContent")) || "";
+  }
+  const noInflateOK = noInflate === "not started: this browser has no DecompressionStream to unpack the module";
+  console.log(`without DecompressionStream: ${noInflate}: ${noInflateOK}`);
   console.log(`status: ${status} (${wall} ms wall from navigate); table rows: ${rows}; banner: ${JSON.stringify(banner)}`);
   console.log(`csp: ${csp}`);
   console.log(`${blocked}; requests while loading: ${loaded.length} ${JSON.stringify(loaded)}`);
-  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && /real code and model agree/.test(agree) && explainOK && phoneOK && certOK && typedOK;
+  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && /real code and model agree/.test(agree) && explainOK && phoneOK && certOK && typedOK && noInflateOK;
   done(ok ? 0 : 1, ok ? "PASS" : "FAIL");
 })().catch((e) => done(1, "FAIL " + e.message));

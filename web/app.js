@@ -114,7 +114,7 @@ function renderAgreement(a, l) {
   let h = '<p class="agree">' + ICON.ok + "<span><strong>real code and model agree</strong> on this file for " + agree.length + " of " + REAL.length + " real-code readers";
   if (agree.length) h += " (" + agree.map((r) => esc(LABEL[r])).join(", ") + ")";
   if (abstain.length) h += "; the model abstains for " + abstain.map((r) => esc(LABEL[r])).join(", ") + " (it says unknown, never a guess)";
-  return h + ". Recorded runs of the real programs: " + n(l.mismatches) + " model mismatches on " + n(l.realCases) + " real cases.</span></p>";
+  return h + ". " + n(l.mismatches) + " model mismatches on " + n(l.realCases) + " committed records.</span></p>";
 }
 
 // renderBanner: a red banner when real code and model disagree (not when the model abstains).
@@ -279,7 +279,7 @@ function renderFix(f, show, base) {
 function renderEvidence(l) {
   if (l.familyA === undefined) return "";
   const n = (x) => Number(x).toLocaleString("en-US");
-  return "<li><strong>" + n(l.familyA) + "</strong> values of up to five hostile characters, each read by all seven real programs: the models disagree with <strong>" + n(l.allMismatches) + "</strong> readings.</li>" +
+  return "<li>All <strong>" + n(l.familyA) + "</strong> values of up to five hostile characters, each read by all seven real programs: the models disagree with <strong>" + n(l.allMismatches) + "</strong> readings.</li>" +
     "<li><strong>" + n(l.proverRead) + "</strong> lines the prover found, read back by the real programs: <strong>" + n(l.proverDiffer) + "</strong> differ.</li>" +
     "<li>Every <em>impossible</em> answer comes with a certificate that an independent checker re-verifies.</li>";
 }
@@ -290,7 +290,7 @@ function ledgerNotes(l) {
     modelNote: (r) =>
       l.matched && l.matched[r] !== undefined
         ? "matched " + n(l.matched[r]) + " real readings"
-        : n(l.mismatches) + " mismatches on " + n(l.realCases) + " real cases" + (l.unknown && l.unknown[r] !== undefined ? ", " + n(l.unknown[r]) + " unknown" : ""),
+        : n(l.mismatches) + " mismatches on " + n(l.realCases) + " committed records" + (l.unknown && l.unknown[r] !== undefined ? ", " + n(l.unknown[r]) + " unknown" : ""),
   };
 }
 
@@ -299,7 +299,7 @@ if (typeof module !== "undefined") {
 }
 
 // ---- browser wiring below: runs only in the page ----
-if (typeof document !== "undefined") boot();
+if (typeof document !== "undefined") boot().catch((e) => (document.getElementById("status").textContent = "not started: " + e.message));
 
 async function boot() {
   const $ = (id) => document.getElementById(id);
@@ -321,6 +321,7 @@ async function boot() {
       next.focus();
     });
   });
+  if (typeof DecompressionStream !== "function") throw new Error("this browser has no DecompressionStream to unpack the module");
   const gz = unb64(DATA.wasm);
   const wasm = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   const go = new Go();

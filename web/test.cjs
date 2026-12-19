@@ -69,7 +69,7 @@ function hostileFixtures(dir, rel = "") {
   if (pwHTML.split("npm-dotenv/unquoted").length - 1 !== 1 || (pwHTML.match(/lib\/main\.js#L8"/g) || []).length !== 3) fail("renderExplain: a rule's text should come once per reader");
   const agreeHTML = app.renderAgreement(a, { realCases: 8631, mismatches: 0 });
   console.log("agreement badge on demo.env: " + agreeHTML.replace(/<[^>]+>/g, ""));
-  if (!agreeHTML.includes("real code and model agree") || !agreeHTML.includes("0 model mismatches on 8,631 real cases")) fail("agreement badge: " + agreeHTML);
+  if (!agreeHTML.includes("real code and model agree") || !agreeHTML.includes("0 model mismatches on 8,631 committed records")) fail("agreement badge: " + agreeHTML);
 
   // 2. real code vs model on every hostile fixture
   const dir = path.join(root, "testdata", "hostile");
