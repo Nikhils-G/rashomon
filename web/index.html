@@ -4,99 +4,266 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Rashomon: one .env, seven readers</title>
 <link rel="icon" href="data:,">
 <style>
-:root { --fg: #1a1a1a; --muted: #4a4a4a; --line: #c8c8c8; --bg: #fff; --soft: #f3f3f3; --real: #0b5394; --model: #5b3a8c; --bad: #a00000; }
+:root {
+  color-scheme: light;
+  --bg: #FAF9F5; --card: #FFFFFF; --well: #F3F1EA; --fg: #141413; --muted: #5E5D59; --line: #E8E6DC; --line2: #D5D2C6;
+  --clay: #D97757; --clay-hi: #C96A4B; --on-clay: #141413; --accent: #A9502F; --ring: #C4623F; --real-bg: #FBF0EB;
+  --soft: #F0EEE6; --soft-fg: #4A4945; --warn-bg: #FBEFD2; --warn: #6B4205; --warn-icon: #9A5B00;
+  --ok-bg: #EAF3E6; --ok: #24502A; --ok-line: #C9DEC0; --ok-icon: #2F7A37;
+  --bad-bg: #FCE8E6; --bad: #8A1C1C; --bad-line: #D64541; --bug: #B42318;
+  /* one tint per group of identical bytes in a row (seven readers, so at most seven groups) */
+  --g1: #E3ECF6; --g1-fg: #1E3A5F; --g2: #F6E5DD; --g2-fg: #6B2E17; --g3: #ECE6F5; --g3-fg: #3D2A63; --g4: #E5EDE0; --g4-fg: #2F4325;
+  --g5: #DDEFEC; --g5-fg: #1D4A44; --g6: #F5E1E8; --g6-fg: #5E2238; --g7: #EFE8D6; --g7-fg: #4D3F1C;
+  --shadow: 0 1px 2px rgba(20,20,19,.04), 0 4px 16px rgba(20,20,19,.04);
+  --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #262624; --card: #30302E; --well: #1F1E1D; --fg: #F5F4EE; --muted: #C2C0B6; --line: #3E3E38; --line2: #55554D;
+    --clay-hi: #E08A6D; --accent: #E08A6D; --ring: #D97757; --real-bg: #3A2B25;
+    --soft: #3A3A36; --soft-fg: #DAD8CE; --warn-bg: #4A3814; --warn: #F6DFA6; --warn-icon: #F2C46B;
+    --ok-bg: #223620; --ok: #C3E5B8; --ok-line: #35532F; --ok-icon: #8FD17E;
+    --bad-bg: #4D1F1B; --bad: #FFD7D1; --bad-line: #E5534B; --bug: #FF9C8F;
+    --g1: #22344A; --g1-fg: #D3E3F7; --g2: #4A2D22; --g2-fg: #F7D9CC; --g3: #372C4C; --g3-fg: #E3D9F7; --g4: #2B3A26; --g4-fg: #D6E6CC;
+    --g5: #1F3B37; --g5-fg: #CDEBE6; --g6: #472634; --g6-fg: #F5D3DF; --g7: #3F3721; --g7-fg: #EDE2C4;
+    --shadow: 0 1px 2px rgba(0,0,0,.18), 0 4px 16px rgba(0,0,0,.16);
+  }
+}
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 1200px; padding: 1rem 1.25rem 3rem; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); background: var(--bg); }
-h1 { font-size: 1.5rem; margin: .25rem 0; } h2 { font-size: 1.15rem; margin: 1.75rem 0 .5rem; } h4 { margin: .5rem 0; font-size: 1rem; }
-p { margin: .4rem 0; } .note { color: var(--muted); font-size: .85em; }
-code, pre, textarea { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-textarea { width: 100%; min-height: 9rem; padding: .5rem; border: 1px solid #767676; border-radius: 4px; }
-select, button, input { font: inherit; }
-button { padding: .3rem .8rem; border: 1px solid #333; border-radius: 4px; background: var(--soft); color: var(--fg); cursor: pointer; }
-button:hover { background: #e2e2e2; }
-:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
-.row { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; margin: .5rem 0; }
-.table-wrap { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
-caption { text-align: left; font-weight: 600; padding: .25rem 0; }
-th, td { border: 1px solid var(--line); padding: .35rem .5rem; text-align: left; vertical-align: top; }
-thead th { background: var(--soft); white-space: nowrap; }
-tfoot th, tfoot td { background: var(--soft); }
-.tag { display: block; font-size: .7rem; font-weight: 700; letter-spacing: .04em; margin-top: .15rem; }
-.tag.real { color: var(--real); } .tag.model { color: var(--model); }
-th .note { display: block; font-weight: 400; white-space: normal; max-width: 11rem; }
-.val { background: var(--soft); padding: 0 .15rem; word-break: break-all; }
-.differs { color: var(--bad); font-size: .8em; font-weight: 600; }
-.bug { color: var(--bad); font-weight: 600; }
-.banner { border: 2px solid var(--bad); background: #fde8e8; color: var(--bad); padding: .6rem .8rem; border-radius: 4px; margin: .75rem 0; }
-.banner ul { margin: .25rem 0 0; }
-.cmds td code { white-space: pre-wrap; word-break: break-all; }
-pre { background: var(--soft); padding: .5rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
-fieldset { border: 1px solid var(--line); border-radius: 4px; margin: .5rem 0; }
-fieldset label { white-space: nowrap; margin-right: .6rem; }
-.file { border-top: 1px solid var(--line); margin-top: .5rem; }
-.legend { font-size: .85em; color: var(--muted); }
-.legend .tag { display: inline; margin: 0 .2rem 0 0; }
-.agree { border: 1px solid #0a6b2c; background: #e6f4ea; color: #0a6b2c; padding: .4rem .7rem; border-radius: 4px; margin: .5rem 0; }
-.causes { margin: 0; padding-left: 1rem; } .causes li { margin: .15rem 0; }
-.what { font-weight: 600; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--sans); }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+h1, h2, .mark, caption { font-family: var(--serif); font-weight: 500; letter-spacing: -.01em; }
+h1 { font-size: 40px; line-height: 1.1; letter-spacing: -.02em; margin: 22px 0 6px; }
+h2 { font-size: 24px; line-height: 1.25; margin: 0 0 6px; }
+h4 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+p { margin: 0 0 10px; }
+code, pre, textarea { font-family: var(--mono); font-size: 13px; }
+a { color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.note { color: var(--muted); font-size: 14px; }
 [hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* top bar */
+.bar { border-bottom: 1px solid var(--line); }
+.bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 48px; padding-top: 6px; padding-bottom: 6px; }
+.mark { font-size: 22px; line-height: 1.2; }
+.sub { color: var(--muted); font-size: 14px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.pill { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; margin: 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 12.5px; line-height: 1.3; }
+.pill code { font-size: 12px; color: var(--fg); min-width: 7ch; }
+
+/* intro */
+.lede { color: var(--muted); max-width: 52rem; margin-bottom: 12px; }
+.lede code { font-size: 14px; color: var(--fg); }
+.legend { color: var(--muted); font-size: 13px; line-height: 1.5; margin-bottom: 10px; }
+.tag { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 999px; font: 600 11.5px/1 var(--sans); letter-spacing: .01em; white-space: nowrap; vertical-align: 1px; }
+.tag.real { color: var(--accent); background: var(--real-bg); box-shadow: inset 0 0 0 1px rgba(217,119,87,.4); }
+.tag.model { color: var(--muted); background: var(--soft); }
+.legend .tag { margin-right: 4px; }
+
+/* verdict callouts and table: heights of the demo.env render reserved, so the first render does not push the page */
+.verdict { display: flow-root; min-height: 70px; }
+.agree, .banner { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px; padding: 8px 14px; border-radius: 12px; font-size: 14px; line-height: 1.5; }
+.agree { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-line); }
+.agree .icon { color: var(--ok-icon); }
+.banner { background: var(--bad-bg); color: var(--bad); border: 2px solid var(--bad-line); font-size: 15px; }
+.banner .icon { color: var(--bug); }
+.banner ul { margin: 4px 0 0; padding-left: 18px; }
+.icon { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+
+/* cards */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.table-card { overflow: hidden; }
+.table-wrap { overflow-x: auto; }
+#table:empty { min-height: 512px; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; }
+th, td { text-align: left; vertical-align: top; }
+caption { text-align: left; font-size: 17px; line-height: 1.3; padding: 11px 16px 2px; }
+
+/* readings table */
+#table table { table-layout: fixed; min-width: 900px; }
+#table th, #table td { padding: 7px 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
+#table th:first-child { padding-left: 16px; width: 7.25rem; }
+#table tr > :last-child { padding-right: 14px; }
+#table thead th { font-weight: 600; line-height: 1.3; padding-top: 6px; border-bottom-color: var(--line2); }
+#table thead .tag { display: flex; width: max-content; margin-top: 4px; }
+#table thead .note { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 400; line-height: 1.25; }
+#table tbody th { font-weight: 400; }
+#table tbody th code { font-size: 13px; overflow-wrap: anywhere; }
+#table td > .note { margin: 2px 0 0 2px; font-size: 12px; line-height: 1.4; }
+#table tfoot th, #table tfoot td { background: var(--well); border-bottom: 0; }
+#table tfoot .chip.plain { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.differs { display: block; margin-top: 2px; color: var(--accent); font-size: 12px; font-weight: 600; }
+.bug { color: var(--bug); font-weight: 600; font-size: 12.5px; margin-top: 4px; }
+.empty { padding: 4px 16px 14px; }
+.chip { position: relative; display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 7px; background: var(--soft); color: var(--soft-fg); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.chip .val { font-size: 12.5px; line-height: 1.4; color: inherit; word-break: break-all; }
+/* the word "value" stays for screen readers; the quoted mono chip already says it */
+.vw { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.chip .icon { width: 13px; height: 13px; margin: 0 4px 0 0; vertical-align: -2px; color: var(--warn-icon); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.g0 { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line2); }
+.chip.g1 { background: var(--g1); color: var(--g1-fg); } .chip.g2 { background: var(--g2); color: var(--g2-fg); }
+.chip.g3 { background: var(--g3); color: var(--g3-fg); } .chip.g4 { background: var(--g4); color: var(--g4-fg); }
+.chip.g5 { background: var(--g5); color: var(--g5-fg); } .chip.g6 { background: var(--g6); color: var(--g6-fg); }
+.chip.g7 { background: var(--g7); color: var(--g7-fg); }
+
+/* controls */
+button, select, input, textarea { font: inherit; color: inherit; }
+button { min-height: 44px; padding: 0 18px; border: 1px solid var(--line2); border-radius: 999px; background: var(--card); color: var(--fg); font-size: 15px; font-weight: 500; cursor: pointer; transition: background-color .15s, border-color .15s; }
+button:hover { background: var(--well); border-color: var(--muted); }
+button.primary { background: var(--clay); border-color: var(--clay); color: var(--on-clay); font-weight: 600; }
+button.primary:hover { background: var(--clay-hi); border-color: var(--clay-hi); }
+select { min-height: 44px; max-width: 100%; min-width: 0; padding: 0 10px; border: 1px solid var(--line2); border-radius: 12px; background: var(--card); color: var(--fg); font-size: 15px; cursor: pointer; }
+select:hover { border-color: var(--muted); }
+input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--clay); cursor: pointer; }
+.field { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.field > label, .row > label { color: var(--muted); font-size: 14px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 14px 0; }
+.toggle, fieldset label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 999px; font-size: 14.5px; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.toggle:hover, fieldset label:hover { border-color: var(--muted); }
+fieldset label:has(input:checked), .toggle:has(input:checked) { background: var(--real-bg); border-color: var(--clay); }
+fieldset { border: 0; margin: 14px 0; padding: 0; min-width: 0; }
+fieldset label { margin: 0 4px 8px 0; }
+legend { padding: 0; margin-bottom: 8px; color: var(--muted); font-size: 14px; }
+
+/* composer */
+.section { margin-top: 44px; }
+.composer { margin-top: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); }
+.composer:has(textarea:focus) { border-color: var(--clay); outline: 2px solid var(--ring); outline-offset: 2px; }
+.composer > label { display: block; padding: 14px 20px 0; color: var(--muted); font-size: 13px; }
+.composer textarea { display: block; width: 100%; min-height: 11rem; padding: 6px 20px 14px; border: 0; outline: none; resize: vertical; background: transparent; color: var(--fg); font: 14px/1.6 var(--mono); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px 12px 16px; border-top: 1px solid var(--line); }
+.toolbar .field { flex: 0 1 auto; }
+.toolbar select { width: 25rem; }
+.toolbar .end { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+
+/* tools: pill tabs over one panel */
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 44px 0 14px; }
+[role=tab][aria-selected=true] { background: var(--clay); border-color: var(--clay); color: var(--on-clay); font-weight: 600; }
+.panel { padding: 24px 24px 20px; }
+.panel > p, .panel > .note { max-width: 44rem; }
+.out { min-height: 2rem; }
+#explain-out table, .cmds { margin-top: 6px; }
+#explain-out caption, .cmds caption { padding: 0 0 10px; font-size: 17px; }
+#explain-out th, #explain-out td, .cmds th, .cmds td { padding: 12px 12px 12px 0; border-top: 1px solid var(--line); }
+#explain-out tbody th { width: 11rem; font-weight: 600; font-size: 14.5px; }
+#explain-out tbody th .tag { display: flex; width: max-content; max-width: 100%; margin-top: 6px; white-space: normal; height: auto; min-height: 20px; padding: 3px 8px; line-height: 1.2; }
+.causes { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.causes li { margin: 6px 0 0; padding-left: 12px; border-left: 2px solid var(--line); }
+.causes code { font-size: 12.5px; }
+.causes .note { font-size: 13px; margin-top: 2px; }
+.what { font-weight: 600; }
+.cmds th { width: 9.5rem; font-weight: 600; font-size: 14.5px; white-space: nowrap; }
+.cmds td code { white-space: pre-wrap; word-break: break-all; font-size: 12.5px; line-height: 1.6; }
+pre { margin: 8px 0 12px; padding: 12px 14px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; background: var(--well); border: 1px solid var(--line); border-radius: 12px; font-size: 13px; line-height: 1.55; }
+.out ul { padding-left: 20px; }
+.file { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.file button { margin-bottom: 6px; }
+
+footer { margin-top: 64px; border-top: 1px solid var(--line); }
+footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
+
+@media (max-width: 640px) {
+  .wrap { padding: 0 16px; }
+  .bar .wrap { gap: 4px 10px; }
+  .verdict { min-height: 133px; }
+  #table:empty { min-height: 551px; }
+  .pills { margin-left: 0; }
+  h1 { font-size: 30px; margin-top: 22px; }
+  h2 { font-size: 22px; }
+  .panel { padding: 18px 16px 16px; border-radius: 14px; }
+  .toolbar { padding: 10px 12px 12px; }
+  .toolbar .field, .toolbar select { width: 100%; flex: 1 1 100%; }
+  .toolbar .end { margin-left: auto; }
+  #explain-out table, #explain-out tbody, #explain-out tr, #explain-out th, #explain-out td { display: block; width: auto; }
+  #explain-out tbody th { padding-bottom: 0; }
+  #explain-out tbody td { border-top: 0; padding-top: 8px; }
+  .cmds th { width: 7rem; white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<header>
-<h1>Rashomon: one .env, seven readers</h1>
-<p>Seven programs read the same <code>.env</code> file, and they do not agree. The table is what each one reads from the example below; edit it, or pick another. Nothing leaves this page: it makes no network request.</p>
-<p id="status" class="note" role="status">loading (about 2 MB): the WebAssembly module...</p>
-</header>
-<main>
-<div class="row">
-<label for="example">Example</label>
-<select id="example"></select>
-<span id="show-wrap" hidden><input type="checkbox" id="show"> <label for="show">show values</label></span>
-<button type="button" id="download-case" hidden>download case.env</button>
+<header class="bar">
+<div class="wrap">
+<span class="mark">Rashomon</span>
+<span class="sub">what each program reads from a .env file</span>
+<span class="pills"><span id="status" class="pill" role="status">loading (about 2 MB): the WebAssembly module...</span><span class="pill">offline after load</span><span class="pill">commit <code id="commit-pill"></code></span></span>
 </div>
-<p class="legend"><span class="tag real">REAL CODE</span> the upstream parser runs in this page (npm dotenv, compose, docker run); a disagreement with our model shows a red banner. <span class="tag model">MODEL</span> our model of the program, checked against its recorded real readings (python-dotenv, node --env-file, bash, systemd).</p>
-<div id="banner"></div>
-<div id="agree"></div>
-<div id="table" class="table-wrap" aria-live="polite"></div>
+</header>
+<main class="wrap">
+<h1>One .env, seven readers</h1>
+<p class="lede">Seven programs read the same <code>.env</code> file, and they do not agree. The table is what each one reads from the example below; edit it, or pick another. Nothing leaves this page: it makes no network request.</p>
+<p class="legend"><span class="tag real">real code</span> the upstream parser runs in this page (npm dotenv, compose, docker run); a disagreement with our model shows a red banner. <span class="tag model">model</span> our model of the program, checked against its recorded real readings (python-dotenv, node --env-file, bash, systemd).</p>
+<div class="verdict"><div id="banner"></div><div id="agree"></div></div>
+<div class="card table-card"><div id="table" class="table-wrap" aria-live="polite"></div></div>
 
-<h2>Why: one key, rule by rule</h2>
-<div class="row"><label for="explain-key">key</label> <select id="explain-key"></select></div>
-<p class="note">For each reader: the model's events for this key, each with the upstream rule it follows and a link to that source line (the same as <code>rashomon explain FILE --key K</code>). Byte ranges count from the start of the value.</p>
-<div id="explain-out" class="table-wrap" aria-live="polite"></div>
-
-<h2>Edit the input</h2>
+<section class="section" aria-labelledby="edit-h">
+<h2 id="edit-h">Edit the input</h2>
 <p class="note">Built-in examples are fake data, so their values are shown. Anything you type stays hidden until you tick "show values". Typed line endings become LF (browsers normalise text areas).</p>
-<label for="src" class="note">.env file</label>
+<div class="composer">
+<label for="src">.env file</label>
 <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+<div class="toolbar">
+<span class="field"><label for="example">Example</label><select id="example"></select></span>
+<label id="show-wrap" class="toggle" hidden><input type="checkbox" id="show"> show values</label>
+<span class="end"><button type="button" id="download-case" hidden>download case.env</button><button type="button" id="read" class="primary">Read</button></span>
+</div>
+</div>
+</section>
 
-<h2>Reproduce on your machine</h2>
-<div id="reproduce"></div>
+<div class="tabs" role="tablist" aria-label="Tools">
+<button type="button" role="tab" id="tab-explain" aria-controls="panel-explain" aria-selected="true">Explain</button>
+<button type="button" role="tab" id="tab-prove" aria-controls="panel-prove" aria-selected="false" tabindex="-1">Prove</button>
+<button type="button" role="tab" id="tab-fix" aria-controls="panel-fix" aria-selected="false" tabindex="-1">Fix and split</button>
+<button type="button" role="tab" id="tab-reproduce" aria-controls="panel-reproduce" aria-selected="false" tabindex="-1">Reproduce</button>
+</div>
 
+<section class="card panel" id="panel-explain" role="tabpanel" aria-labelledby="tab-explain">
+<h2>Why: one key, rule by rule</h2>
+<p class="note">For each reader: the model's events for this key, each with the upstream rule it follows and a link to that source line (the same as <code>rashomon explain FILE --key K</code>). Byte ranges count from the start of the value.</p>
+<div class="row"><span class="field"><label for="explain-key">key</label><select id="explain-key"></select></span></div>
+<div id="explain-out" class="table-wrap out" aria-live="polite"></div>
+</section>
+
+<section class="card panel" id="panel-prove" role="tabpanel" aria-labelledby="tab-prove" hidden>
 <h2>Prove</h2>
 <p>Find one line that every chosen reader reads as the value the truth reader reads, or prove that none exists.</p>
 <div class="row">
-<label for="prove-key">key</label> <select id="prove-key"></select>
-<label for="prove-as">truth reader</label> <select id="prove-as"></select>
-<label for="prove-limit">search limit</label> <select id="prove-limit"><option value="5000">5,000 states</option><option value="20000" selected>20,000 states</option><option value="100000">100,000 states</option></select>
+<span class="field"><label for="prove-key">key</label><select id="prove-key"></select></span>
+<span class="field"><label for="prove-as">truth reader</label><select id="prove-as"></select></span>
+<span class="field"><label for="prove-limit">search limit</label><select id="prove-limit"><option value="5000">5,000 states</option><option value="20000" selected>20,000 states</option><option value="100000">100,000 states</option></select></span>
 </div>
 <p class="note">The search runs in this tab at about 1,000 states per second and the page waits for it. At the limit the answer is UNDECIDED, never a guess.</p>
 <fieldset id="prove-for"><legend>readers the line must work for</legend></fieldset>
-<div class="row"><button type="button" id="prove-run">prove</button><button type="button" id="prove-cert" hidden>download certificate (it reveals the value)</button></div>
-<div id="prove-out" aria-live="polite"></div>
+<div class="row"><button type="button" id="prove-run" class="primary">prove</button><button type="button" id="prove-cert" hidden>download certificate (it reveals the value)</button></div>
+<div id="prove-out" class="out" aria-live="polite"></div>
+</section>
 
+<section class="card panel" id="panel-fix" role="tabpanel" aria-labelledby="tab-fix" hidden>
 <h2>Fix and split</h2>
 <p>Rewrite the file so every chosen reader reads every key as the truth reader does (fix), or give them the fewest files that work (split).</p>
-<div class="row"><label for="fix-as">truth reader</label> <select id="fix-as"></select></div>
+<div class="row"><span class="field"><label for="fix-as">truth reader</label><select id="fix-as"></select></span></div>
 <fieldset id="fix-for"><legend>readers the file must work for</legend></fieldset>
-<div class="row"><button type="button" id="fix-run">fix</button><button type="button" id="split-run">split</button></div>
-<div id="fix-out" aria-live="polite"></div>
+<div class="row"><button type="button" id="fix-run" class="primary">fix</button><button type="button" id="split-run">split</button></div>
+<div id="fix-out" class="out" aria-live="polite"></div>
+</section>
+
+<section class="card panel" id="panel-reproduce" role="tabpanel" aria-labelledby="tab-reproduce" hidden>
+<h2>Reproduce on your machine</h2>
+<div id="reproduce" class="table-wrap"></div>
+</section>
 </main>
-<footer><p class="note">Rashomon. Real code: compose-go v2.9.1 (Apache-2.0), docker/cli v29.1.3 (Apache-2.0) with logrus v1.9.0 (MIT), npm dotenv 18.0.10 parse() (BSD-2-Clause, Copyright (c) 2015 Scott Motte; licence text in the page source). Go runtime glue wasm_exec.js (BSD-3-Clause, The Go Authors). Built from commit <span id="commit">/*COMMIT*/</span>.</p></footer>
+<footer><div class="wrap"><p class="note">Rashomon. Real code: compose-go v2.9.1 (Apache-2.0), docker/cli v29.1.3 (Apache-2.0) with logrus v1.9.0 (MIT), npm dotenv 18.0.10 parse() (BSD-2-Clause, Copyright (c) 2015 Scott Motte; licence text in the page source). Go runtime glue wasm_exec.js (BSD-3-Clause, The Go Authors). Built from commit <span id="commit">/*COMMIT*/</span>.</p></div></footer>
 <script>/*WASM_EXEC*/</script>
 <script>/*DOTENV*/</script>
 <script>/*DATA*/</script>

@@ -84,8 +84,23 @@ const same = (a, b) => a.status === b.status && (a.value_b64 || "") === (b.value
 function cellText(c, tags, show) {
   if (c.status !== "value") return esc(WORDS[c.status] || c.status);
   const n = unb64(c.value_b64).length;
-  if (show) return 'value <code class="val">"' + esc(c.value) + '"</code>';
+  if (show) return '<span class="vw">value </span><code class="val">"' + esc(c.value) + '"</code>';
   return "value #" + tags.indexOf(c.value_b64) + ", " + n + (n === 1 ? " byte" : " bytes");
+}
+
+// Inline SVG icons: the CSP allows no images.
+const ICON = {
+  warn: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.9 14.8 14H1.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.3v3.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.9" r=".9" fill="currentColor"/></svg>',
+  ok: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m5.2 8.3 1.9 1.9 3.8-4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bad: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.6v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.1" r=".9" fill="currentColor"/></svg>',
+};
+
+// chip: a reading as a tinted chip. Values share the tint of their "value #n"
+// group (equal bytes look equal); a command or a refusal gets the warning tint.
+function chip(c, tags, show) {
+  const warn = ["exec", "refused", "env-refused"].includes(c.status);
+  const cls = c.status === "value" ? "g" + tags.indexOf(c.value_b64) : warn ? "warn" : "plain";
+  return '<span class="chip ' + cls + '">' + (warn ? ICON.warn : "") + cellText(c, tags, show) + "</span>";
 }
 
 // renderAgreement: the green badge when no REAL CODE reader disagrees with
@@ -96,10 +111,10 @@ function renderAgreement(a, l) {
   const agree = REAL.filter((r) => a.real[r].agree && !a.real[r].abstain);
   const abstain = REAL.filter((r) => a.real[r].abstain);
   const n = (x) => Number(x).toLocaleString("en-US");
-  let h = '<p class="agree"><strong>real code and model agree</strong> on this file for ' + agree.length + " of " + REAL.length + " real-code readers";
+  let h = '<p class="agree">' + ICON.ok + "<span><strong>real code and model agree</strong> on this file for " + agree.length + " of " + REAL.length + " real-code readers";
   if (agree.length) h += " (" + agree.map((r) => esc(LABEL[r])).join(", ") + ")";
   if (abstain.length) h += "; the model abstains for " + abstain.map((r) => esc(LABEL[r])).join(", ") + " (it says unknown, never a guess)";
-  return h + ". Recorded runs of the real programs: " + n(l.mismatches) + " model mismatches on " + n(l.realCases) + " real cases.</p>";
+  return h + ". Recorded runs of the real programs: " + n(l.mismatches) + " model mismatches on " + n(l.realCases) + " real cases.</span></p>";
 }
 
 // renderBanner: a red banner when real code and model disagree (not when the model abstains).
@@ -107,7 +122,7 @@ function renderBanner(a) {
   const bad = REAL.filter((r) => !a.real[r].abstain && !a.real[r].agree);
   if (!bad.length) return "";
   const items = bad.map((r) => "<li>" + esc(LABEL[r]) + ": " + a.real[r].differ.map((k) => "<code>" + esc(k) + "</code>").join(", ") + "</li>").join("");
-  return '<div class="banner" role="alert"><strong>model and real code disagree: this is a bug in Rashomon</strong><ul>' + items + "</ul></div>";
+  return '<div class="banner" role="alert">' + ICON.bad + "<div><strong>model and real code disagree: this is a bug in Rashomon</strong><ul>" + items + "</ul></div></div>";
 }
 
 function renderTable(a, show, ledger) {
@@ -115,8 +130,8 @@ function renderTable(a, show, ledger) {
   let h = '<table><caption>How each reader reads each key</caption><thead><tr><th scope="col">key</th>';
   for (const r of READERS) {
     const tag = REAL.includes(r)
-      ? '<span class="tag real">REAL CODE</span>'
-      : '<span class="tag model">MODEL</span><span class="note">' + esc(ledger.modelNote(r)) + "</span>";
+      ? '<span class="tag real">real code</span>'
+      : '<span class="tag model">model</span><span class="note">' + esc(ledger.modelNote(r)) + "</span>";
     h += '<th scope="col">' + esc(LABEL[r]) + tag + "</th>";
   }
   h += "</tr></thead><tbody>";
@@ -128,9 +143,9 @@ function renderTable(a, show, ledger) {
     h += '<tr><th scope="row"><code>' + esc(k.key) + "</code>" + (differ ? ' <span class="differs">readers differ</span>' : "") + "</th>";
     row.forEach((c, i) => {
       const r = READERS[i];
-      let t = cellText(c, tags, show);
+      let t = chip(c, tags, show);
       if (REAL.includes(r) && !a.real[r].abstain && !same(c, cells[k.key_b64][r])) {
-        t += '<div class="bug">model: ' + cellText(cells[k.key_b64][r], tags, show) + "</div>";
+        t += '<div class="bug">model: ' + chip(cells[k.key_b64][r], tags, show) + "</div>";
       } else if (REAL.includes(r)) {
         t += '<div class="note">' + (a.real[r].abstain ? "model abstains" : "model agrees") + "</div>";
       }
@@ -138,7 +153,6 @@ function renderTable(a, show, ledger) {
     });
     h += "</tr>";
   }
-  if (!a.report.keys.length) h += '<tr><td colspan="8">no reader sets any key</td></tr>';
   h += '</tbody><tfoot><tr><th scope="row">whole file</th>';
   for (const r of READERS) {
     let st;
@@ -148,9 +162,10 @@ function renderTable(a, show, ledger) {
     } else {
       st = a.report.file.readings.find((g) => g.readers.includes(r)).status;
     }
-    h += "<td>" + esc(WORDS[st]) + "</td>";
+    h += "<td>" + chip({ status: st }, [], false) + "</td>";
   }
-  return h + "</tr></tfoot></table>";
+  // The table stays a plain grid (no colspan), so the empty case is a note under it.
+  return h + "</tr></tfoot></table>" + (a.report.keys.length ? "" : '<p class="note empty">no reader sets any key</p>');
 }
 
 // commands: how to reproduce one reader's reading on your machine. They read
@@ -210,8 +225,8 @@ function renderExplain(d, show) {
   for (const r of d.readings) if (r.status === "value" && !tags.includes(r.value_b64)) tags.push(r.value_b64);
   let h = "<table><caption>Why each reader reads <code>" + esc(d.key) + "</code> as it does</caption><tbody>";
   for (const r of d.readings) {
-    const tag = REAL.includes(r.reader) ? '<span class="tag real">REAL CODE (rules: our model)</span>' : '<span class="tag model">MODEL</span>';
-    h += '<tr><th scope="row">' + esc(LABEL[r.reader] || r.reader) + tag + "</th><td>" + cellText(r, tags, show) + '<ul class="causes">';
+    const tag = REAL.includes(r.reader) ? '<span class="tag real">real code (rules: our model)</span>' : '<span class="tag model">model</span>';
+    h += '<tr><th scope="row">' + esc(LABEL[r.reader] || r.reader) + tag + "</th><td>" + chip(r, tags, show) + '<ul class="causes">';
     if (!r.causes.length) h += "<li>no line of the file assigns <code>" + esc(d.key) + "</code></li>";
     const told = {};
     for (const c of r.causes) {
@@ -267,6 +282,24 @@ if (typeof document !== "undefined") boot();
 async function boot() {
   const $ = (id) => document.getElementById(id);
   const t0 = performance.now();
+  $("commit-pill").textContent = $("commit").textContent;
+  // Tool tabs: one panel shown; arrow keys move between tabs (they work while the module loads).
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const pickTab = (tab) => tabs.forEach((t) => {
+    t.setAttribute("aria-selected", String(t === tab));
+    t.tabIndex = t === tab ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = t !== tab;
+  });
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => pickTab(tab));
+    tab.addEventListener("keydown", (ev) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+      if (!step) return;
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      pickTab(next);
+      next.focus();
+    });
+  });
   const gz = unb64(DATA.wasm);
   const wasm = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   const go = new Go();
@@ -340,6 +373,12 @@ async function boot() {
     timer = setTimeout(() => load(utf8($("src").value), "case.env", null), 150);
   });
   sel.addEventListener("change", pickExample);
+  // Read: what typing does, without waiting for the pause.
+  $("read").addEventListener("click", () => {
+    clearTimeout(timer);
+    if (sel.value === "typed") load(utf8($("src").value), "case.env", null);
+    else pickExample();
+  });
   $("show").addEventListener("change", render);
   $("explain-key").addEventListener("change", () => {
     runExplain();
