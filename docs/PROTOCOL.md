@@ -48,6 +48,8 @@ Every case is read twice:
 
 The **effect** of a file is what the reader returns, or for bash, the exported variables that changed. A key whose effect differs between env0 and env1 (value, or presence) gets kind `e` (Env). Keys that are identical in both get `v` (value) or `n` (present, no value: python-dotenv `None`).
 
+**bash's effect, and its blind spot.** bash returns nothing, so its harness compares the environment bash ends with against the one it was started with (`oracle/sh` `Effect`). Each slot of the worker first sources an empty file as its baseline. A name the baseline itself changes is one bash sets on its own (`PWD`, `OLDPWD`, `SHLVL`, `_`); for those the expected value is the baseline's, for every other name the case's starting value. A name is in the effect only when its final value differs from the expected one. So an assignment that sets a name to exactly the value it was expected to have is invisible: `SHLVL=1` when the baseline ends with `SHLVL=1`, or `K=v1_K` in env1, where `K` already holds `v1_K`. In env1 the second case then reads as "not set" while env0 reads the value, so the merged key is `e`. A model that reads the assignment as a plain value disagrees with such a record; family A cannot hit it (it assigns only `K`, and its symbols cannot spell `v1_K`), and no fixture of family D assigns `SHLVL`, `PWD` or `OLDPWD`.
+
 ## Harness wire format
 
 The driver (`oracle/run`, run as `go run ./oracle/run`) writes a **shard** directory:
@@ -119,7 +121,9 @@ The other harnesses only parse and never execute input.
 
 The driver runs every family twice (`-twice`; for A values of length 5 a spread sample, `-twice-every`) and requires identical readings. A case that differs between the two runs is quarantined and listed. It's never dropped silently.
 
-**`$$` in a single pass.** bash's `$$` is the shell's process id. Within one pass, env0 and env1 are read by different shells that can still get the same process id, so the real reading of a value holding `$$` can look fixed (`v`). Where a shard runs twice, a reading that differs between the runs becomes `e`, which is what the bash model says. A length-5 range runs only every tenth shard twice, so in the other shards a `$$` case can be recorded as `v` and then counts as a bash model mismatch. That is the cause of every bash mismatch the length-5 ledger fragments list (`internal/claims TestLen5MismatchesAreBashPid`).
+**`$$` in a single pass.** bash's `$$` is the shell's process id. Within one pass, env0 and env1 are read by different containers that hand out process ids in the same order, so with sandbox v1 the real reading of a value holding `$$` can look fixed (`v`). Where a shard runs twice, a reading that differs between the runs becomes `e`, which is what the bash model says. A length-5 range runs only every tenth shard twice, so in the other shards a `$$` case can be recorded as `v` and then counts as a bash model mismatch (`internal/claims TestLen5OnlyBashMismatches` checks that only bash has length-5 mismatches; which of them are `$$` cases is not checked case by case).
+
+Sandbox v2 removes the cause. Its env1 worker (`oracle/sh2/worker`, `burnPids`) starts and reaps 64 throwaway processes after each slot's baseline run, more than the few ids the Go runtime's own threads may take in one run and not the other, and one more before every env1 case, so the gap only grows. Every env1 shell then gets a process id other than the one the same case gets in env0, and a value holding `$$` reads as `e` in a single pass too. The throwaway processes are `/bin/true`, started by the worker itself, outside the exec blocker; no case content runs in them.
 
 ## Comparing a model with the records
 

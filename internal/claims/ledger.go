@@ -241,6 +241,14 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 	m["real-d-cases"] = int64(len(drecs))
 	m["edge-cases-differ"] = differ
 
+	size, err := CodeSize(root)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range size {
+		m[k] = v
+	}
+
 	f, err := corpus.FamilyF(filepath.Join(root, "demo.env"))
 	if err != nil {
 		return nil, err
@@ -282,6 +290,59 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 		}
 	}
 	return m, nil
+}
+
+// CodeSize counts the lines of the Go files of the root module outside
+// oracle/: code-lines (non-test files), code-test-lines (_test.go files) and
+// code-trusted-lines (the non-test files of reader/, prove/ and certcheck/,
+// the part an IMPOSSIBLE answer rests on, with the models). Each is rounded to
+// the nearest hundred, so an ordinary edit does not change ledger.json.
+// Hidden directories, testdata, node_modules and the private prep/ and work/
+// are skipped, as git does not hold them.
+func CodeSize(root string) (map[string]int64, error) {
+	var code, test, trusted int64
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			switch {
+			case rel == ".":
+			case strings.HasPrefix(d.Name(), "."), d.Name() == "testdata", d.Name() == "node_modules",
+				rel == "oracle", rel == "prep", rel == "work":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(rel, ".go") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		n := int64(bytes.Count(b, []byte("\n")))
+		switch dir := filepath.ToSlash(filepath.Dir(rel)); {
+		case strings.HasSuffix(rel, "_test.go"):
+			test += n
+		case dir == "reader" || dir == "prove" || dir == "certcheck":
+			trusted += n
+			code += n
+		default:
+			code += n
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Rounded so that ordinary edits do not move the README numbers: the
+	// whole code and the tests to the nearest thousand, the trusted core to
+	// the nearest hundred.
+	round := func(n, to int64) int64 { return (n + to/2) / to * to }
+	return map[string]int64{"code-lines": round(code, 1000), "code-test-lines": round(test, 1000), "code-trusted-lines": round(trusted, 100)}, nil
 }
 
 // maxLenA is the longest value length whose values are all in fragment a, or

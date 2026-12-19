@@ -1,3 +1,5 @@
+// Tests that hold README.md, CLAIMS.md, EDGE_CASES.md, ledger.json and
+// docs/ to what the records and the code say.
 package claims
 
 import (
@@ -415,6 +417,153 @@ func TestReadmeDemo(t *testing.T) {
 			if g, w := mask(strings.ReplaceAll(string(got), work, readmeDir)), mask(want); g != w {
 				t.Errorf("README console block drifted for %q:\n--- README\n%s--- now\n%s", line, w, g)
 			}
+		}
+	}
+}
+
+// claim: code-lines, code-test-lines, code-trusted-lines
+// TestCodeSizeCurrent is the fast part of TestLedgerCurrent: the line counts
+// in ledger.json are what CodeSize measures now.
+func TestCodeSizeCurrent(t *testing.T) {
+	ledger, err := LoadLedger(filepath.Join(root, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := CodeSize(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range size {
+		if ledger[k] != v {
+			t.Errorf("ledger.json says %s = %d, the code now has %d: run go run ./cmd/ledger", k, ledger[k], v)
+		}
+	}
+	if size["code-trusted-lines"] == 0 || size["code-trusted-lines"] >= size["code-lines"] {
+		t.Errorf("implausible sizes %v", size)
+	}
+}
+
+// TestCodeSizeCounts checks what CodeSize counts and skips, on a made-up tree.
+func TestCodeSizeCounts(t *testing.T) {
+	dir := t.TempDir()
+	lines := strings.Repeat("//\n", 1000)
+	for _, f := range []string{"reader/a.go", "prove/b.go", "x/c.go", "x/c_test.go", "x/y/d_test.go",
+		"oracle/e.go", ".claude/f.go", "x/testdata/g.go", "prep/h.go", "work/i.go", "x/notgo.txt"} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := CodeSize(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"code-lines": 3000, "code-test-lines": 2000, "code-trusted-lines": 2000}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %d, want %d", k, got[k], v)
+		}
+	}
+}
+
+// goPackageDirs lists every directory of the root module that holds a Go
+// file, test-only and build-tagged ones included. Directories under a nested
+// go.mod are other modules.
+func goPackageDirs(t *testing.T) []string {
+	t.Helper()
+	var dirs []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if p != root {
+			if n := d.Name(); strings.HasPrefix(n, ".") || n == "testdata" || n == "node_modules" || n == "prep" || n == "work" {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+		}
+		if gos, _ := filepath.Glob(filepath.Join(p, "*.go")); len(gos) > 0 && p != root {
+			rel, _ := filepath.Rel(root, p)
+			dirs = append(dirs, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dirs
+}
+
+// TestArchitectureNamesEveryPackage: docs/ARCHITECTURE.md names every Go
+// package directory of the root module, so a new package cannot go
+// undocumented.
+func TestArchitectureNamesEveryPackage(t *testing.T) {
+	arch := read(t, "docs/ARCHITECTURE.md")
+	dirs := goPackageDirs(t)
+	if len(dirs) < 10 {
+		t.Fatalf("found only %d package directories: %v", len(dirs), dirs)
+	}
+	for _, d := range dirs {
+		if !regexp.MustCompile("`" + regexp.QuoteMeta(d) + "/?`").MatchString(arch) {
+			t.Errorf("docs/ARCHITECTURE.md does not name the package directory `%s`", d)
+		}
+	}
+}
+
+// anchor is a link in docs/WALKTHROUGH.md: [`Name`](../path.go#L12).
+var anchor = regexp.MustCompile("\\[`([A-Za-z_][\\w.]*)`\\]\\(\\.\\./([\\w/]+\\.go)#L([0-9]+)\\)")
+
+// TestWalkthroughAnchors: every code anchor of docs/WALKTHROUGH.md points at a
+// code line (not a comment) of an existing file that holds the name it shows
+// (for Type.Method, the method name), and every test it names (`pkg TestName`) exists, so the
+// walkthrough cannot drift from the code unnoticed.
+func TestWalkthroughAnchors(t *testing.T) {
+	doc := read(t, "docs/WALKTHROUGH.md")
+	tests, _ := repoTests(t)
+	for _, m := range testRef.FindAllStringSubmatch(doc, -1) {
+		if !tests[m[1]+" "+m[2]] {
+			t.Errorf("docs/WALKTHROUGH.md names the test %s %s, which does not exist", m[1], m[2])
+		}
+	}
+	ms := anchor.FindAllStringSubmatch(doc, -1)
+	if len(ms) < 20 {
+		t.Fatalf("only %d code anchors in docs/WALKTHROUGH.md", len(ms))
+	}
+	// Every link into a Go file must be a checked anchor.
+	for _, l := range regexp.MustCompile(`\[[^]]*\]\(\.\./[^)]*\.go#L[0-9]+\)`).FindAllString(doc, -1) {
+		if !anchor.MatchString(l) {
+			t.Errorf("docs/WALKTHROUGH.md: %s is not of the form [`Name`](../file.go#L1)", l)
+		}
+	}
+	files := map[string][]string{}
+	for _, m := range ms {
+		name, file := m[1], m[2]
+		if i := strings.LastIndexByte(name, '.'); i >= 0 {
+			name = name[i+1:]
+		}
+		lines, ok := files[file]
+		if !ok {
+			lines = strings.Split(read(t, file), "\n")
+			files[file] = lines
+		}
+		n, _ := strconv.Atoi(m[3])
+		word := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+		if n < 1 || n > len(lines) || !word.MatchString(lines[n-1]) || strings.HasPrefix(strings.TrimSpace(lines[n-1]), "//") {
+			var at []string
+			for i, l := range lines {
+				if word.MatchString(l) && (strings.HasPrefix(l, "func") || strings.HasPrefix(l, "type") || strings.HasPrefix(l, "\t"+name) || strings.HasPrefix(l, "var") || strings.HasPrefix(l, "const")) {
+					at = append(at, strconv.Itoa(i+1))
+				}
+			}
+			t.Errorf("docs/WALKTHROUGH.md: %s line %d does not hold %s (declared or used at lines %s)", file, n, name, strings.Join(at, ", "))
 		}
 	}
 }

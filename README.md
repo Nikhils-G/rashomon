@@ -12,7 +12,7 @@ Code Olympics Winter 2026, Precision lane. Go, standard library only in the root
 go test -short ./...                       # about a minute with a warm build cache (56 s at GOMAXPROCS=2); about 4 minutes cold in golang:1.27 with --cpus 1
 go run ./cmd/rashomon selftest             # the models against the real readings embedded in the binary (a few seconds)
 go run ./cmd/rashomon check demo.env       # the five lines below, as the seven readers see them
-go run ./cmd/rashomon spot --n 100         # needs Docker and the pinned images: re-read 100 committed cases with the real programs
+go run ./cmd/rashomon spot --n 100         # re-read 100 committed cases with the real programs: needs Linux x86_64, Docker, the pinned images and more (see spot)
 ```
 
 The full `go test ./...` takes several minutes more on the same box (`cmd/rashomon` dominates): it also replays every committed real reading and digest, and runs the slow hostile-input and brute-force tests.
@@ -37,17 +37,17 @@ Every cell is what the real program read, from the committed records in `testdat
 
 In Kurosawa's 1950 film *Rashomon*, four people describe the same event. Each account is believable, and no two of them agree.
 
-A `.env` file gets the same treatment. Python, Node, Docker Compose, `docker run`, bash and systemd each read the same bytes and come away with a different story about what is inside. For example, `PASSWORD=p@ss#word$1` is read as three different passwords:
+A `.env` file gets the same treatment. Python, Node, Docker Compose, `docker run`, bash and systemd each read the same bytes and come away with a different story about what is inside. For example, `PASSWORD=p@ss#word$1` gets three different readings:
 
 | reader | value |
 |---|---|
 | python-dotenv, Compose, `docker run`, systemd | `p@ss#word$1` |
 | npm dotenv, `node --env-file` | `p@ss` |
-| bash | `p@ss#word` in a fresh shell, where `$1` is empty |
+| bash | depends on the environment: bash reads `$1` as the shell's first positional parameter, so the value depends on how the shell was started (the record shows it differs between the two environments) |
 
 ## What it does
 
-`rashomon` below is `go run ./cmd/rashomon`, or the binary from `go build ./cmd/rashomon` (add `-buildvcs=false` when git refuses the checkout, as it does for a bind mount owned by another user inside a container). Values are hidden by default: a value prints as its length and a fingerprint that is random per run, so equal values can be matched within one output and nowhere else. `--show-values` prints them, escaped. Values are only ever read from the file, never from the command line.
+`rashomon` below is `go run ./cmd/rashomon`, or the binary from `go build ./cmd/rashomon` (add `-buildvcs=false` when git refuses the checkout, as it does for a bind mount owned by another user inside a container). Values are hidden by default in every subcommand that reads a file (`check`, `prove`, `verify-cert`, `split`, `fix`), on stdout and stderr: a value prints as its length and a fingerprint that is random per run, so equal values can be matched within one output and nowhere else. `--show-values` prints them, escaped. `fix --stdout` prints the fixed file itself, because that is what it was asked for. Values are only ever read from the file, never from the command line.
 
 Every `console` block below is the output of the current binary, run in a directory holding only `demo.env`: `go test ./internal/claims -run ReadmeDemo` re-runs each command and fails if the output drifted (fingerprints and times aside). The two `text` blocks need Docker and the real programs, so they are recorded output and are not re-run by the test.
 
@@ -152,7 +152,7 @@ why not fewer files: every layout with fewer than 2 puts one of these in one fil
 
 ### fix
 
-Rewrites the values that must change, with spellings from `prove`, and keeps every other byte (comments, order, blank lines, line endings). Every file is read back by the models before it can be written; the default is a dry run, `--write` writes, `--stdout` prints. Without `--split` an IMPOSSIBLE key stops it:
+Rewrites the values that must change, with spellings from `prove`, and keeps every other byte (comments, order, blank lines, line endings). Every file is read back by the models before it can be written; the default is a dry run, `--write` writes, `--stdout` prints. `--write` replaces FILE only if it still holds the bytes that were read, and refuses to replace an existing sibling such as `demo.env.docker-run` unless `--force` is given. Without `--split` an IMPOSSIBLE key stops it:
 
 ```console
 $ rashomon fix demo.env --as python-dotenv
@@ -210,7 +210,7 @@ why not fewer files: every layout with fewer than 2 puts one of these in one fil
 dry run: nothing written (--write writes demo.env and demo.env.docker-run)
 ```
 
-`--real` also reads every file back with the real programs, through the same harnesses the records come from. A reader whose program is not available is reported, never counted as verified, and a mismatch writes nothing. Recorded output (Docker, the pinned images, Linux, run from the repo root on a copy of `demo.env`); the model part is the block above:
+`--real` also reads every file back with the real programs, through the same harnesses the records come from, so it needs what `spot` needs (below). A reader whose program is not available is reported, never counted as verified, and a mismatch writes nothing. Recorded output (Docker, the pinned images, Linux, run from the repo root on a copy of `demo.env`); the model part is the block above:
 
 ```text
 $ rashomon fix demo.env --as python-dotenv --split --real
@@ -250,7 +250,16 @@ PASS: no model disagrees with a real reading (60 readings abstained) (2.3 s)
 
 ### spot
 
-Re-reads a seeded random sample of the committed cases with the real programs (Docker and the pinned images) and compares them with the records, to show that the records still describe the programs installed here. Recorded output, from the repo root:
+Re-reads a seeded random sample of the committed cases with the real programs and compares them with the records, to show that the records still describe the programs installed here.
+
+**What `spot` and `fix --real` need.** They run the harness scripts in `oracle/harness` of the checkout the binary was built from, so they need that checkout, and:
+
+- Linux on x86_64, and Docker that your user can run;
+- the pinned images: `bash:5.2.21` (pulled by digest on first use), `rashomon/py:1` (python-dotenv; the python-dotenv harness builds it from `oracle/py` when it is missing) and `rashomon/js:1` (npm dotenv and Node; nothing builds it for you: run `docker build -t rashomon/js:1 oracle/js` once). Building them needs the network once, for the base images and the hash-checked packages;
+- a Go toolchain: the compose and docker-run harnesses build `oracle/goreal`, a module of its own that fetches compose-go v2.9.1 and docker/cli v29.1.3 on its first build (the network once, unless your module cache has them), and the bash harness builds its worker;
+- for systemd, the host's `/usr/bin/python3` and `/usr/lib/x86_64-linux-gnu/systemd/libsystemd-shared-255.so`, where Ubuntu 24.04 installs systemd 255's shared library: `oracle/systemd/harness.py` loads that exact file.
+
+Recorded output, from the repo root:
 
 ```text
 $ rashomon spot --n 100 --seed 1
@@ -320,7 +329,7 @@ A model that says unknown on the way kills that path too, but turns the answer i
 
 **What this does not prove:**
 
-- **IMPOSSIBLE is relative to our models of the readers**, not to the programs themselves. The models, and each model's `Canon`, are part of the trusted base; `certcheck` is independent of the search, not of the models. `prove TestCanonDifferential` checks on every short spelling that `Canon` never changes a verdict. The models are checked against the real programs (the numbers above). The proof covers every spelling of any length under those models, and nothing beyond them.
+- **IMPOSSIBLE is relative to our models of the readers**, not to the programs themselves. The models, and each model's `Canon`, are part of the trusted base; `certcheck` is independent of the search, not of the models. `prove TestCanonDifferential` runs every spelling of at most 4 bytes over the bytes tab, LF, CR, space, `"`, `#`, `$`, `'`, `\`, the backtick, `=`, `{`, `}`, `a` and `K` through each model with and without `Canon`, and checks that `Canon` keeps the exact model's verdict or turns it into unknown (which costs an answer, never makes one wrong). For longer spellings, `Canon`'s soundness rests on the argument in `reader.Bounded`, not on a test. The models are checked against the real programs (the numbers above). The proof covers every spelling of any length under those models, and nothing beyond them.
 - **The fragment.** Spellings outside it (a wrong byte later dropped, a key set twice, a self-reference) are not searched, so a shorter or working spelling of that kind may exist (`prove TestSelfReferenceIsOutsideFragment`).
 - **The exhaustive check is bounded:** every value up to length 4 over 20 symbols, the length-5 ranges recorded so far, and the hostile fixtures. Bytes outside the 20 symbols are covered by the fixtures only.
 - **Only the pinned versions** (`oracle/images.lock`), and only on Linux.
@@ -355,7 +364,7 @@ What Rashomon does **not** defend against:
 | input a model does not cover (outside its fragment), such as a pipe or a subshell for bash | the model says unknown, `check` prints unknown and exits 1, never a guess | `cmd/rashomon TestCheckRealModels`, `models/bash TestUnknownRateFamilyA` |
 | files larger than `--max-bytes` (8 MiB by default) | refused from the size alone, exit 3 | `cmd/rashomon TestMaxBytes`, `cmd/rashomon TestHuge100MB` |
 | memory and time on large hostile files: the models keep per-byte state, so both grow with the file | bounded by the 8 MiB default; raising `--max-bytes` raises the cost, which the test logs | `cmd/rashomon TestHostileHugeInputs`, `cmd/rashomon TestHuge100MB` |
-| a prove question too big for the limits | UNDECIDED at `--max-states` (500,000 by default) or `--timeout` (20 s), exit 5, with progress on stderr | `cmd/rashomon TestProveUndecided`, `cmd/rashomon TestProveTimeout` |
+| a prove, split or fix question too big for the limits | prove: UNDECIDED at `--max-states` (500,000 by default) or `--timeout` (20 s), exit 5, with progress on stderr. split and fix: one `--timeout` for the whole command (60 s by default); the keys it cut short are undecided, exit 5 | `cmd/rashomon TestProveUndecided`, `cmd/rashomon TestProveTimeout`, `cmd/rashomon TestSplitFixTimeout` |
 | `$$` in a length-5 range read in one pass, and bash syntax errors next to a parenthesis | for `$$` the real reading can look fixed while the model says it depends on the environment; for the syntax errors the bash model is wrong; both are counted as mismatches, not hidden | `internal/claims TestLen5OnlyBashMismatches` |
 | secrets in certificates | a certificate spells part of the value; it is written with mode 0600, never over an existing file, and its value check is a salted HMAC | `cmd/rashomon TestCertificateFileIsPrivate`, `certcheck TestValueMACIsSalted` |
 | what a command in a bash line would have printed | the line is reported as running a command | `models/bash TestVerifiedFacts` |
@@ -394,6 +403,8 @@ Rashomon has no SARIF output, editor integration or format conversion.
 
 Package by package: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the real programs are run and compared: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
+**Size.** About 14,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 11,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,400 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
+
 Regenerating the generated files, and re-recording:
 
 ```sh
@@ -411,7 +422,7 @@ make len5                  # A values of length 5, range by range (Docker; hours
 - **Models as byte state machines.** Each reader is a `Step(state, byte)` function over a comparable state. `check` folds its events, and the prover uses the same states as map keys to search every spelling. One model serves both, so what `check` shows and what `prove` proves come from the same code.
 - **The real programs are the oracle.** Pinned versions, run by harnesses in containers, read in two environments, and run twice. A model is only ever compared with a real program's reading.
 - **bash in a sandbox where no program can start.** No network, a read-only root, an empty `PATH`, every builtin the harness does not need disabled, and (sandbox v2) a preloaded library that refuses every exec in bash and its children, by name or by path. Each attempt is marked and the program never runs. `.env` input is never executed on the host.
-- **Values masked.** Length and a per-run fingerprint by default, values never taken from argv, every key and value escaped before it reaches the terminal.
+- **Values masked.** Length and a per-run fingerprint by default in the output of every subcommand that reads a file (`fix --stdout` prints the fixed file, by request), values never taken from argv, every key and value escaped before it reaches the terminal.
 - **Certificates are secrets.** They spell part of the value, so they are written only when asked (`--cert`), with mode 0600, never over an existing file, and bind the value with a salted HMAC rather than a plain hash.
 
 ## How AI tools were used
