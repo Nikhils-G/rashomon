@@ -1,0 +1,202 @@
+{
+  "family": "A",
+  "from": 168000,
+  "to": 968000,
+  "cases": 800000,
+  "twice": false,
+  "twice_every": 10,
+  "twice_cases": 80000,
+  "quarantined": 0,
+  "records": "work/len5/A-0168000-0968000.jsonl.gz",
+  "readers": {
+    "bash": {
+      "version": "bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e",
+      "refused": 336,
+      "exec": 172963,
+      "kinds": {
+        "e": 8110,
+        "v": 481475
+      },
+      "harness_seconds": 17901.129302996003,
+      "models": {
+        "matched": 795792,
+        "mismatched": 80,
+        "abstained": 4128,
+        "first_mismatches": [
+          "A/0191389",
+          "A/0231389",
+          "A/0277789",
+          "A/0294589",
+          "A/0296589",
+          "A/0296989",
+          "A/0297389",
+          "A/0297789",
+          "A/0298189",
+          "A/0298589",
+          "A/0298989",
+          "A/0299389",
+          "A/0299789",
+          "A/0300189",
+          "A/0300589",
+          "A/0300989",
+          "A/0301389",
+          "A/0301789",
+          "A/0302189",
+          "A/0302589",
+          "A/0302989",
+          "A/0303389",
+          "A/0303789",
+          "A/0304189",
+          "A/0304589",
+          "A/0304989",
+          "A/0305389",
+          "A/0391389",
+          "A/0409389",
+          "A/0437789",
+          "A/0443795",
+          "A/0446189",
+          "A/0454589",
+          "A/0456589",
+          "A/0456989",
+          "A/0457389",
+          "A/0457789",
+          "A/0458189",
+          "A/0458589",
+          "A/0458989",
+          "A/0459389",
+          "A/0459789",
+          "A/0460189",
+          "A/0460589",
+          "A/0460989",
+          "A/0461389",
+          "A/0461789",
+          "A/0462189",
+          "A/0462589",
+          "A/0462989"
+        ]
+      }
+    },
+    "compose": {
+      "version": "github.com/compose-spec/compose-go/v2 v2.9.1 go1.26.6",
+      "refused": 119791,
+      "exec": 0,
+      "kinds": {
+        "e": 25713,
+        "v": 1351349
+      },
+      "harness_seconds": 364.650262749,
+      "models": {
+        "matched": 799910,
+        "mismatched": 0,
+        "abstained": 90,
+        "first_mismatches": []
+      }
+    },
+    "docker-run": {
+      "version": "github.com/docker/cli v29.1.3+incompatible go1.26.6",
+      "refused": 14900,
+      "exec": 0,
+      "kinds": {
+        "e": 9255,
+        "v": 1574330
+      },
+      "harness_seconds": 269.0857708680001,
+      "models": {
+        "matched": 800000,
+        "mismatched": 0,
+        "abstained": 0,
+        "first_mismatches": []
+      }
+    },
+    "node-env-file": {
+      "version": "node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
+      "refused": 0,
+      "exec": 0,
+      "kinds": {
+        "v": 1602450
+      },
+      "harness_seconds": 270.00773305199994,
+      "models": {
+        "matched": 800000,
+        "mismatched": 0,
+        "abstained": 0,
+        "first_mismatches": []
+      }
+    },
+    "npm-dotenv": {
+      "version": "npm-dotenv: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
+      "refused": 0,
+      "exec": 0,
+      "kinds": {
+        "v": 1601470
+      },
+      "harness_seconds": 247.09871020400004,
+      "models": {
+        "matched": 800000,
+        "mismatched": 0,
+        "abstained": 0,
+        "first_mismatches": []
+      }
+    },
+    "python-dotenv": {
+      "version": "python-dotenv 1.2.4 python 3.12.16 image sha256:49f9bee9fcd6f624a3507c97f86c8395238741c0e825a8f9a49070320cce797e",
+      "refused": 0,
+      "exec": 0,
+      "kinds": {
+        "e": 15,
+        "n": 155410,
+        "v": 1573925
+      },
+      "harness_seconds": 4906.049427493003,
+      "models": {
+        "matched": 800000,
+        "mismatched": 0,
+        "abstained": 0,
+        "first_mismatches": []
+      }
+    },
+    "systemd": {
+      "version": "libsystemd-shared 255.4-1ubuntu8.19",
+      "refused": 0,
+      "exec": 0,
+      "kinds": {
+        "v": 1543147
+      },
+      "harness_seconds": 158.77184144600002,
+      "models": {
+        "matched": 800000,
+        "mismatched": 0,
+        "abstained": 0,
+        "first_mismatches": []
+      }
+    }
+  },
+  "images_lock": [
+    "# oracle/images.lock: every pin the real-program records depend on (docs/PROTOCOL.md).",
+    "# One \"\u003cname\u003e \u003cvalue\u003e\" per line. The driver copies these lines and their SHA-256",
+    "# into every ledger fragment. Re-check after any rebuild:",
+    "#   docker image inspect \u003cimage\u003e --format '{{.Id}}'   and   oracle/harness/\u003creader\u003e --version",
+    "image bash:5.2.21 sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e",
+    "image python:3.12-slim sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+    "image node:24.19.0-bookworm-slim sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df",
+    "image rashomon/py:1 sha256:49f9bee9fcd6f624a3507c97f86c8395238741c0e825a8f9a49070320cce797e",
+    "image rashomon/js:1 sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
+    "package python-dotenv 1.2.4 wheel sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc",
+    "package npm dotenv 18.0.10 integrity sha512-89FAA1xchzK2mxVWdr5F/0rldwiueXs6zJM86rO66EzekR1iBdiXRthyG+m5GvkJaFH3C2LESzamTkgndmLT2A==",
+    "module github.com/compose-spec/compose-go/v2 v2.9.1 h1:8UwI+ujNU+9Ffkf/YgAm/qM9/eU7Jn8nHzWG721W4rs=",
+    "module github.com/compose-spec/compose-go/v2 v2.9.1/go.mod h1:Oky9AZGTRB4E+0VbTPZTUu4Kp+oEMMuwZXZtPPVT1iE=",
+    "module github.com/docker/cli v29.1.3+incompatible h1:+kz9uDWgs+mAaIZojWfFt4d53/jv0ZUOOoSh5ZnH36c=",
+    "module github.com/docker/cli v29.1.3+incompatible/go.mod h1:JLrzqnKDaYBop7H2jaqPtU4hHvMKP+vjCwu2uszcLI8=",
+    "host libsystemd-shared-255.so 255.4-1ubuntu8.19 sha256:ca3e4300337aae298c8f131abd04b8de4bd79b7efef0c13580ae8ac252220eb2",
+    "version python-dotenv python-dotenv 1.2.4 python 3.12.16 image sha256:49f9bee9fcd6f624a3507c97f86c8395238741c0e825a8f9a49070320cce797e",
+    "version npm-dotenv npm-dotenv: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
+    "version node-env-file node-env-file: dotenv 18.0.10 node v24.19.0 image sha256:f90be59ce09a724da0170c4b6e47579817a6535887ce01b701756e46432a93fe",
+    "version compose github.com/compose-spec/compose-go/v2 v2.9.1 go1.26.6",
+    "version docker-run github.com/docker/cli v29.1.3+incompatible go1.26.6",
+    "version bash bash 5.2.21(1)-release image bash:5.2.21@sha256:a422913be6a4b0ea5403d2af72eb73779b6d9ed84d0dcf85d6b4309e891a379e",
+    "version systemd libsystemd-shared 255.4-1ubuntu8.19"
+  ],
+  "images_lock_sha256": "0fd996071589e49d62bfd44c8163e5bebec03f0c871377b71f5e4901cb366a44",
+  "started": "2026-12-19T00:04:38Z",
+  "seconds": 6950.787243554
+}
