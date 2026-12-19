@@ -45,7 +45,7 @@ type fixInput struct {
 func loadFix(name, use string, fl *flag.FlagSet, args []string, splitFiles *bool, stderr io.Writer) (fixInput, int) {
 	as := fl.String("as", "", "the reader whose reading is the intended value (required)")
 	forList := fl.String("for", "", "comma-separated readers the file must work for (default: every registered model)")
-	maxBytes := fl.Int64("max-bytes", 64<<20, "refuse files larger than this many bytes")
+	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
 	fl.SetOutput(stderr)
 	fl.Usage = func() { fmt.Fprint(stderr, use); fl.PrintDefaults() }
 	var in fixInput

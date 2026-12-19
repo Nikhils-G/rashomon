@@ -28,7 +28,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	readers := fl.String("readers", "", "comma-separated readers (default: every registered model)")
 	show := fl.Bool("show-values", false, "print values, escaped (default: length and fingerprint only)")
 	asJSON := fl.Bool("json", false, "print a JSON document")
-	maxBytes := fl.Int64("max-bytes", 64<<20, "refuse files larger than this many bytes")
+	maxBytes := fl.Int64("max-bytes", defaultMaxBytes, "refuse files larger than this many bytes")
 	fl.Usage = func() { fmt.Fprint(stderr, usage); fl.PrintDefaults() }
 
 	files, err := parseInterspersed(fl, args)

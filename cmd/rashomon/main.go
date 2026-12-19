@@ -28,6 +28,12 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"spot":     runSpot,
 }
 
+// defaultMaxBytes is the default input limit of every subcommand. Hostile
+// inputs (a huge unterminated quote) cost the slowest models hundreds of
+// bytes of memory per input byte, so the default stays well inside a laptop;
+// --max-bytes raises it explicitly.
+const defaultMaxBytes = 8 << 20
+
 const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [--json] [--max-bytes N]
        rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--real] [--show-values]
        rashomon split FILE --as READER [--for a,b,...]
