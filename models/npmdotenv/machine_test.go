@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Nikhils-G/rashomon/corpus"
+	"github.com/Nikhils-G/rashomon/models/internal/modeltest"
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
@@ -396,7 +397,7 @@ func TestStreaming(t *testing.T) {
 		t.Fatalf("space emitted early: %+v", evs)
 	}
 	st, evs = m.Step(st, 'c', evs[:0])
-	if len(evs) != 2 || evs[0].B != ' ' || evs[1].B != 'c' {
+	if evs = modeltest.Expand(evs); len(evs) != 2 || evs[0].B != ' ' || evs[1].B != 'c' {
 		t.Fatalf("pending space not flushed: %+v", evs)
 	}
 }

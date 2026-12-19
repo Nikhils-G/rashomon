@@ -32,7 +32,6 @@
 package compose
 
 import (
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -212,10 +211,7 @@ func (s *state) end(out []reader.Event) []reader.Event {
 		// No terminator: the loop ends with key "" and the whole text as value.
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: "", Rule: ruleEOFKey})
 		v := strings.TrimRightFunc(s.key.s, unicode.IsSpace)
-		out = slices.Grow(out, len(v)+8) // one allocation for the burst (see unq)
-		for i := 0; i < len(v); i++ {
-			out = append(out, reader.Event{Op: reader.OpByte, B: v[i], Rule: ruleEOFKey})
-		}
+		out = appendBytes(out, v, ruleEOFKey)
 		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: ruleEOFKey})
 	case pExportSp:
 		out = s.reject(ruleExportEOF, out)
@@ -341,16 +337,23 @@ func (s *state) unq(r rune, rb string, out []reader.Event) []reader.Event {
 		s.ws = s.ws.add(rb)
 		return out
 	}
-	if s.kind == reader.Value && s.t == t0 {
-		// Every byte of the blank run is emitted: grow out once for the burst (+8:
-		// the events that end the value). Appending 48-byte events one by one
-		// would allocate about five times the final slice.
-		out = slices.Grow(out, len(s.ws.s)+8)
-	}
-	for i := 0; i < len(s.ws.s); i++ {
-		out = s.tfeed(s.ws.s[i], ruleUnquoted, out)
-	}
+	// Bytes go through the template machine one by one until it is back in t0
+	// with no pending fold letter; from there every byte up to a '$' is literal
+	// (tbyte in t0), so the rest of the blank run, and r without a '$', go out as one run.
+	ws := s.ws.s
 	s.ws = text{}
+	for len(ws) > 0 && (s.t != t0 || s.fb != "") {
+		out = s.tfeed(ws[0], ruleUnquoted, out)
+		ws = ws[1:]
+	}
+	if s.t == t0 && s.fb == "" {
+		if !strings.Contains(rb, "$") {
+			ws, rb = ws+rb, ""
+		}
+		if s.kind == reader.Value {
+			out = appendBytes(out, ws, ruleUnquoted)
+		}
+	}
 	for i := 0; i < len(rb); i++ {
 		out = s.tfeed(rb[i], ruleUnquoted, out)
 	}
@@ -641,4 +644,15 @@ func (s *state) tend(out []reader.Event) []reader.Event {
 		return s.reject(ruleInvalid, out)
 	}
 	return out
+}
+
+// appendBytes emits s as value bytes: one OpBytes for a run, OpByte for one byte.
+func appendBytes(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
+	switch len(s) {
+	case 0:
+		return out
+	case 1:
+		return append(out, reader.Event{Op: reader.OpByte, B: s[0], Rule: rule})
+	}
+	return append(out, reader.Event{Op: reader.OpBytes, Key: s, Rule: rule})
 }

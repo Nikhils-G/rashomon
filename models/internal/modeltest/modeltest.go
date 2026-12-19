@@ -51,6 +51,22 @@ func Check(t testing.TB, m reader.Machine, src []byte, sizes []int) {
 	}
 }
 
+// Expand returns evs with every OpBytes replaced by the run of OpByte events
+// it stands for, so tests can compare events byte by byte.
+func Expand(evs []reader.Event) []reader.Event {
+	var out []reader.Event
+	for _, e := range evs {
+		if e.Op != reader.OpBytes {
+			out = append(out, e)
+			continue
+		}
+		for i := 0; i < len(e.Key); i++ {
+			out = append(out, reader.Event{Op: reader.OpByte, B: e.Key[i], Rule: e.Rule})
+		}
+	}
+	return out
+}
+
 // same returns the index of the first differing event.
 func same(a, b []reader.Event) (int, bool) {
 	for i := 0; i < len(a) && i < len(b); i++ {

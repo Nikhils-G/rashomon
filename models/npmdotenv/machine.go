@@ -27,7 +27,6 @@
 package npmdotenv
 
 import (
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -293,9 +292,11 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 			st.wsLS = st.wsLS || isLT(r)
 		default:
 			if st.ws.s != "" {
+				// the blank run and r are one run of value bytes
 				st.unk = st.unk || st.wsLS
-				st, out = st.putUnquoted(st.ws.s, out)
+				ws := st.ws.s
 				st.ws, st.wsLS = text{}, false
+				return st.putUnquoted(ws+string(r), out)
 			}
 			st, out = st.putUnquoted(string(r), out)
 		}
@@ -367,13 +368,48 @@ func (st state) fallback(out []reader.Event, eof bool) (state, []reader.Event) {
 }
 
 func (st state) replay(text string, out []reader.Event, eof bool) (state, []reader.Event) {
+	j := joiner{out: out}
 	for _, r := range text {
-		st, out = st.feed(r, out)
+		st, j.ev = st.feed(r, j.ev[:0])
+		j.add()
 	}
 	if eof {
-		out = st.end(out)
+		j.ev = st.end(j.ev[:0])
+		j.add()
 	}
-	return st, out
+	return st, j.flush()
+}
+
+// joiner joins the value bytes of one burst (text read again in one call)
+// into one OpBytes per run with the same rule, so a 2 MB value is one event,
+// not two million. Each step's events go into ev, then add moves them to out.
+type joiner struct {
+	out, ev []reader.Event
+	b       []byte
+	rule    reader.RuleID
+}
+
+func (j *joiner) add() {
+	for _, e := range j.ev {
+		switch {
+		case e.Op != reader.OpByte && e.Op != reader.OpBytes:
+			j.out = append(j.flush(), e)
+			continue
+		case len(j.b) > 0 && e.Rule != j.rule:
+			j.flush()
+		}
+		j.rule = e.Rule
+		if e.Op == reader.OpByte {
+			j.b = append(j.b, e.B)
+		} else {
+			j.b = append(j.b, e.Key...)
+		}
+	}
+}
+
+func (j *joiner) flush() []reader.Event {
+	j.out, j.b = emit(j.out, string(j.b), j.rule), j.b[:0]
+	return j.out
 }
 
 // lineRestFits reports whether LINE's tail \s*(?:#.*)?$ matches right after a
@@ -425,23 +461,29 @@ func (st state) finishUnquoted(out []reader.Event) []reader.Event {
 // commits it. Only a double quote expands \n and \r (L46-49). One left-to-right
 // pass equals upstream's two replaces: a \n match and a \r match never overlap.
 func (st state) commitBody(v string, rule reader.RuleID, out []reader.Event) []reader.Event {
-	// One allocation for the whole burst (+8: the events that end the value):
-	// growing a slice of 48-byte events by appends would allocate about five
-	// times its final size.
-	out = slices.Grow(out, len(v)+8)
+	// Plain runs go out as one event each; a run of escapes is collected first.
+	var esc []byte
+	start := 0
 	for i := 0; i < len(v); i++ {
 		if st.q == '"' && v[i] == '\\' && i+1 < len(v) && (v[i+1] == 'n' || v[i+1] == 'r') {
+			out = emit(out, v[start:i], rule)
 			b := byte('\n')
 			if v[i+1] == 'r' {
 				b = '\r'
 			}
-			out = append(out, reader.Event{Op: reader.OpByte, B: b, Rule: ruleEscape})
+			esc = append(esc, b)
 			i++
+			start = i + 1
 			continue
 		}
-		out = append(out, reader.Event{Op: reader.OpByte, B: v[i], Rule: rule})
+		if len(esc) > 0 {
+			out, esc = emit(out, string(esc), ruleEscape), esc[:0]
+		}
 	}
-	return st.commit(reader.Value, rule, out)
+	if len(esc) > 0 {
+		out = emit(out, string(esc), ruleEscape)
+	}
+	return st.commit(reader.Value, rule, emit(out, v[start:], rule))
 }
 
 func (st state) commitEmpty(out []reader.Event) []reader.Event {
@@ -455,12 +497,15 @@ func (st state) commit(k reader.Kind, rule reader.RuleID, out []reader.Event) []
 	return append(out, reader.Event{Op: reader.OpCommit, Kind: k, Rule: rule})
 }
 
+// emit appends s as value bytes: one OpBytes for a run, OpByte for one byte.
 func emit(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
-	out = slices.Grow(out, len(s)+8) // one allocation for a burst (see commitBody)
-	for i := 0; i < len(s); i++ {
-		out = append(out, reader.Event{Op: reader.OpByte, B: s[i], Rule: rule})
+	switch len(s) {
+	case 0:
+		return out
+	case 1:
+		return append(out, reader.Event{Op: reader.OpByte, B: s[0], Rule: rule})
 	}
-	return out
+	return append(out, reader.Event{Op: reader.OpBytes, Key: s, Rule: rule})
 }
 
 // isSpace is JS \s and String.prototype.trim's set: WhiteSpace (Zs, TAB, VT, FF,

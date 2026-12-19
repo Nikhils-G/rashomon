@@ -14,7 +14,7 @@ func FuzzRead(f *testing.F) {
 	for _, s := range []string{
 		"", "K=v\n", "export A='x y'\nB=\"${A}\\n\" # c\n", "A=$(id)\nB=`x`\n",
 		"\xef\xbb\xbfK=\"a\nb\"\r\nC=${C:-d}${E?m}\n", "K=\xff\x00\xc5\xbf\n", "  K  =  v  \n#\n;x\n=\n",
-		"HOME=/h\nA=1\nB=$A${A}~:~root\n", "K=((\\\nZ=1\nK=(;;\\\n\\\n", "K=$(a(\nf(\n{ ;\n",
+		"HOME=/h\nA=1\nB=$A${A}~:~root\n", "K=((\\\nZ=1\nK=(;;\\\n\\\n", "K=$(a(\nf(\n{ ;\n", "A=1 /usr/bin/id B=2\nK=$(./x)`/bin/y`\n",
 	} {
 		f.Add([]byte(s), uint16(3))
 	}

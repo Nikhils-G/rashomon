@@ -10,6 +10,8 @@
 //   - NAME=value words before the command word, several per line and per simple command;
 //     a non-assignment word is a command (not found: Exec) and drops that command's
 //     assignments; ";" separates simple commands; "#" at a word start is a comment.
+//     A command named by a path (/usr/bin/id, ./x) is the same: the sandbox refuses
+//     every program start, so bash reports it not found or not executable (Exec).
 //
 //   - Unquoted bytes, backslash escapes, line continuation, single quotes, double quotes
 //     (\$ \` \" \\ \newline), $'...' with the simple C escapes, $"..." (C locale).
@@ -43,8 +45,8 @@
 // OUTSIDE (Unknown): NAME[...]=, +=, redirections, pipes, &, &&, ||, subshells
 // and groups, arithmetic, ${...} operators, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
 // $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
-// and ., command words that may expand to nothing or hold a '/', substitutions
-// holding anything else, more than 256 NUL bytes.
+// and ., command words that may expand to nothing, substitutions holding anything
+// else, more than 256 NUL bytes.
 // After such a construct the model is "lost": it emits OpUnknown (whether a command runs
 // and which keys later lines set is no longer known, so the whole reading is an
 // abstention), commits Unknown for the keys of that line and for every later line that
@@ -52,7 +54,6 @@
 package bash
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -132,27 +133,28 @@ const (
 type state struct {
 	mode, ret, wtype, brace uint8
 	esc, dollar, tildeOK    bool
-	name, key               string
+	name                    text // the word in command position while it is all NAME bytes
+	key                     string
 	val, vrule              text // the value so far and the rule of each of its bytes
 	kind                    reader.Kind
 	lit, failed             bool   // word has literal bytes / a bad substitution
 	exp                     uint8  // expansions in the word: xVar | xSubst | xFull | xUnk
 	cmd                     string // first bytes of a command word, for reserved words
-	cmdQuoted, cmdSlash     bool
+	cmdQuoted               bool
 	tilde                   string
-	sub                     string // the text of $(...) or `...` so far
-	seek                    byte   // mSeek: ')', '}', or '{' (a group with no command yet)
+	sub                     text // the text of $(...) or `...` so far
+	seek                    byte // mSeek: ')', '}', or '{' (a group with no command yet)
 	nwords                  uint8
-	sc                      string // assignments of the current simple command
+	sc                      text // assignments of the current simple command
 	scAny, scCmd, scExec    bool
 	scDiscard               bool  // a bad substitution happened in this simple command
 	scSoft                  uint8 // a command word that expands to nothing: 1 always, 2 in env0 only
-	pend                    string
+	pend                    text
 	pexec                   bool
 	pexecRule               uint8
 	discard                 bool // the rest of the line is discarded at run time
 	lostStart               bool
-	lostName                string
+	lostName                text
 	nulSkip                 bool
 	nuls                    uint16
 	pname                   string // the name being expanded, capped at maxName+1 bytes
@@ -255,7 +257,8 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 		s.val, s.vrule = doomed(room)
 	}
 	s.val, s.vrule, s.defs, s.arrs, s.dvals = s.val.plain(), s.vrule.plain(), s.defs.plain(), s.arrs.plain(), s.dvals.plain()
-	s.sc, s.pend = capList(s.sc, room), capList(s.pend, room)
+	s.name, s.sub, s.lostName = s.name.plain(), s.sub.plain(), s.lostName.plain()
+	s.sc, s.pend = text{s: capList(s.sc.s, room)}, text{s: capList(s.pend.s, room)}
 	return s
 }
 
@@ -327,12 +330,12 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		return s.blank(b, out)
 	case mName:
 		switch {
-		case isNameByte(b) && (s.name != "" || isNameStart(b)):
-			s.name += str(b)
-		case b == '=' && s.name != "":
-			s.wtype, s.key, s.kind, s.mode, s.tildeOK = wAssign, s.name, reader.Value, mWord, true
+		case isNameByte(b) && (s.name.s != "" || isNameStart(b)):
+			s.name = s.name.add(str(b))
+		case b == '=' && s.name.s != "":
+			s.wtype, s.key, s.kind, s.mode, s.tildeOK = wAssign, s.name.s, reader.Value, mWord, true
 			s.self = strings.HasPrefix(s.key, "v1_") // literal bytes could spell v1_<key>
-		case (b == '+' || b == '[') && s.name != "":
+		case (b == '+' || b == '[') && s.name.s != "":
 			return s.lose(out)
 		case b == '\\':
 			s.esc = true // a continuation keeps the name going
@@ -357,7 +360,7 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		case '$':
 			s.dollar = true
 		case '`':
-			s.mode, s.ret, s.sub = mBack, mDQ, ""
+			s.mode, s.ret, s.sub = mBack, mDQ, text{}
 		default:
 			s.add(b, rDQuote)
 		}
@@ -406,7 +409,7 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			return s.closeSub(true, out)
 		case '(':
 			// The parser reads $(...) with the line, so an error at this ( exits bash.
-			_, stopped, lost, mode := innerRun(s.sub+"(", false)
+			_, stopped, lost, mode := innerRun(s.sub.s+"(", false)
 			switch {
 			case stopped && !lost:
 				return s.comsubExit(out)
@@ -423,7 +426,7 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			}
 			s.mode, s.seek = mSeek, ')'
 		default:
-			s.sub += str(b)
+			s.sub = s.sub.add(str(b))
 		}
 	case mBack:
 		switch b {
@@ -432,15 +435,15 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		case '\\':
 			s.mode = mBackEsc
 		default:
-			s.sub += str(b)
+			s.sub = s.sub.add(str(b))
 		}
 	case mBackEsc:
 		// In `...` a backslash quotes only $ ` \ (and " inside double quotes).
 		s.mode = mBack
 		if b == '$' || b == '`' || b == '\\' || b == '"' && s.ret == mDQ {
-			s.sub += str(b)
+			s.sub = s.sub.add(str(b))
 		} else {
-			s.sub += "\\" + str(b)
+			s.sub = s.sub.add("\\" + str(b))
 		}
 	case mSeek:
 		if s.seek == '{' {
@@ -558,9 +561,9 @@ func (s *state) startWord() {
 
 // toCmd turns the word in command position into a command word.
 func (s *state) toCmd() {
-	s.wtype, s.mode, s.cmd = wCmd, mWord, s.name
-	s.lit = s.name != ""
-	s.name = ""
+	s.wtype, s.mode, s.cmd = wCmd, mWord, s.name.s
+	s.lit = s.name.s != ""
+	s.name = text{}
 }
 
 // word handles a byte in the unquoted part of a word.
@@ -603,7 +606,7 @@ func (s *state) word(b byte, out []reader.Event) []reader.Event {
 	case '"':
 		s.mode, s.lit, s.cmdQuoted = mDQ, true, true
 	case '`':
-		s.mode, s.ret, s.sub, s.cmdQuoted = mBack, mWord, "", true
+		s.mode, s.ret, s.sub, s.cmdQuoted = mBack, mWord, text{}, true
 	case '$':
 		s.dollar, s.cmdQuoted = true, true
 	default:
@@ -691,7 +694,7 @@ func (s *state) dollarByte(b byte, out []reader.Event) []reader.Event {
 	case b == '{':
 		s.ret, s.mode, s.brace = s.mode, mBrace, bStart
 	case b == '(':
-		s.ret, s.mode, s.sub = s.mode, mParenStart, ""
+		s.ret, s.mode, s.sub = s.mode, mParenStart, text{}
 	case b == '[':
 		return s.lose(out)
 	case b == '\\':
@@ -867,7 +870,7 @@ func (s *state) fileVal(name string) (string, bool) {
 	if inSet(s.arrs, name) {
 		return "", false
 	}
-	for _, list := range []string{s.sc, s.pend} {
+	for _, list := range []string{s.sc.s, s.pend.s} {
 		if kind, val, ok := find(list, name); ok {
 			return val, kind == reader.Value
 		}
@@ -878,7 +881,7 @@ func (s *state) fileVal(name string) (string, bool) {
 
 // isSet reports whether the file has set name so far (this line included).
 func (s *state) isSet(name string) bool {
-	return inSet(s.defs, name) || inSet(s.arrs, name) || holds(s.pend, name) || holds(s.sc, name)
+	return inSet(s.defs, name) || inSet(s.arrs, name) || holds(s.pend.s, name) || holds(s.sc.s, name)
 }
 
 func capName(n string, b byte) string {
@@ -935,7 +938,7 @@ func isOperator(b byte) bool {
 // badSubst: the expansion fails at run time, which discards the rest of the line.
 // Expansion order inside one simple command is only modelled when nothing ran before.
 func (s *state) badSubst(out []reader.Event) []reader.Event {
-	if s.scExec || s.sc != "" || s.scDiscard {
+	if s.scExec || s.sc.s != "" || s.scDiscard {
 		return s.lose(out)
 	}
 	s.failed, s.scDiscard, s.discard = true, true, true
@@ -1008,9 +1011,6 @@ func (s *state) add(b byte, rule uint8) {
 		if len(s.cmd) < 25 {
 			s.cmd += str(b)
 		}
-		if b == '/' {
-			s.cmdSlash = true
-		}
 	}
 }
 
@@ -1050,8 +1050,8 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		case !s.cmdQuoted && s.cmd == "{" && s.nwords == 1:
 			s.mode, s.seek = mSeek, '{' // a group: only a missing } or no command is certain
 			return out
-		case !s.lit && s.exp&xUnk != 0 || s.cmdSlash || !s.cmdQuoted && reserved[s.cmd] && (s.nwords == 1 || s.cmd != "{" && s.cmd != "}"):
-			return s.lose(out) // a path, a keyword, exec or .
+		case !s.lit && s.exp&xUnk != 0 || !s.cmdQuoted && reserved[s.cmd] && (s.nwords == 1 || s.cmd != "{" && s.cmd != "}"):
+			return s.lose(out) // a keyword, exec or .
 		case !s.lit && s.exp&xFull == 0:
 			// The word expands to nothing (in env0 at least), so no command runs there.
 			s.scSoft = 1
@@ -1072,8 +1072,8 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 			s.sc = put(s.sc, s.key, s.kind, s.val.s, s.vrule.s)
 		}
 	}
-	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, "", "", text{}, text{}, ""
-	s.lit, s.exp, s.failed, s.cmdQuoted, s.cmdSlash, s.tildeOK = false, 0, false, false, false, false
+	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, text{}, "", text{}, text{}, ""
+	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK = false, 0, false, false, false
 	return out
 }
 
@@ -1082,17 +1082,17 @@ func (s *state) endSC() {
 	if !s.discard {
 		if s.scSoft == 2 {
 			// env1 runs the command, env0 keeps the assignments: they depend on the environment.
-			s.sc = envAll(s.sc)
-			s.abs1 = s.abs1 || s.sc != ""
+			s.sc = text{s: envAll(s.sc.s)}
+			s.abs1 = s.abs1 || s.sc.s != ""
 		}
 		if !s.scCmd {
-			s.pend = merge(s.pend, s.sc)
+			s.pend = s.pend.add(s.sc.s)
 		}
 		if s.scCmd || s.scExec || s.scSoft == 2 {
 			s.pexec = true
 		}
 	}
-	s.sc, s.scAny, s.scCmd, s.scExec, s.scDiscard, s.scSoft, s.nwords = "", false, false, false, false, 0, 0
+	s.sc, s.scAny, s.scCmd, s.scExec, s.scDiscard, s.scSoft, s.nwords = text{}, false, false, false, false, 0, 0
 }
 
 // flush runs the finished command line: its assignments and commands take effect.
@@ -1100,7 +1100,7 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 	if s.ref && s.abs1 {
 		return s.lose(out) // env1's key set is not known exactly
 	}
-	each(s.pend, func(key string, kind reader.Kind, val, vrule string) {
+	each(s.pend.s, func(key string, kind reader.Kind, val, vrule string) {
 		switch {
 		case kind == kAbsent && inSet(s.defs, key):
 			kind = reader.Unknown // exported earlier: reader.Run cannot delete it
@@ -1119,17 +1119,23 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 		}
 		s.dvals = addEntry(s.dvals, key, kind, val, vrule)
 		s.unk = s.unk || kind == reader.Unknown
-		out = slices.Grow(out, len(val)+2) // a long value: one allocation, not a doubling per append
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rAssign]})
-		for i := 0; i < len(val); i++ {
-			out = append(out, reader.Event{Op: reader.OpByte, B: val[i], Rule: ruleIDs[vrule[i]]})
+		for i := 0; i < len(val); {
+			// One OpBytes per run of bytes with the same rule: a 2 MB value is a few
+			// events, not 2 million (48 bytes each).
+			j := i + 1
+			for j < len(val) && vrule[j] == vrule[i] {
+				j++
+			}
+			out = append(out, reader.Event{Op: reader.OpBytes, Key: val[i:j], Rule: ruleIDs[vrule[i]]})
+			i = j
 		}
 		out = append(out, reader.Event{Op: reader.OpCommit, Kind: kind, Rule: ruleIDs[rUnit]})
 	})
 	if s.pexec {
 		out = append(out, ev(reader.OpExec, s.pexecRule))
 	}
-	s.pend, s.pexec, s.discard = "", false, false
+	s.pend, s.pexec, s.discard = text{}, false, false
 	s.mode = mBlank
 	return out
 }
@@ -1152,8 +1158,8 @@ func (s *state) lose(out []reader.Event) []reader.Event {
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleIDs[rUnknown]},
 			reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleIDs[rUnknown]})
 	}
-	each(s.pend, unk)
-	each(s.sc, unk)
+	each(s.pend.s, unk)
+	each(s.sc.s, unk)
 	if s.wtype == wAssign {
 		unk(s.key, 0, "", "")
 	}
@@ -1168,16 +1174,16 @@ func (s *state) lose(out []reader.Event) []reader.Event {
 func (s *state) lostStep(b byte, out []reader.Event) []reader.Event {
 	switch {
 	case b == '\n':
-		s.lostStart, s.lostName = true, ""
+		s.lostStart, s.lostName = true, text{}
 	case !s.lostStart:
-	case isNameByte(b) && (s.lostName != "" || isNameStart(b)):
-		s.lostName += str(b)
-	case b == '=' && s.lostName != "":
-		out = append(out, reader.Event{Op: reader.OpBegin, Key: s.lostName, Rule: ruleIDs[rUnknown]},
+	case isNameByte(b) && (s.lostName.s != "" || isNameStart(b)):
+		s.lostName = s.lostName.add(str(b))
+	case b == '=' && s.lostName.s != "":
+		out = append(out, reader.Event{Op: reader.OpBegin, Key: s.lostName.s, Rule: ruleIDs[rUnknown]},
 			reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleIDs[rUnknown]})
-		s.lostStart, s.lostName = false, ""
+		s.lostStart, s.lostName = false, text{}
 	default:
-		s.lostStart, s.lostName = false, ""
+		s.lostStart, s.lostName = false, text{}
 	}
 	return out
 }
@@ -1235,8 +1241,8 @@ func (s *state) arrayError(bad byte, out []reader.Event) []reader.Event {
 // subshell, so we read it with this same model. $(...) is parsed with the
 // line, so its syntax errors are the line's; `...` is parsed only when it runs.
 func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
-	exec, stopped, lost, _ := innerRun(s.sub, true)
-	s.sub, s.mode = "", s.ret
+	exec, stopped, lost, _ := innerRun(s.sub.s, true)
+	s.sub, s.mode = text{}, s.ret
 	s.exp |= xSubst
 	switch {
 	case lost:
@@ -1251,7 +1257,7 @@ func (s *state) closeSub(paren bool, out []reader.Event) []reader.Event {
 
 // subError reports a syntax error in the $(... text read so far.
 func (s *state) subError() bool {
-	_, stopped, lost, _ := innerRun(s.sub, false)
+	_, stopped, lost, _ := innerRun(s.sub.s, false)
 	return stopped && !lost
 }
 
@@ -1293,26 +1299,32 @@ func innerRun(src string, final bool) (exec, stopped, lost bool, mode uint8) {
 }
 
 // --- encoded assignment lists: kind, key length, key, value length, value, rules ---
+//
+// A list is an append-only log (put appends, so a line of n assignments costs
+// O(n), not a copy of the list per assignment). A key's entry is its last one,
+// except that a key once absent stays absent: NAME=x after NAME=(...) sets NAME[0].
+// each and find read the log that way; capList (Canon) and envAll rewrite it
+// compacted: one entry per key, in the order of each key's last entry.
 
-func put(list, key string, kind reader.Kind, val, vrule string) string {
-	out := ""
-	each(list, func(k string, kd reader.Kind, v, r string) {
-		if k != key {
-			out += enc(k, kd, v, r)
-		} else if kd == kAbsent {
-			kind, val, vrule = kAbsent, "", "" // NAME=x after NAME=(...) sets NAME[0]
-		}
-	})
-	return out + enc(key, kind, val, vrule)
+func put(list text, key string, kind reader.Kind, val, vrule string) text {
+	return list.add(enc(key, kind, val, vrule))
 }
 
-// find returns key's entry in list (the last one, if there are several).
+// find returns key's entry in list.
 func find(list, key string) (kind reader.Kind, val string, ok bool) {
-	each(list, func(k string, kd reader.Kind, v, _ string) {
+	absent := false
+	for rest := list; rest != ""; {
+		var k, v string
+		var kd reader.Kind
+		k, kd, v, _, rest = entry(rest)
 		if k == key {
 			kind, val, ok = kd, v, true
+			absent = absent || kd == kAbsent
 		}
-	})
+	}
+	if absent {
+		kind, val = kAbsent, ""
+	}
 	return kind, val, ok
 }
 
@@ -1351,38 +1363,37 @@ func addEntry(t text, key string, kind reader.Kind, val, vrule string) text {
 }
 
 func holds(list, key string) bool {
-	found := false
-	each(list, func(k string, _ reader.Kind, _, _ string) { found = found || k == key })
-	return found
-}
-
-func merge(list, add string) string {
-	each(add, func(k string, kd reader.Kind, v, r string) { list = put(list, k, kd, v, r) })
-	return list
+	for rest := list; rest != ""; {
+		var k string
+		if k, _, _, _, rest = entry(rest); k == key {
+			return true
+		}
+	}
+	return false
 }
 
 func envAll(list string) string {
-	out := ""
+	var out strings.Builder
 	each(list, func(k string, kd reader.Kind, _, _ string) {
 		if kd == reader.Value {
 			kd = reader.Env
 		}
-		out += enc(k, kd, "", "")
+		out.WriteString(enc(k, kd, "", ""))
 	})
-	return out
+	return out.String()
 }
 
 // capList makes every value longer than room the doomed buffer (see Canon).
 func capList(list string, room int) string {
-	out := ""
+	var out strings.Builder
 	each(list, func(k string, kd reader.Kind, v, r string) {
 		if len(v) > room {
 			dv, dr := doomed(room)
 			v, r = dv.s, dr.s
 		}
-		out += enc(k, kd, v, r)
+		out.WriteString(enc(k, kd, v, r))
 	})
-	return out
+	return out.String()
 }
 
 func enc(key string, kind reader.Kind, val, vrule string) string {
@@ -1403,11 +1414,25 @@ func entry(list string) (key string, kind reader.Kind, val, vrule, rest string) 
 	return key, kind, list[4 : 4+vl], list[4+vl : 4+2*vl], list[4+2*vl:]
 }
 
+// each calls f for every key's entry, in the order of each key's last entry.
 func each(list string, f func(key string, kind reader.Kind, val, vrule string)) {
-	for len(list) > 0 {
-		key, kind, val, vrule, rest := entry(list)
-		f(key, kind, val, vrule)
-		list = rest
+	last := map[string]int{} // key -> offset of its last entry
+	absent := map[string]bool{}
+	for off := 0; off < len(list); {
+		k, kd, _, _, rest := entry(list[off:])
+		last[k] = off
+		absent[k] = absent[k] || kd == kAbsent
+		off = len(list) - len(rest)
+	}
+	for off := 0; off < len(list); {
+		key, kind, val, vrule, rest := entry(list[off:])
+		if last[key] == off {
+			if absent[key] {
+				kind, val, vrule = kAbsent, "", ""
+			}
+			f(key, kind, val, vrule)
+		}
+		off = len(list) - len(rest)
 	}
 }
 

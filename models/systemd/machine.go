@@ -35,8 +35,6 @@
 package systemd
 
 import (
-	"slices"
-
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
@@ -242,11 +240,12 @@ func appendByte(s State, b byte, out []reader.Event, rule reader.RuleID) (State,
 // Pend is only spaces and tabs, already checked as UTF-8 when they arrived.
 func flush(s State, out []reader.Event) (State, []reader.Event) {
 	if s.Valid {
-		// One allocation for the burst (+8: the events that end the value):
-		// appending 48-byte events one by one would allocate about five times the final slice.
-		out = slices.Grow(out, len(s.Pend.s)+8)
-		for i := 0; i < len(s.Pend.s); i++ {
-			out = append(out, reader.Event{Op: reader.OpByte, B: s.Pend.s[i], Rule: RuleInnerSpace})
+		switch len(s.Pend.s) {
+		case 0:
+		case 1:
+			out = append(out, reader.Event{Op: reader.OpByte, B: s.Pend.s[0], Rule: RuleInnerSpace})
+		default:
+			out = append(out, reader.Event{Op: reader.OpBytes, Key: s.Pend.s, Rule: RuleInnerSpace})
 		}
 	}
 	s.Pend = text{}

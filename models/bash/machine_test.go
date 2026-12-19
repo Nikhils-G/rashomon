@@ -293,7 +293,7 @@ func TestCanon(t *testing.T) {
 	if len(long.val.s) != 4 || len(long.vrule.s) != 4 {
 		t.Errorf("value not capped: %q", long.val.s)
 	}
-	each(long.pend, func(_ string, _ reader.Kind, v, _ string) {
+	each(long.pend.s, func(_ string, _ reader.Kind, v, _ string) {
 		if len(v) > 4 {
 			t.Errorf("pending value not capped: %q", v)
 		}

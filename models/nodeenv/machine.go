@@ -38,7 +38,7 @@
 package nodeenv
 
 import (
-	"slices"
+	"bytes"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -244,12 +244,18 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 		case ' ', '\t':
 			st.ws = st.ws.add(string([]byte{b}))
 		default:
-			out = slices.Grow(out, len(st.ws.s)+8) // one allocation for the burst (see appendBytes)
+			if st.ws.s == "" {
+				return st.value(b, ruleUnquoted, out)
+			}
+			r := joiner{out: out}
 			for i := 0; i < len(st.ws.s); i++ {
-				st, out = st.value(st.ws.s[i], ruleUnquoted, out)
+				st, r.ev = st.value(st.ws.s[i], ruleUnquoted, r.ev[:0])
+				r.add()
 			}
 			st.ws = text{}
-			st, out = st.value(b, ruleUnquoted, out)
+			st, r.ev = st.value(b, ruleUnquoted, r.ev[:0])
+			r.add()
+			out = r.flush()
 		}
 	case mQuote:
 		if b != st.quote {
@@ -261,16 +267,18 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 			rule = ruleDQuote
 		}
 		buf := st.buf.s
-		out = slices.Grow(out, len(buf)+8) // one allocation for the burst (see appendBytes)
+		r := joiner{out: out}
 		for i := 0; i < len(buf); i++ {
 			if b == '"' && buf[i] == '\\' && i+1 < len(buf) && buf[i+1] == 'n' {
-				st, out = st.value('\n', ruleExpandNewline, out)
+				st, r.ev = st.value('\n', ruleExpandNewline, r.ev[:0])
+				r.add()
 				i++
 				continue
 			}
-			st, out = st.value(buf[i], rule, out)
+			st, r.ev = st.value(buf[i], rule, r.ev[:0])
+			r.add()
 		}
-		st, out = st.commit(out, rule)
+		st, out = st.commit(r.flush(), rule)
 		st.mode, st.buf, st.quote = mSkipLine, text{}, 0
 	}
 	return st, out
@@ -309,29 +317,36 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 		// No closing quote anywhere: the value is the quote and the rest of its line,
 		// and the lines after it are parsed as statements (L242-L258).
 		if st.capped {
-			out = slices.Grow(out, len(st.buf.s)+8)
-			st, out = st.value(st.quote, ruleCapped, out)
+			r := joiner{out: out}
+			st, r.ev = st.value(st.quote, ruleCapped, r.ev[:0])
+			r.add()
 			for i := 0; i < len(st.buf.s); i++ {
-				st, out = st.value(st.buf.s[i], ruleCapped, out)
+				st, r.ev = st.value(st.buf.s[i], ruleCapped, r.ev[:0])
+				r.add()
 			}
-			st, out = st.commit(out, ruleCapped)
+			st, out = st.commit(r.flush(), ruleCapped)
 			out = append(out, reader.Event{Op: reader.OpWarn, Rule: ruleCapped},
 				reader.Event{Op: reader.OpReject, Rule: ruleCapped})
 			return st, out
 		}
 		line, rest, found := strings.Cut(strings.TrimRight(st.buf.s, " \t\n"), "\n")
-		out = slices.Grow(out, len(line)+8)
-		st, out = st.value(st.quote, ruleUnclosed, out)
+		r := joiner{out: out}
+		st, r.ev = st.value(st.quote, ruleUnclosed, r.ev[:0])
+		r.add()
 		for i := 0; i < len(line); i++ {
-			st, out = st.value(line[i], ruleUnclosed, out)
+			st, r.ev = st.value(line[i], ruleUnclosed, r.ev[:0])
+			r.add()
 		}
-		st, out = st.commit(out, ruleUnclosed)
+		st, out = st.commit(r.flush(), ruleUnclosed)
 		st.mode, st.buf, st.quote = mTrim, text{}, 0
 		if found {
+			// the lines after the quote are parsed again here, in this one call
+			r = joiner{out: out}
 			for i := 0; i < len(rest); i++ {
-				st, out = st.parse(rest[i], out)
+				st, r.ev = st.parse(rest[i], r.ev[:0])
+				r.add()
 			}
-			return st.end(out)
+			return st.end(r.flush())
 		}
 	}
 	return st, out
@@ -387,17 +402,13 @@ func (st State) value(b byte, rule reader.RuleID, out []reader.Event) (State, []
 	if bad {
 		rule = ruleUTF8
 	}
-	for _, c := range bs {
-		if c == 0 {
-			st.vnul = true
-			break
-		}
-		out = append(out, reader.Event{Op: reader.OpByte, B: c, Rule: rule})
-		if st.hold {
-			st.held = st.held.add(string([]byte{c}))
-		}
+	if i := bytes.IndexByte(bs, 0); i >= 0 {
+		bs, st.vnul = bs[:i], true
 	}
-	return st, out
+	if st.hold {
+		st.held = st.held.add(string(bs))
+	}
+	return st, appendBytes(out, string(bs), rule)
 }
 
 // isHeld: names that util.parseEnv returns but node --env-file never shows (the
@@ -424,15 +435,47 @@ func eachLast(list string, f func(name, value string)) {
 	}
 }
 
-// appendBytes emits s as value bytes. It grows out once for all of them (+8:
-// the events that end the value): appending 48-byte events one by one would
-// allocate about five times the final slice.
+// appendBytes emits s as value bytes: one OpBytes for a run, OpByte for one byte.
 func appendBytes(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
-	out = slices.Grow(out, len(s)+8)
-	for i := 0; i < len(s); i++ {
-		out = append(out, reader.Event{Op: reader.OpByte, B: s[i], Rule: rule})
+	switch len(s) {
+	case 0:
+		return out
+	case 1:
+		return append(out, reader.Event{Op: reader.OpByte, B: s[0], Rule: rule})
 	}
-	return out
+	return append(out, reader.Event{Op: reader.OpBytes, Key: s, Rule: rule})
+}
+
+// joiner joins the value bytes of one burst (a held value released at once) into
+// one OpBytes per run with the same rule, so a 2 MB value is one event, not
+// two million. Each step's events go into ev, then add moves them to out.
+type joiner struct {
+	out, ev []reader.Event
+	b       []byte
+	rule    reader.RuleID
+}
+
+func (r *joiner) add() {
+	for _, e := range r.ev {
+		switch {
+		case e.Op != reader.OpByte && e.Op != reader.OpBytes:
+			r.out = append(r.flush(), e)
+			continue
+		case len(r.b) > 0 && e.Rule != r.rule:
+			r.flush()
+		}
+		r.rule = e.Rule
+		if e.Op == reader.OpByte {
+			r.b = append(r.b, e.B)
+		} else {
+			r.b = append(r.b, e.Key...)
+		}
+	}
+}
+
+func (r *joiner) flush() []reader.Event {
+	r.out, r.b = appendBytes(r.out, string(r.b), r.rule), r.b[:0]
+	return r.out
 }
 
 func commitUnknown(out []reader.Event, key string, rule reader.RuleID) []reader.Event {

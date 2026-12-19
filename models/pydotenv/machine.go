@@ -35,7 +35,7 @@ package pydotenv
 
 import (
 	"encoding/binary"
-	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -382,12 +382,9 @@ func (t *thread) char(c string, out []reader.Event) []reader.Event {
 		case c == "#" && t.ws.s != "":
 			out = t.commit(out)
 		default:
-			if t.im == 0 { // the whole blank run is emitted: grow out once for it (see emit)
-				out = slices.Grow(out, len(t.ws.s)+8)
-			}
-			out = t.feed(t.ws.s, rUnquoted, out)
+			ws := t.ws.s
 			t.ws = text{}
-			out = t.feed(c, rUnquoted, out)
+			out = t.feed(ws+c, rUnquoted, out) // one feed: the blank run and c are one run of bytes
 		}
 		return out
 	case mQuote:
@@ -556,16 +553,23 @@ func (t *thread) escape(c string, out []reader.Event) []reader.Event {
 // (variables.py L5-15, applied by finditer).
 func (t *thread) feed(s string, rule reader.RuleID, out []reader.Event) []reader.Event {
 	for len(s) > 0 {
+		if t.im == 0 && s[0] != '$' {
+			// Every byte up to the next '$' is literal: emit them in one go. A '$'
+			// never sits inside a UTF-8 sequence, so this is the rune-by-rune walk.
+			n := strings.IndexByte(s, '$')
+			if n < 0 {
+				n = len(s)
+			}
+			out = t.emit(s[:n], s[:n], rule, out)
+			s = s[n:]
+			continue
+		}
 		_, size := utf8.DecodeRuneInString(s)
 		c := s[:size]
 		s = s[size:]
 		switch t.im {
 		case 0:
-			if c == "$" {
-				t.im = 1
-			} else {
-				out = t.emit(c, c, rule, out)
-			}
+			t.im = 1 // c is "$"
 		case 1:
 			if c == "{" {
 				t.im, t.iname = 2, text{}
@@ -661,14 +665,8 @@ func isIdent(s string) bool {
 
 // emit appends s0 (env0) and s1 (env1) to the value. The env0 bytes are
 // emitted: they are the value whenever the key ends up Value.
-//
-// It grows out once for all of s0 (+8: the events that end the value):
-// appending 48-byte events one by one would allocate about five times the final slice.
 func (t *thread) emit(s0, s1 string, rule reader.RuleID, out []reader.Event) []reader.Event {
-	out = slices.Grow(out, len(s0)+8)
-	for i := 0; i < len(s0); i++ {
-		out = append(out, reader.Event{Op: reader.OpByte, B: s0[i], Rule: rule})
-	}
+	out = appendBytes(out, s0, rule)
 	if !t.lost {
 		t.v0 = t.v0.add(s0)
 		t.v1 = t.v1.add(s1)
@@ -808,12 +806,20 @@ func replay(tab string, out []reader.Event) []reader.Event {
 		case 'u':
 			kind = reader.Unknown
 		default:
-			out = slices.Grow(out, len(v0)+8) // one allocation for the burst (see emit)
-			for i := 0; i < len(v0); i++ {
-				out = append(out, reader.Event{Op: reader.OpByte, B: v0[i], Rule: rReplay})
-			}
+			out = appendBytes(out, v0, rReplay)
 		}
 		out = append(out, reader.Event{Op: reader.OpCommit, Kind: kind, Rule: rReplay})
 	}
 	return out
+}
+
+// appendBytes emits s as value bytes: one OpBytes for a run, OpByte for one byte.
+func appendBytes(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
+	switch len(s) {
+	case 0:
+		return out
+	case 1:
+		return append(out, reader.Event{Op: reader.OpByte, B: s[0], Rule: rule})
+	}
+	return append(out, reader.Event{Op: reader.OpBytes, Key: s, Rule: rule})
 }
