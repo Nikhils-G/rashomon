@@ -29,8 +29,8 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/d"
 (
 	cd "$root"
-	# Static, so they run in the musl image.
-	CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$tmp/d/" ./oracle/sh/dumpenv ./oracle/sh/mark ./oracle/sh/worker
+	# Static, so it runs in the musl image. The env dump is the image's own busybox `env -0`.
+	CGO_ENABLED=0 GOOS=linux go build -trimpath -o "$tmp/d/" ./oracle/sh/worker
 	go build -o "$tmp/effect" ./oracle/sh/effect
 )
 chmod -R a+rX "$tmp/d" # the sandbox user is 65534

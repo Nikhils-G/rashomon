@@ -58,7 +58,7 @@ A harness is called as `harness <shard-dir> env0|env1`. It writes **one JSON lin
 ```
 
 - `ok:false`: the reader refused the whole file. `vars` must then be `{}`.
-- `x:true`: bash ran or tried to run a command (`command_not_found_handle` fired, or a file appeared in the sandbox working directory).
+- `x:true`: bash ran or tried to run a command (`command_not_found_handle` fired and created its mark file, or a file appeared in the sandbox working directory).
 - A `null` value means the key is present with no value.
 - Keys and values are base64 (standard alphabet), because they may hold any bytes.
 
@@ -68,7 +68,8 @@ The driver merges env0 and env1 into one canonical record per case:
 - A key with the same reading in both is `v` or `n`. A difference in value or presence is `e`.
 - **Refused in one environment only** (compose and bash `${C:?msg}` when C is unset): `ok` is 1, and **every key becomes `e`**, because the file's whole effect depends on the environment. Models signal this with `OpEnvRefuse`.
 - `x` is 1 if either environment ran or tried to run a command.
-- **Run twice** (`-twice`): a key whose reading differs between the two runs is nondeterministic (bash `$$` is the shell's process ID), and becomes `e`. Any other difference between the runs is quarantined and listed.
+- **Run twice** (`-twice`): a key whose reading differs between the two runs is nondeterministic (bash `$$` is the shell's process ID), and becomes `e`. Any other difference between the runs is quarantined and listed. `-twice-every N` runs only every Nth shard of the range twice (a spread sample, for ranges too long to run twice); the ledger fragment records `twice_every` and `twice_cases`.
+- **Record-time comparison** (`-compare-models`): the driver also runs each reader's model on every case and writes, per reader, `matched`, `mismatched`, `abstained` (the rule of "Comparing a model with the records") and the first 50 mismatching case IDs into the ledger fragment, so a range kept only as digests still leaves a model comparison.
 
 `-from` must be a multiple of 4000, so digest chunks stay whole.
 
@@ -82,7 +83,11 @@ One JSON line per case, readers in the order above, vars sorted by key bytes, ke
 
 `corpus.Record.Canonical()` produces these bytes, and `corpus.ParseRecord` reads them (strictly).
 
-**Chunk digest:** the SHA-256 over the canonical lines of cases `[chunk×4000, chunk×4000+4000)` of one family, in case-index order, each line followed by `\n`. Records are committed for A up to length 4, A2, B, D, E and a C sample. Digests cover everything else, so `go test` recomputes every model reading offline and compares it with the digest.
+**Reader line:** the canonical line of a record cut down to one reader, `corpus.Record.ReaderLine(reader)`: `{"case":"A/0000123","r":{"bash":{"ok":1,"x":0,"v":[...]}}}`. If that reader has no reading for the case (quarantined), it is `{"case":"A/0000123","r":{}}`.
+
+**Chunk digest:** one per (family, chunk, reader): the SHA-256 over that reader's reader lines of cases `[chunk×4000, chunk×4000+cases)` of the family, in case-index order, each line followed by `\n` (`corpus.ChunkDigests`). `digests-<family>.json` holds `{"family","chunk","reader","cases","sha256"}` entries, sorted by chunk, then reader in the order above; an entry without `reader` (the older all-reader format) is rejected. Records are committed for A up to length 4, A2, B, D, E and a C sample. Digests cover everything else, so `go test` recomputes every model reading offline and compares it with the digest.
+
+`corpus.Replay` checks each reader's digest on its own, with that reader's model only: if the model reads no `Unknown` in the chunk, the digest is verified (it matches or differs); if the model reads `Unknown` in any case of the chunk, only that reader's chunk is undecided. A reader without a model leaves only its own digests unchecked.
 
 ## Sandbox (bash only)
 
@@ -94,16 +99,16 @@ docker run --rm --network none --read-only --tmpfs /w:rw,size=16m --cap-drop ALL
 
 - Each case runs in a fresh `bash --norc --noprofile` started with `env -i`, with a 10 s timeout (bash start-up slows sharply with thousands of env1 names).
 - **Every command is made unavailable:** `PATH` is an empty directory, and every bash builtin except the few the harness needs itself (`.`, `exec`) is disabled with `enable -n` before the case is sourced.
-  - So any attempt to run a command (a second word, `;`, `|`, `$(...)`, backticks, a function call, a redirection) fails with "not found", and `command_not_found_handle` logs it to fd 3: EXEC.
+  - So any attempt to run a command (a second word, `;`, `|`, `$(...)`, backticks, a function call, a redirection) fails with "not found", and `command_not_found_handle` marks it: EXEC. The handler needs no builtin and no helper: `command_not_found_handle() { exec /d/not-found 2>>/w/o<k>/hit; }`. Its redirection creates the mark file, and the exec of a missing file ends the handler's child with 127, bash's "not found" status.
   - A command substitution therefore yields empty output, which makes the reading deterministic. The value bash would have computed by really running commands is not modelled, because the status EXEC is what matters.
-- A static helper prints the resulting environment, separated by NUL.
+- The case ends with `exec /usr/bin/env -0`, the image's own busybox, which prints the resulting environment separated by NUL. The worker waits for the case's background jobs (it is their subreaper), so their marks count.
 - Generated input is **never** executed on the host.
 
 The other harnesses only parse and never execute input.
 
 ## Determinism
 
-The driver runs every family twice and requires identical digests. A case that differs between the two runs is quarantined and listed. It's never dropped silently.
+The driver runs every family twice (`-twice`; for A values of length 5 a spread sample, `-twice-every`) and requires identical readings. A case that differs between the two runs is quarantined and listed. It's never dropped silently.
 
 ## Comparing a model with the records
 

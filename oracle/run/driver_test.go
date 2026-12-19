@@ -100,21 +100,29 @@ func TestRecords(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("%d records, want %d", len(got), len(want))
 	}
-	var lines [][]byte
+	var recs []corpus.Record
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("case %d:\n got %s\nwant %s", i, got[i], want[i])
 		}
-		if _, err := corpus.ParseRecord([]byte(got[i])); err != nil {
+		r, err := corpus.ParseRecord([]byte(got[i]))
+		if err != nil {
 			t.Errorf("case %d: %v", i, err)
 		}
-		lines = append(lines, []byte(got[i]))
+		recs = append(recs, r)
 	}
 
+	// One digest per reader, over that reader's lines only.
 	var ds []corpus.Digest
 	readJSON(t, filepath.Join(c.outDir, "digests-T.json"), &ds)
-	if len(ds) != 1 || ds[0].Chunk != 0 || ds[0].Cases != 6 || ds[0].SHA256 != corpus.DigestLines(lines) {
-		t.Errorf("digests: %+v", ds)
+	wantDs := corpus.ChunkDigests("T", 0, reader.Names, recs)
+	if len(ds) != len(reader.Names) {
+		t.Fatalf("digests: %+v", ds)
+	}
+	for i := range ds {
+		if ds[i] != wantDs[i] || ds[i].Reader != reader.Names[i] || ds[i].Cases != 6 {
+			t.Errorf("digest %d: %+v, want %+v", i, ds[i], wantDs[i])
+		}
 	}
 	var q []Quarantined
 	readJSON(t, filepath.Join(c.outDir, "quarantine-T.json"), &q)
@@ -193,6 +201,65 @@ func TestTwice(t *testing.T) {
 	}
 }
 
+func TestTwiceEvery(t *testing.T) {
+	// Shards of 2 cases, every 2nd shard (0 and 2) runs twice. !flaky-x gives
+	// bash x in its first env1 call only, so it is quarantined exactly when its
+	// shard runs twice.
+	for _, c := range []struct {
+		at        int
+		twiceRuns bool
+	}{{0, true}, {2, false}, {4, true}} {
+		cfg := setup(t)
+		cfg.twiceEvery = 2
+		files := []string{"K=1\n", "K=2\n", "K=3\n", "K=4\n", "K=5\n", "K=6\n"}
+		files[c.at] = "!flaky-x\n"
+		err := drive(cfg, fam(files...), nil)
+		if c.twiceRuns != errors.Is(err, errQuarantine) {
+			t.Errorf("flaky-x at case %d: err = %v, want quarantine %v", c.at, err, c.twiceRuns)
+		}
+		var led Ledger
+		readJSON(t, filepath.Join(cfg.ledgerDir, "T.json"), &led)
+		if led.TwiceEvery != 2 || led.TwiceCases != 4 || led.Twice {
+			t.Errorf("ledger: twice %v every %d cases %d", led.Twice, led.TwiceEvery, led.TwiceCases)
+		}
+	}
+	cfg := setup(t)
+	cfg.twice, cfg.twiceEvery = true, 2
+	if err := drive(cfg, fam("K=1\n"), nil); err == nil {
+		t.Error("-twice with -twice-every accepted")
+	}
+}
+
+func TestCompareModels(t *testing.T) {
+	// The real models read case 0 exactly as the fake harness does; case 1 is
+	// the fake's own syntax (KEY without '=' is null for the fake), so a model
+	// that drops or reads it differently is a mismatch.
+	c := setup(t)
+	c.compareModels = true
+	c.recordsDir = filepath.Join(t.TempDir(), "recs")
+	f := fam("K=abc\nZ=end\n", "[bash]K=b\n")
+	if err := drive(c, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	var led Ledger
+	readJSON(t, filepath.Join(c.ledgerDir, "T.json"), &led)
+	if led.Records != filepath.Join(c.recordsDir, "T-0000000-0000002.jsonl.gz") {
+		t.Errorf("records path %s", led.Records)
+	}
+	if _, err := os.Stat(led.Records); err != nil {
+		t.Error(err)
+	}
+	for _, r := range reader.Names {
+		m := led.Readers[r].Models
+		if m == nil || m.Matched+m.Mismatched+m.Abstained != 2 || m.Matched < 1 || len(m.First) != m.Mismatched {
+			t.Errorf("%s: %+v", r, m)
+		}
+	}
+	if b := led.Readers["bash"].Models; b.Mismatched != 1 || b.First[0] != "T/0000001" {
+		t.Errorf("bash: %+v", b) // the fake gives bash K=b, the bash model a command attempt
+	}
+}
+
 func TestMergeRuns(t *testing.T) {
 	v := func(k, val string) reader.Var { return reader.Var{Key: k, Kind: reader.Value, Val: val} }
 	e := func(k string) reader.Var { return reader.Var{Key: k, Kind: reader.Env} }
@@ -247,16 +314,34 @@ func TestArgs(t *testing.T) {
 
 func TestMergeDigests(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "d.json")
-	old := []corpus.Digest{{Family: "T", Chunk: 0, Cases: 4000, SHA256: "a"}, {Family: "T", Chunk: 1, Cases: 4000, SHA256: "b"}}
+	old := []corpus.Digest{{Family: "T", Chunk: 0, Reader: "bash", Cases: 4000, SHA256: "a"},
+		{Family: "T", Chunk: 1, Reader: "bash", Cases: 4000, SHA256: "b"}, {Family: "T", Chunk: 1, Reader: "systemd", Cases: 4000, SHA256: "d"}}
 	if err := writeJSON(p, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := mergeDigests(p, []corpus.Digest{{Family: "T", Chunk: 1, Cases: 10, SHA256: "c"}}); err != nil {
+	// A bash-only re-run of chunk 1 replaces bash's digest there and keeps systemd's.
+	if err := mergeDigests(p, []corpus.Digest{{Family: "T", Chunk: 1, Reader: "bash", Cases: 10, SHA256: "c"}}); err != nil {
 		t.Fatal(err)
 	}
 	var got []corpus.Digest
 	readJSON(t, p, &got)
-	if len(got) != 2 || got[0].SHA256 != "a" || got[1].SHA256 != "c" {
+	if len(got) != 3 || got[0].SHA256 != "a" || got[1].SHA256 != "c" || got[2].SHA256 != "d" {
+		t.Errorf("merged: %+v", got)
+	}
+}
+
+func TestMergeQuarantine(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "q.json")
+	old := []Quarantined{{Case: "T/0000001", Reason: "old"}, {Case: "T/0004001", Reason: "old"}}
+	if err := writeJSON(p, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := mergeQuarantine(p, 4000, 8000, []Quarantined{{Case: "T/0004002", Reason: "new"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got []Quarantined
+	readJSON(t, p, &got)
+	if len(got) != 2 || got[0].Case != "T/0000001" || got[1].Case != "T/0004002" {
 		t.Errorf("merged: %+v", got)
 	}
 }

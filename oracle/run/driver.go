@@ -43,6 +43,33 @@ type ReaderStats struct {
 	// Seconds is the wall time of this reader's harness calls, summed over
 	// shards, envs and runs (they overlap with other readers' calls).
 	Seconds float64 `json:"harness_seconds"`
+	// Models is the record-time comparison with this reader's model
+	// (-compare-models), nil when it was off.
+	Models *ModelStats `json:"models,omitempty"`
+}
+
+// ModelStats compare a reader's model with its recorded readings, by the
+// rule of corpus.CompareOutcome: a case where the model reads any key as
+// Unknown is abstained, every other case must match exactly. Quarantined
+// readings are not counted.
+type ModelStats struct {
+	Matched    int      `json:"matched"`
+	Mismatched int      `json:"mismatched"`
+	Abstained  int      `json:"abstained"`
+	First      []string `json:"first_mismatches"` // the first maxFirst mismatching case ids, case order
+}
+
+const maxFirst = 50
+
+func (m *ModelStats) add(o *ModelStats) {
+	m.Matched += o.Matched
+	m.Mismatched += o.Mismatched
+	m.Abstained += o.Abstained
+	for _, id := range o.First {
+		if len(m.First) < maxFirst {
+			m.First = append(m.First, id)
+		}
+	}
 }
 
 // Ledger is one ledger fragment: the last run of one family.
@@ -52,6 +79,8 @@ type Ledger struct {
 	To          int                     `json:"to"`
 	Cases       int                     `json:"cases"`
 	Twice       bool                    `json:"twice"`
+	TwiceEvery  int                     `json:"twice_every,omitempty"` // -twice-every: every Nth shard ran twice
+	TwiceCases  int                     `json:"twice_cases"`           // cases that ran twice
 	Quarantined int                     `json:"quarantined"`
 	Records     string                  `json:"records"`
 	Readers     map[string]*ReaderStats `json:"readers"`
@@ -91,6 +120,16 @@ func drive(c config, fam corpus.Family, paths []string) error {
 			return fmt.Errorf("no executable harness %s", filepath.Join(c.harnessDir, r))
 		}
 	}
+	if c.twiceEvery < 0 || c.twice && c.twiceEvery > 0 {
+		return fmt.Errorf("-twice-every must be at least 0, and not combined with -twice")
+	}
+	if c.compareModels {
+		for _, r := range c.readers {
+			if _, ok := reader.Get(r); !ok {
+				return fmt.Errorf("-compare-models: no model registered for %s", r)
+			}
+		}
+	}
 	unlock, err := lock(c.lockFile)
 	if err != nil {
 		return err
@@ -98,10 +137,13 @@ func drive(c config, fam corpus.Family, paths []string) error {
 	defer unlock()
 
 	start := time.Now()
-	led := &Ledger{Family: fam.Name, From: c.from, To: c.to, Cases: c.to - c.from, Twice: c.twice,
+	led := &Ledger{Family: fam.Name, From: c.from, To: c.to, Cases: c.to - c.from, Twice: c.twice, TwiceEvery: c.twiceEvery,
 		Readers: map[string]*ReaderStats{}, Files: paths, Started: start.UTC().Format(time.RFC3339)}
 	for _, r := range c.readers {
 		led.Readers[r] = &ReaderStats{Version: version(filepath.Join(c.harnessDir, r)), Kinds: map[string]int{}}
+		if c.compareModels {
+			led.Readers[r].Models = &ModelStats{First: []string{}}
+		}
 	}
 	if b, err := os.ReadFile(c.imagesLock); err == nil {
 		led.ImagesLock = strings.Split(strings.TrimRight(string(b), "\n"), "\n")
@@ -111,9 +153,16 @@ func drive(c config, fam corpus.Family, paths []string) error {
 	if err := os.MkdirAll(c.outDir, 0o755); err != nil {
 		return err
 	}
+	recDir := c.outDir
+	if c.recordsDir != "" {
+		recDir = c.recordsDir
+		if err := os.MkdirAll(recDir, 0o755); err != nil {
+			return err
+		}
+	}
 	recName := fmt.Sprintf("%s-%07d-%07d.jsonl.gz", fam.Name, c.from, c.to)
-	led.Records = filepath.Join(c.outDir, recName)
-	tmp, err := os.CreateTemp(c.outDir, ".rec-*")
+	led.Records = filepath.Join(recDir, recName)
+	tmp, err := os.CreateTemp(recDir, ".rec-*")
 	if err != nil {
 		return err
 	}
@@ -124,22 +173,23 @@ func drive(c config, fam corpus.Family, paths []string) error {
 	var (
 		quar    []Quarantined
 		digests []corpus.Digest
-		chunk   [][]byte
+		chunk   []corpus.Record
+		chunks  int
 	)
 	flush := func() {
 		if len(chunk) > 0 {
-			first := c.from + len(digests)*corpus.ChunkSize
-			digests = append(digests, corpus.Digest{Family: fam.Name, Chunk: first / corpus.ChunkSize,
-				Cases: len(chunk), SHA256: corpus.DigestLines(chunk)})
+			digests = append(digests, corpus.ChunkDigests(fam.Name, c.from/corpus.ChunkSize+chunks, c.readers, chunk)...)
+			chunks++
 			chunk = nil
 		}
 	}
 	err = shards(c, fam, func(sr shardResult) {
 		quar = append(quar, sr.quar...)
-		for _, l := range sr.lines {
-			bw.Write(l)
+		led.TwiceCases += sr.twiceCases
+		for _, rec := range sr.recs {
+			bw.Write(rec.Canonical())
 			bw.WriteByte('\n')
-			chunk = append(chunk, l)
+			chunk = append(chunk, rec)
 			if len(chunk) == corpus.ChunkSize {
 				flush()
 			}
@@ -150,6 +200,9 @@ func drive(c config, fam corpus.Family, paths []string) error {
 			led.Readers[r].Seconds += s.Seconds
 			for k, n := range s.Kinds {
 				led.Readers[r].Kinds[k] += n
+			}
+			if s.Models != nil {
+				led.Readers[r].Models.add(s.Models)
 			}
 		}
 	})
@@ -177,10 +230,7 @@ func drive(c config, fam corpus.Family, paths []string) error {
 	if err := mergeDigests(filepath.Join(c.outDir, "digests-"+fam.Name+".json"), digests); err != nil {
 		return err
 	}
-	if quar == nil {
-		quar = []Quarantined{}
-	}
-	if err := writeJSON(filepath.Join(c.outDir, "quarantine-"+fam.Name+".json"), quar); err != nil {
+	if err := mergeQuarantine(filepath.Join(c.outDir, "quarantine-"+fam.Name+".json"), c.from, c.to, quar); err != nil {
 		return err
 	}
 	led.Quarantined = len(quar)
@@ -207,10 +257,11 @@ func isName(r string) bool {
 }
 
 type shardResult struct {
-	lines [][]byte // canonical records, case order
-	quar  []Quarantined
-	stats map[string]*ReaderStats
-	err   error
+	recs       []corpus.Record // case order
+	quar       []Quarantined
+	stats      map[string]*ReaderStats
+	twiceCases int
+	err        error
 }
 
 // shards runs the shards of [c.from, c.to) with at most two shards on disk at
@@ -266,7 +317,7 @@ func doShard(ctx context.Context, c config, fam corpus.Family, from, to int, job
 	}
 
 	passes := 1
-	if c.twice {
+	if c.twice || c.twiceEvery > 0 && (from-c.from)/c.shardSize%c.twiceEvery == 0 {
 		passes = 2
 	}
 	envs := []string{"env0", "env1"}
@@ -302,8 +353,14 @@ func doShard(ctx context.Context, c config, fam corpus.Family, from, to int, job
 	}
 
 	sr := shardResult{stats: map[string]*ReaderStats{}}
+	if passes == 2 {
+		sr.twiceCases = len(cases)
+	}
 	for ri, r := range c.readers {
 		sr.stats[r] = &ReaderStats{Kinds: map[string]int{}}
+		if c.compareModels {
+			sr.stats[r].Models = &ModelStats{}
+		}
 		for p := range secs {
 			sr.stats[r].Seconds += secs[p][ri][0] + secs[p][ri][1]
 		}
@@ -323,8 +380,22 @@ func doShard(ctx context.Context, c config, fam corpus.Family, from, to int, job
 			}
 			rec.Out[r] = o
 			count(sr.stats[r], o)
+			if ms := sr.stats[r].Models; ms != nil {
+				m, _ := reader.Get(r) // drive checked every reader has one
+				switch match, abstain := corpus.CompareOutcome(o, reader.Run(m, cs.File)); {
+				case !match:
+					ms.Mismatched++
+					if len(ms.First) < maxFirst {
+						ms.First = append(ms.First, cs.ID)
+					}
+				case abstain:
+					ms.Abstained++
+				default:
+					ms.Matched++
+				}
+			}
 		}
-		sr.lines = append(sr.lines, rec.Canonical())
+		sr.recs = append(sr.recs, rec)
 	}
 	return sr
 }
@@ -435,8 +506,10 @@ func lock(path string) (func(), error) {
 	return func() { f.Close() }, nil
 }
 
-// mergeDigests replaces the chunks this run produced in the family's digest
-// file and keeps the others, so a family can be run in several ranges.
+// mergeDigests replaces the (chunk, reader) digests this run produced in the
+// family's digest file and keeps the others, so a family can be run in
+// several ranges and with some readers only. Entries are sorted by chunk,
+// then reader in reader.Names order.
 func mergeDigests(path string, fresh []corpus.Digest) error {
 	var all []corpus.Digest
 	if b, err := os.ReadFile(path); err == nil {
@@ -446,20 +519,60 @@ func mergeDigests(path string, fresh []corpus.Digest) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	done := map[int]bool{}
+	type key struct {
+		chunk  int
+		reader string
+	}
+	done := map[key]bool{}
 	for _, d := range fresh {
-		done[d.Chunk] = true
+		done[key{d.Chunk, d.Reader}] = true
 	}
 	kept := fresh
 	for _, d := range all {
-		if !done[d.Chunk] {
+		if !done[key{d.Chunk, d.Reader}] {
 			kept = append(kept, d)
 		}
 	}
-	sort.Slice(kept, func(i, j int) bool { return kept[i].Chunk < kept[j].Chunk })
+	rank := map[string]int{}
+	for i, n := range reader.Names {
+		rank[n] = i
+	}
+	sort.Slice(kept, func(i, j int) bool {
+		if kept[i].Chunk != kept[j].Chunk {
+			return kept[i].Chunk < kept[j].Chunk
+		}
+		return rank[kept[i].Reader] < rank[kept[j].Reader]
+	})
 	if kept == nil {
 		kept = []corpus.Digest{}
 	}
+	return writeJSON(path, kept)
+}
+
+// mergeQuarantine writes this run's entries and keeps the file's entries for
+// cases outside [from, to), like mergeDigests: an earlier range's quarantine
+// is still needed to rebuild its digests.
+func mergeQuarantine(path string, from, to int, fresh []Quarantined) error {
+	var all []Quarantined
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &all); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	kept := []Quarantined{}
+	for _, q := range all {
+		_, i, err := corpus.ParseCaseID(q.Case)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if i < from || i >= to {
+			kept = append(kept, q)
+		}
+	}
+	kept = append(kept, fresh...)
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Case < kept[j].Case })
 	return writeJSON(path, kept)
 }
 

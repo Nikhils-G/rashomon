@@ -2,13 +2,99 @@
   {
     "family": "A",
     "chunk": 0,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "14372f875727dbd2b8a853f4af02cf93ccb21b1c928814195a533a816f3341d5"
+    "sha256": "4235169ef3b98701ef29e308da96297ad592879623ea992b263d38f00a8412a7"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "31c78387607b4f9acc1d34d8eb61f5c459157c0a87d047c5d7f2d63d740a3b5e"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "ebfd2e05915f2ef338487efdd72e112640eaacbf7cff71f898203f81066c4a40"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "b0a9223a9a0fab9ec273689bc0c3683abcae96d032d31262ea6e1ca336c67b41"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "5d24e95c5b349b9f4071fbea903bd74ee6e49be30c94e9f081d14f21ce3adbcb"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "480b3a4d5b9e6277c3d0916d2aafeba35f983e03cae3ec0f2b013e3a97b4b531"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "16369a2db5921cc950366b4edc5e3008bc5de09cbb409afa923211569243f663"
   },
   {
     "family": "A",
     "chunk": 1,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "17abb85d91c29756a47f7e992833528663c6cc79ed7b34b12e04a72345c176cc"
+    "sha256": "96dbf12eec8ee314d719b0dd34382492e8fd2d5fc98340f9e8dd71985efb8b6f"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "a2b11601f90dd5818071f6e342fae872152926e14413371f4c3a184e5791b5b4"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "fb6869a46f567011a583d74a39d085ff0489f43333cb8070cb8d2c5e20b466fc"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "eb056f9fbefa7be036e41a771f93d84fe2e3b942be9338025a9ee91ae6e40c02"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "4d102840d77f69dc24cdd9e5c4fc6bf945d25c18257be522ce1b6a54a7364ce4"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "ee8fb4b4640227edc7ef787981e114d8bddaa85814342af7f87ed44b2868fa1e"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "f3e4c61c94e5ed0ed0f60bef672bf0c3bbb18ff4332949006d75893d2996695c"
   }
 ]

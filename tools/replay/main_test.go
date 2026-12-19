@@ -50,7 +50,7 @@ func TestReplayReaderFilter(t *testing.T) {
 	if code := run([]string{"-dir", fixture, "-only-family", "A", "-reader", "bash"}, silentModels(), &out, &errb); code != 1 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "mismatches: 21;") || !strings.Contains(out.String(), "2 unchecked") {
+	if !strings.Contains(out.String(), "mismatches: 21;") || !strings.Contains(out.String(), "12 unchecked") {
 		t.Fatalf("output:\n%s", out.String())
 	}
 }

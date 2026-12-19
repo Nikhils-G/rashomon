@@ -2,7 +2,50 @@
   {
     "family": "F",
     "chunk": 0,
+    "reader": "python-dotenv",
     "cases": 6,
-    "sha256": "6248c8c1ce3b84ae20c365638ed760783881fe90069916f1ad51d8a136eb776d"
+    "sha256": "54df98c8eb20399d152f226b9e09f5a3e7363505740b1a8fd8971dfa4f8ea195"
+  },
+  {
+    "family": "F",
+    "chunk": 0,
+    "reader": "npm-dotenv",
+    "cases": 6,
+    "sha256": "26066ff487adf12ca1d75c0f82a4377ae9a761840c535c86cb9f30986aabbd7d"
+  },
+  {
+    "family": "F",
+    "chunk": 0,
+    "reader": "node-env-file",
+    "cases": 6,
+    "sha256": "3485ccdc0fed650f7f9206ec103352faba6375f0f953598a49de578bb61c5880"
+  },
+  {
+    "family": "F",
+    "chunk": 0,
+    "reader": "compose",
+    "cases": 6,
+    "sha256": "9010a7d28e4df5005e81588590399cb905095bc26db9c3375ca557189f1ab93d"
+  },
+  {
+    "family": "F",
+    "chunk": 0,
+    "reader": "docker-run",
+    "cases": 6,
+    "sha256": "1b5fcf6d13ae75aba3b4719541e7803dc6c9ede771c5cfe84c31b50d2055024e"
+  },
+  {
+    "family": "F",
+    "chunk": 0,
+    "reader": "bash",
+    "cases": 6,
+    "sha256": "e55bf51111b59ad1e2f4266ef4af3dbe05ab67f002c9d72ca78428b46e933c3b"
+  },
+  {
+    "family": "F",
+    "chunk": 0,
+    "reader": "systemd",
+    "cases": 6,
+    "sha256": "79089eb0f2ef2c82bc1e1d64af37cc2ff442403b69332aacc34382c47615298e"
   }
 ]

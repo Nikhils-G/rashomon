@@ -166,16 +166,34 @@ func knownReader(name string) bool {
 	return false
 }
 
-// Digest is the SHA-256 of the canonical lines of one chunk of one family.
+// Digest is the SHA-256 of one reader's readings over one chunk of one family
+// (docs/PROTOCOL.md "Chunk digest"): the lines ReaderLine(Reader) of the cases
+// [Chunk*ChunkSize, Chunk*ChunkSize+Cases), in case-index order, each followed
+// by "\n" (DigestLines). One digest per (family, chunk, reader), so a model
+// that abstains on one case leaves only its own reader's chunk undecided.
 type Digest struct {
 	Family string `json:"family"`
 	Chunk  int    `json:"chunk"` // case index / ChunkSize
+	Reader string `json:"reader"`
 	Cases  int    `json:"cases"`
 	SHA256 string `json:"sha256"`
 }
 
+// ReaderLine is the canonical line of the record cut down to one reader:
+// Record{Case, Out: {name: Out[name]}}.Canonical(), for example
+// {"case":"A/0000123","r":{"bash":{"ok":1,"x":0,"v":[["Sw==","v","YQ=="]]}}}.
+// A reader without a reading in the record (quarantined) gives
+// {"case":"A/0000123","r":{}}.
+func (r Record) ReaderLine(name string) []byte {
+	one := Record{Case: r.Case, Out: map[string]reader.Outcome{}}
+	if o, ok := r.Out[name]; ok {
+		one.Out[name] = o
+	}
+	return one.Canonical()
+}
+
 // DigestLines hashes canonical lines, each followed by "\n", in the order given.
-// Callers pass the lines of one chunk in case-index order.
+// Callers pass one reader's lines of one chunk in case-index order.
 func DigestLines(lines [][]byte) string {
 	h := sha256.New()
 	for _, l := range lines {
@@ -183,4 +201,18 @@ func DigestLines(lines [][]byte) string {
 		h.Write([]byte{'\n'})
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ChunkDigests returns one Digest per reader in readers for recs, the records
+// of one chunk of family in case-index order.
+func ChunkDigests(family string, chunk int, readers []string, recs []Record) []Digest {
+	var ds []Digest
+	for _, name := range readers {
+		lines := make([][]byte, len(recs))
+		for i, r := range recs {
+			lines[i] = r.ReaderLine(name)
+		}
+		ds = append(ds, Digest{Family: family, Chunk: chunk, Reader: name, Cases: len(recs), SHA256: DigestLines(lines)})
+	}
+	return ds
 }

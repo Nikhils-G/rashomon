@@ -124,6 +124,24 @@ func TestDigestLines(t *testing.T) {
 	}
 }
 
+func TestChunkDigestsPerReader(t *testing.T) {
+	recs := []Record{
+		{Case: "A/0000000", Out: map[string]reader.Outcome{"bash": {OK: true, Vars: []reader.Var{{Key: "K", Val: "a"}}}, "systemd": {OK: true}}},
+		{Case: "A/0000001", Out: map[string]reader.Outcome{"systemd": {OK: true}}}, // bash quarantined
+	}
+	if got := string(recs[0].ReaderLine("bash")); got != `{"case":"A/0000000","r":{"bash":{"ok":1,"x":0,"v":[["Sw==","v","YQ=="]]}}}` {
+		t.Fatalf("reader line %s", got)
+	}
+	if got := string(recs[1].ReaderLine("bash")); got != `{"case":"A/0000001","r":{}}` {
+		t.Fatalf("quarantined reader line %s", got)
+	}
+	ds := ChunkDigests("A", 0, []string{"bash", "systemd"}, recs)
+	want := DigestLines([][]byte{recs[0].ReaderLine("bash"), []byte(`{"case":"A/0000001","r":{}}`)})
+	if len(ds) != 2 || ds[0] != (Digest{Family: "A", Chunk: 0, Reader: "bash", Cases: 2, SHA256: want}) || ds[1].Reader != "systemd" || ds[1].SHA256 == want {
+		t.Fatalf("digests %+v", ds)
+	}
+}
+
 func TestFamilyFMatchesDemoFile(t *testing.T) {
 	f, err := FamilyF("../demo.env")
 	if err != nil {

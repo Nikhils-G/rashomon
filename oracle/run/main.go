@@ -5,7 +5,7 @@
 // of each reader into a reader.Outcome and writes:
 //
 //	testdata/real/<family>-<from>-<to>.jsonl.gz  canonical records, case order
-//	testdata/real/digests-<family>.json          corpus.Digest per 4000-case chunk
+//	testdata/real/digests-<family>.json          corpus.Digest per 4000-case chunk and reader
 //	testdata/real/quarantine-<family>.json       cases that could not be recorded
 //	ledger/<family>.json                         counts, versions, images, time
 //
@@ -20,24 +20,28 @@ import (
 	"strings"
 	"time"
 
+	_ "github.com/Nikhils-G/rashomon/models/all" // for -compare-models
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
 type config struct {
-	family     string
-	from, to   int // to < 0: the end of the family
-	twice      bool
-	harnessDir string
-	outDir     string
-	ledgerDir  string
-	shmDir     string
-	demo       string // demo.env, for family F
-	hostileDir string // family D
-	lockFile   string
-	imagesLock string
-	workers    int
-	shardSize  int
-	readers    []string
+	family        string
+	from, to      int // to < 0: the end of the family
+	twice         bool
+	twiceEvery    int    // > 0: run every Nth shard twice (a -twice sample)
+	compareModels bool   // run the models on every case, counts into the ledger
+	recordsDir    string // records go here instead of -out
+	harnessDir    string
+	outDir        string
+	ledgerDir     string
+	shmDir        string
+	demo          string // demo.env, for family F
+	hostileDir    string // family D
+	lockFile      string
+	imagesLock    string
+	workers       int
+	shardSize     int
+	readers       []string
 }
 
 // errQuarantine: everything was written, but some cases are in quarantine.
@@ -50,6 +54,9 @@ func main() {
 	flag.IntVar(&c.from, "from", 0, "first case index (a multiple of 4000)")
 	flag.IntVar(&c.to, "to", -1, "end case index, exclusive (default: the whole family)")
 	flag.BoolVar(&c.twice, "twice", false, "run everything twice; differing cases go to quarantine")
+	flag.IntVar(&c.twiceEvery, "twice-every", 0, "run only every Nth shard twice (a spread -twice sample; 0 = off)")
+	flag.BoolVar(&c.compareModels, "compare-models", false, "compare the 7 models with every recorded reading; counts and the first 50 mismatches go into the ledger")
+	flag.StringVar(&c.recordsDir, "records", "", "directory for the record file (default: -out, next to the digests)")
 	flag.StringVar(&c.harnessDir, "harness", "oracle/harness", "directory of harness scripts")
 	flag.StringVar(&c.outDir, "out", "testdata/real", "records, digests and quarantine")
 	flag.StringVar(&c.ledgerDir, "ledger", "ledger", "ledger fragments")

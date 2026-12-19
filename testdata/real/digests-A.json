@@ -2,259 +2,2108 @@
   {
     "family": "A",
     "chunk": 0,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "07209875ce1d5b77eaac9d2075d973819d836d856e6e748d58759d19eaf58c7c"
+    "sha256": "8e9f6af0b30e2e91728eea146afa076d0b08d297050fb9dd35f535fc8aab4d8c"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "5bc2ee064ffe5f40706e5087e47a6306fbbc0864455ba661f9e055e3fd97ed44"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "36298dae416cf7b5a4e5ffb8bd6d5379a32570c6502a60700388e3f12141b4fb"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "a1cc30809106aa7bfd5f06dcf4fee7230c75274f6bfc0c63167a9f05ab8581cd"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "f82204686074501d7dd836b9224fd49ad45d2d0d3be1823697b7610193f17cfc"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "26f8dfbfd9fbee527b654f63f505765f9bf16a427117b8fd6ffe3ed6757e00c6"
+  },
+  {
+    "family": "A",
+    "chunk": 0,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "14473f5b8fc19befdaebbd7e0243cd666cab41e0a6ce7137f19a715f4a173515"
   },
   {
     "family": "A",
     "chunk": 1,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "bb4970e1c91f20cf62c9ea24ab882c35cc682521ffe1253e809f904726e9a213"
+    "sha256": "9564435d93726feda9e1cd2f520e39cdb1bbb2571aba85d00b61199dbf71dc24"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "838d9c22c05ae078e8b96aa51abc8efbd58fb392e60db07a828d08c54d29df12"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "ea1701122e911d10cb97e6d66ceb111482a9bd35e63a1589a2ad89e8e1303293"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "3c87fb63f135cc017c332a981bce468de401c492ba439cadd6380257cf4458c5"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "d76199d4eb57f4bd3d993feb898bb442fd4889087ef01ecc06f4e9d34374fa84"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "7979795f077b1373302a9c863b56007d1fcce5924d95bd74e016b9862c41c0fb"
+  },
+  {
+    "family": "A",
+    "chunk": 1,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "78fc48372fa6568455cb519486a68c14b8f9ef776d080d67ce20f4943b923b9a"
   },
   {
     "family": "A",
     "chunk": 2,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "673e622ae4dbd263ecd78477c8e7c2ecb37e0d26da399384e091b66d856574d9"
+    "sha256": "413e51df0829eb6beeb20d682dd91994147cf072a12de1fc8249d3fc4c88b145"
+  },
+  {
+    "family": "A",
+    "chunk": 2,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "91ce6302d8a654011a3ae744aae222c1812533ae679315cbc6b2996b68fabd20"
+  },
+  {
+    "family": "A",
+    "chunk": 2,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "ff4824cbd3540ce9d1d5c8b6215e18ac47583e98486384fd75e42f7af15fdefc"
+  },
+  {
+    "family": "A",
+    "chunk": 2,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "8556b657d991e4708d593d390bafe557e61a0fe0667edcc3aab512e02bc6bcba"
+  },
+  {
+    "family": "A",
+    "chunk": 2,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "f6a7ffedff82bc2bca8cad6d14a49aea11752b28c47c0dc17abdce7b5f162819"
+  },
+  {
+    "family": "A",
+    "chunk": 2,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "73b9b3ffdcad4422f44fb7a9c677e537ac60c7cccf30666f85569b822b8d7740"
+  },
+  {
+    "family": "A",
+    "chunk": 2,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "e1fb2f3435d0b4d83d394ce01afa76f9a834e013477abe33d30fa38c6282b1fc"
   },
   {
     "family": "A",
     "chunk": 3,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "a51ef9a36e887f7dc188c1cdd90e39d5f85aa19946c720b943ae12f16e24c49b"
+    "sha256": "5777f1c96f93ba67d36c4d434b83a691bcd1964fc3ed63dc5ae57f563e81d74e"
+  },
+  {
+    "family": "A",
+    "chunk": 3,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "a33f9e9119b50d2c7795b067e50db2a55b8ac68fccbaea63a42bdb45f8ecd3f8"
+  },
+  {
+    "family": "A",
+    "chunk": 3,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "ea56131df85037f91fbfd65e113ef196e15a1754ce7834ce1c8a285e00e0ddf3"
+  },
+  {
+    "family": "A",
+    "chunk": 3,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "7304b82e66ab727f7b5abee99f75385331bb8c481b034edea5184b5d372678a8"
+  },
+  {
+    "family": "A",
+    "chunk": 3,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "feb072fd3b97a4e608e3526898950474bf39da6d2a239da531360aad118d7a03"
+  },
+  {
+    "family": "A",
+    "chunk": 3,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "16065369a7b489587c0d1d524418eebd667bd292f0174985b8d79d20e9246ef4"
+  },
+  {
+    "family": "A",
+    "chunk": 3,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "f88fb19447d4cb83fb49077a7b3517ccd86e89eaa6bdf58d552af10ec401e2d5"
   },
   {
     "family": "A",
     "chunk": 4,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "3ba2f3b152d1cb51cb0967f1833a41938b189ae4232d51f0ef548fb67f3925cd"
+    "sha256": "6bd608b38cb07e941c9918d3a1b368d2198a902201c539ce65f9d679986c8588"
+  },
+  {
+    "family": "A",
+    "chunk": 4,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "fedab4b8819950d41d4f3a209bc53cc4341f1914ed127350b674898d83b42c41"
+  },
+  {
+    "family": "A",
+    "chunk": 4,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "dd45ed8db904faf0780712b1d6cfd517485783b65ba3f3a48fed151654ffad8c"
+  },
+  {
+    "family": "A",
+    "chunk": 4,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "3106a48a082d445beddd9de8e23aa8e312f8d03228c37e0cf534e373fab18b69"
+  },
+  {
+    "family": "A",
+    "chunk": 4,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "1d6f43e1bacb8bb6a687d971dde0e4e6a80988759a888cb56054838b4d7879a7"
+  },
+  {
+    "family": "A",
+    "chunk": 4,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "b88defc95e4233628062ba9eae4633b67e86facdeccd3c2e067f4e407491efd3"
+  },
+  {
+    "family": "A",
+    "chunk": 4,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "41cdbb6a9bea02f583cfdfe64a9c9af221735597727c647b856131a3266489fc"
   },
   {
     "family": "A",
     "chunk": 5,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "1965190b0e32920435537004bb320bbfb0bc28e0c3a9a51da9a35e57acfca077"
+    "sha256": "a4a28001bf6da53cab674388186ec5d4e045b32a6f47eaf5c5780b7ea33e687c"
+  },
+  {
+    "family": "A",
+    "chunk": 5,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "0a6dec79887a72b49409cde4f97f3acb666b0957feff8410fd824143bf0ea224"
+  },
+  {
+    "family": "A",
+    "chunk": 5,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "0e4367343b79403b2811b97633772e785b47be684d08606f373b820b2a1263e2"
+  },
+  {
+    "family": "A",
+    "chunk": 5,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "fdc1660726886481d39c99817d6f0b3396b09d41c6e1bc9b03da0e2722836574"
+  },
+  {
+    "family": "A",
+    "chunk": 5,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "b27b731e389f28393f5101f922260250a2d38cb1876417f06f70b02f84fd6975"
+  },
+  {
+    "family": "A",
+    "chunk": 5,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "f8be29fa5beebcb42bff0f2b2a23270f5de31792be971e2b722b69d3f7456d22"
+  },
+  {
+    "family": "A",
+    "chunk": 5,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "9fbeb0d9574464dfe771547b6e658c551fdc394bcc5e6bea14ca85c7eb1d5ce3"
   },
   {
     "family": "A",
     "chunk": 6,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "46a803f86925342cbd2aa58541f396f094336077e4200dd2138e33426613e45f"
+    "sha256": "a71a83217d13244ab4c6dea4d524400ec726b7b7fe4533d5b5ba6179a06e6865"
+  },
+  {
+    "family": "A",
+    "chunk": 6,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "92ec4362531c3db5e5b0678a47b1744ac10aef5f65082174f1d63b8a40044d02"
+  },
+  {
+    "family": "A",
+    "chunk": 6,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "bd39b52fe8309110df94dd366c24a2a0cde5c858334d5299fe5c92b63b229cf0"
+  },
+  {
+    "family": "A",
+    "chunk": 6,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "7a7844e35df3e51a93cb7be7f71ed84e968fafa1630fff742672ec26a82f1d08"
+  },
+  {
+    "family": "A",
+    "chunk": 6,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "0f5462daf1f2bb2f89e5e6cfc0f5e5f3070cec4d8f66220a0d60fa88e0941e17"
+  },
+  {
+    "family": "A",
+    "chunk": 6,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "36092720cb7a5a87c3b325a1261b10171bd65d728263603e1f08486fad8dbfc5"
+  },
+  {
+    "family": "A",
+    "chunk": 6,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "1bd6de226facfaab411c88bacccfb084a9b3d1b06fae720fd045109e75d93730"
   },
   {
     "family": "A",
     "chunk": 7,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "06caaeb10f829309b367261b39ed30b7cf6115a6cee972f5d74c09bd6a8620e6"
+    "sha256": "53e002f6b9304d9e5c5f6d0b6474378503fe833f34b4aba9b4b65d585d12a812"
+  },
+  {
+    "family": "A",
+    "chunk": 7,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "2f9addfac0ed448ffe128fbbde40c28c2c3dd8ef261ed33f6772d8d835c82871"
+  },
+  {
+    "family": "A",
+    "chunk": 7,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "e44e2f72347c3644889777bb77ce141fc1d96ae88ba0a5812a6b5a0f5f68f618"
+  },
+  {
+    "family": "A",
+    "chunk": 7,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "b6c5c93966c609481648034997bf4624efde8df729cdc7d66c98c58db70a3e2d"
+  },
+  {
+    "family": "A",
+    "chunk": 7,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "eb2313231c7d4c75336ce4fb8793b0497961414ce2cf2f47ba9ce01cee6175ae"
+  },
+  {
+    "family": "A",
+    "chunk": 7,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "a24c2e3703e4427b029c67183f5e53094065787dd519c5be6f3a4397485414d0"
+  },
+  {
+    "family": "A",
+    "chunk": 7,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "9fa6a884fe5bd8e03191609ebe52f3e5be5e2c2e685d0327f5cba69a5d0d6f7e"
   },
   {
     "family": "A",
     "chunk": 8,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "9b08076ec29ca5bce470ce5e756d0cb3fbee98cac246dc79d69ae96ea9a76a73"
+    "sha256": "8fb3cf7605d6628249d0a98c5cf828b5056f5b91a91bbc15f15d122872d4d051"
+  },
+  {
+    "family": "A",
+    "chunk": 8,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "108d2811f3afce7dd0b7f5c75e1310df52cdbdc71288829b89b826b331d12900"
+  },
+  {
+    "family": "A",
+    "chunk": 8,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "5b55780edf5b748ecd636246170ea42b9ca998862b5beb6da14cb6b7103ca127"
+  },
+  {
+    "family": "A",
+    "chunk": 8,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "3fbfb2a480f83dd2eafbb40bc430cd602ee9257a767e3f728639ed717ed3fa06"
+  },
+  {
+    "family": "A",
+    "chunk": 8,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "cd36be6a79caa5f2178bdbb429d183869c5f5ea5ed1e9384f694c64fd698f361"
+  },
+  {
+    "family": "A",
+    "chunk": 8,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "b0e14128cb34bfd2ef700418c7b7a8c68a49ff3afc3ece4b5f25a34b5241bea5"
+  },
+  {
+    "family": "A",
+    "chunk": 8,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "2fb56085dc087e9efe8c0d71bc6fd735be5e201fd2db0eb0198c337e01597d46"
   },
   {
     "family": "A",
     "chunk": 9,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "467427f0d82b83cb1ee09dc0812cd639a4772086c8343e678ee0faaaa4c48e33"
+    "sha256": "c8b81b23f4568e404922b47c37887f2d1adf706a2478b1b01d43fb0e64e5abbf"
+  },
+  {
+    "family": "A",
+    "chunk": 9,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "0cdcff806f0505ebe8ce81767552fe78ae381e265169233287d60ae947917fdd"
+  },
+  {
+    "family": "A",
+    "chunk": 9,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "85458763d5a80d13901598b6c076386d282b385d9dbc4355495aa26157ad1148"
+  },
+  {
+    "family": "A",
+    "chunk": 9,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "d1e5de2d05d086a2687514bd5a93729e134cf3bd1575b1e47c6535f3e63a5006"
+  },
+  {
+    "family": "A",
+    "chunk": 9,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "c7dcd74ce8c532977a96eca2c1f204a277a7d4316d6adf40e6eb3d195bc6f1ce"
+  },
+  {
+    "family": "A",
+    "chunk": 9,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "9fbdb884659a245cf397a0b0602fb31ddd735372371110a476a84116e3ab9906"
+  },
+  {
+    "family": "A",
+    "chunk": 9,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "e9d8099b4659111ba87d63cb5d805f2e7d6d4308aec4c6cf89f677539751f519"
   },
   {
     "family": "A",
     "chunk": 10,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "b903251b7c3ae98ab150c84f144015a0a3bc8dcde1e4ed0f4a0ce108c384cc84"
+    "sha256": "9ae857fe4e0054de7a43e1a3ab3be8d9e831ced6a22c15bfb4c20e00a6791850"
+  },
+  {
+    "family": "A",
+    "chunk": 10,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "28c498769fdebf8c51f6e40dfcb77899e088f6b7215d654e38c5aaefb72853a7"
+  },
+  {
+    "family": "A",
+    "chunk": 10,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "8ec20e3f0f457669fc77fbb487efa0a6523859bad91ded9068834faa7972e40f"
+  },
+  {
+    "family": "A",
+    "chunk": 10,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "9f22fda63a04fb59f428506e41c0cbd75650e6b46cf6e12227b5ffa95c0319dd"
+  },
+  {
+    "family": "A",
+    "chunk": 10,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "43a43c0d581066c772f77f222bf4f9dad301bf9d53e5321b760855413e4a51ec"
+  },
+  {
+    "family": "A",
+    "chunk": 10,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "879148bb5c9af754bebd30c62cbca199e4e1b1fab64fe17460c5533ab126e078"
+  },
+  {
+    "family": "A",
+    "chunk": 10,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "04cc59623d98aaeb68b0fae066e200957060abab34de06da1c91696dc6f8dc46"
   },
   {
     "family": "A",
     "chunk": 11,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "a02d505fb0f86d51db7630dd4716afd7d2a950193856582bb4ee96d10ec02875"
+    "sha256": "3a95e144cdc5e887def75245ed1660ad73cca6b79a6d567f5de3a5208f2e4f9b"
+  },
+  {
+    "family": "A",
+    "chunk": 11,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "80ed78d67fe1ca3967cee69e83ee87f0f5c58c24aff4e7199549f9b36bacfc92"
+  },
+  {
+    "family": "A",
+    "chunk": 11,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "05eaea37b0bbeb4963ff14d2f488f4809abe040a50b7949ab01e0549935f05b7"
+  },
+  {
+    "family": "A",
+    "chunk": 11,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "46859adc10df7fb1eccefc86b190659b1d54e7da00193a5725422b813f2fb3d6"
+  },
+  {
+    "family": "A",
+    "chunk": 11,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "38a5f6dac92e1962c187dc4d9e40e1024b0dfba3bc520fcf45bffc4bc294f023"
+  },
+  {
+    "family": "A",
+    "chunk": 11,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "1f1d0e04ab2989661095e86d36866300af5c746d96fbd61d14a40914d5890616"
+  },
+  {
+    "family": "A",
+    "chunk": 11,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "d5d1b00e9a4ece2379e6a710387da2a95c34aad805a3a8ef5783767e7c44938b"
   },
   {
     "family": "A",
     "chunk": 12,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "1774b0d5dc36767ef753621fe085b00841b5af3f869ee0814911056abc3c57f8"
+    "sha256": "1a9df7dd5dc94eda21ce7350a6ff43cadad73e12c3e7140719c02974111ef464"
+  },
+  {
+    "family": "A",
+    "chunk": 12,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "8a86a886a62b2c211503668c0ea1691d45a678f8f76ca7a203e5208f45d43084"
+  },
+  {
+    "family": "A",
+    "chunk": 12,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "ea8876952879bc0ab487f2483f8408088d3d21afb4de34016b30bd6e0256d547"
+  },
+  {
+    "family": "A",
+    "chunk": 12,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "f779ba87345d7b14644709a9d248f58e3a577a7a06c2de6646c40b1ae9ae4e92"
+  },
+  {
+    "family": "A",
+    "chunk": 12,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "7a2ebb909fe3130c0b1134ef851fb4be5910f92a4782fbd5d21cc3f2627c4099"
+  },
+  {
+    "family": "A",
+    "chunk": 12,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "8a01c1ebf5c9bc2d38688dec3d6152d724d625dc401a1e40f95735772479ba3f"
+  },
+  {
+    "family": "A",
+    "chunk": 12,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "b61c0e99d4a099259ad6d1821c1d1f3d9ddf8d211efc8084f14fd18403c07dbe"
   },
   {
     "family": "A",
     "chunk": 13,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "c931f4ad0649c4a799fa00bbad70efd6b01f3ede2ee5091f258ee9c8346510ba"
+    "sha256": "bd5e97452ec8ba48e7dd68952e43388b8abcf2ae3fea8b0cafd27ba6ed4e1213"
+  },
+  {
+    "family": "A",
+    "chunk": 13,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "df8ea73f6e9a20bd5de596271bb3d1a0de452a68f9f7cf87e911806d9c294117"
+  },
+  {
+    "family": "A",
+    "chunk": 13,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "44a04ce5913af74b40ffee122e4cb32c5524963c2d6c2e38270520a588c99144"
+  },
+  {
+    "family": "A",
+    "chunk": 13,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "2b02410a0df299ef237b2fb8e0897b8ee862f84e610a5f497f74728d835cff29"
+  },
+  {
+    "family": "A",
+    "chunk": 13,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "458ea457ed4747f62aed97bc2181cc8aa8e12cbeadf30f58fec0205126a1c55a"
+  },
+  {
+    "family": "A",
+    "chunk": 13,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "764456e0ea482eb24ca41444ba6450a03150a4f84d9585854fdf2f393609f710"
+  },
+  {
+    "family": "A",
+    "chunk": 13,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "937b3a22242bd30ef08c74784e906710da00b5197c4b3e85dbac599fbefe4b33"
   },
   {
     "family": "A",
     "chunk": 14,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "2a9596f0cc114330fc34cb72f36c9ec60f57e501e063cc961348bc56d29d2de0"
+    "sha256": "e2702f93d56a5258aa32935472bbd5cf4eeb0a049afa553a602c5219327f4e52"
+  },
+  {
+    "family": "A",
+    "chunk": 14,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "66b6e17ac66edebf29ecf56fbe65db2aa3152fea655193e2bc577947fa932393"
+  },
+  {
+    "family": "A",
+    "chunk": 14,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "547961cf784d9dd372e8edf07aa746a723f405d002c4cf057f45ec7748ab1562"
+  },
+  {
+    "family": "A",
+    "chunk": 14,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "50c21be4fbc163a5e052a034910b5aa4e6effd590a05a3fae82e0481afd00f02"
+  },
+  {
+    "family": "A",
+    "chunk": 14,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "7a4da629c117e60a33424a662fa3807887e591b5f50d82a35a8af6689394949e"
+  },
+  {
+    "family": "A",
+    "chunk": 14,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "e538be381aafcbe2040490fde317bdca5a7db64d791a3745a13c2792042aa0db"
+  },
+  {
+    "family": "A",
+    "chunk": 14,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "5d42a33b5f01042d36939e5caeb9a8fb5efc530abe9cd7027b527ae1a240de90"
   },
   {
     "family": "A",
     "chunk": 15,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "fa17545ddbc74e66fe2d51ee71637890c05173df1ce03129b402229b067c1d16"
+    "sha256": "8f33066de279227c1303bde16637776ab80e5b96b69ddfea52dd4a7583d4c802"
+  },
+  {
+    "family": "A",
+    "chunk": 15,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "866a727c09d32e21624669218ba3064cb02b031443027bc9be75af82f0a0e88c"
+  },
+  {
+    "family": "A",
+    "chunk": 15,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "dad74137e09ea474de9e4cf6b65e077f8887878d736d6f8efa00e41767bb4ee4"
+  },
+  {
+    "family": "A",
+    "chunk": 15,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "c6e5fabf33af03c064dd8576484cb2ff14a2cf6e8c021fb26b06919f01d641f6"
+  },
+  {
+    "family": "A",
+    "chunk": 15,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "0cb1b004b894a6e1f142a04dbe6de0e946a9001f6ff59c08f33cd70c0d860172"
+  },
+  {
+    "family": "A",
+    "chunk": 15,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "e1d23b1fd6280d08168b804b2460e17debf7a35a8c97f94f61e0f9be79c4461a"
+  },
+  {
+    "family": "A",
+    "chunk": 15,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "ebf77566f651bc87606801cecafb86785af3aff18785c70d0a6be2ad1cf83bc7"
   },
   {
     "family": "A",
     "chunk": 16,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "9cedc3c87728ad90497b073dd10e3d369b76c5a62913d7c351373e48e7b78271"
+    "sha256": "e4d036e9ca800424d2aebf6a80df7cf549a0590a1ccb620fcafe7d8bc1ce830c"
+  },
+  {
+    "family": "A",
+    "chunk": 16,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "9d78f737617751126841b18054097f1bc1ca7f78b92340adda73ac6e7cc03130"
+  },
+  {
+    "family": "A",
+    "chunk": 16,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "738ef55311ef48cde80b0db46ee5d56853a6c4c9b8bc3c28745621f739a230b9"
+  },
+  {
+    "family": "A",
+    "chunk": 16,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "910c90450cbe6c0f5af59b3cce2c134444ceb33faada7e3076432b5850211b91"
+  },
+  {
+    "family": "A",
+    "chunk": 16,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "3279f049d74099da6dd3ba8e9db2f34fe1a41636af7a7b689f53ddd9e40e3ba8"
+  },
+  {
+    "family": "A",
+    "chunk": 16,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "47407279c546c7f530be53e227e8e2d5dfd92f8d085556d8c76bb65049982101"
+  },
+  {
+    "family": "A",
+    "chunk": 16,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "cc1578e52c50b16c1a0eb054bb3799b80c9b967c59ded9180a6b6e506dc16651"
   },
   {
     "family": "A",
     "chunk": 17,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "7233acb4f9de922d13bb6bf868f9c074907740fc559644dca1dcbd2df69d3406"
+    "sha256": "e81e2491235aef0a0f59ad9e145270c979861950e7a1e01fe09cfad283e7f417"
+  },
+  {
+    "family": "A",
+    "chunk": 17,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "034530f2b14dbaa0ab9e38dc51f43b01c8fe5e24c3e8b4d423e5d6e15a8ebc0f"
+  },
+  {
+    "family": "A",
+    "chunk": 17,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "f79220ef5ae522cff1a46e7db8a0068f70dc287787e0d9cf4ae207d5da9eb95f"
+  },
+  {
+    "family": "A",
+    "chunk": 17,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "71a65412dfed9ae63d14ad9fc3bde6ccfd10937d83239c4007b4536216e4cc96"
+  },
+  {
+    "family": "A",
+    "chunk": 17,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "7a652b1e9ab028ce9e4dcc90f98dc15a8f9abb3bff5e0e148a530680c6a14115"
+  },
+  {
+    "family": "A",
+    "chunk": 17,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "2ea4217e35e21f9cf9b536ef871e0b73f08175783bcdba56e4fb01818e49feb2"
+  },
+  {
+    "family": "A",
+    "chunk": 17,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "a318dd584706ebdd2db7337c30d21d8b74888283787b813e56677228866d50db"
   },
   {
     "family": "A",
     "chunk": 18,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "66d1382930bddc351e7badb32d19469c0be138a211f2886b0d50ba768f162336"
+    "sha256": "d87655197b2d312538a4243ae26b99c346223fbfa50c07f47b924285fbdf2e29"
+  },
+  {
+    "family": "A",
+    "chunk": 18,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "760d1936c6a3dc077379a161180e249657c3cae7700967a60437fb6a231dc17e"
+  },
+  {
+    "family": "A",
+    "chunk": 18,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "064084c743ee6abcb4afaab88a7fe467b07888184fa0c813f5b004e18323dd26"
+  },
+  {
+    "family": "A",
+    "chunk": 18,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "154d2b2437ad9ec2bb28536b19a9a276210cf2d0e92bcac3a5702617e48f14fc"
+  },
+  {
+    "family": "A",
+    "chunk": 18,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "b9e1a0dd0f027af169d11b961e870837030a6bd7e5654ed9b9723a6f4aed42fb"
+  },
+  {
+    "family": "A",
+    "chunk": 18,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "5be0ed10017caa773571b8d59c7931e308ef2ea2acceedd1e59e34806d1bc085"
+  },
+  {
+    "family": "A",
+    "chunk": 18,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "4b41e8b6a13f6e6e63fc3ed6cf07ec234acaa5322533607347e32991e57e3df0"
   },
   {
     "family": "A",
     "chunk": 19,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "36e6d9e613f3ce810dbc49904cafc92d9beeecb8dcb3ccebc9f0e8a8ca5bea38"
+    "sha256": "ea81b0d6d436a55e7c9177d8579e35aa9e6b4648e6d1142772268d3dbbb15891"
+  },
+  {
+    "family": "A",
+    "chunk": 19,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "6a16b407be10e86a3854b2771bb3540f8782e84b60015817f4a6663f7a0d9985"
+  },
+  {
+    "family": "A",
+    "chunk": 19,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "c3eaf2725e7d87e9c80714cd0f32eb5a2ba5b0de4d246829e84371c68dad1127"
+  },
+  {
+    "family": "A",
+    "chunk": 19,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "3af3ee510031423b68bffe38e19420a355545f8c977a07a96c60c24c4fa45743"
+  },
+  {
+    "family": "A",
+    "chunk": 19,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "4bd5157e92414f376b6b8df6c08fc5ce599a1898edcdc898e92179251f046d4e"
+  },
+  {
+    "family": "A",
+    "chunk": 19,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "a2702f80c77c2ca10e88a6b414a327b981dd0381145d0fe311dc78cc32c68b55"
+  },
+  {
+    "family": "A",
+    "chunk": 19,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "8548c5a31a17ae008e811c172199632355211553aa37884d5058aa86623dbaa6"
   },
   {
     "family": "A",
     "chunk": 20,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "582240c4717d26d6f7618efc7f93a16fc5943c3f1436590d80ea5a286acb94e8"
+    "sha256": "78feafc6905e8add476812595bf350f21e2d5abeccdd3f5478b3d26b3eff4e79"
+  },
+  {
+    "family": "A",
+    "chunk": 20,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "342e4a4b04c9c8dc1173a1ee920691cc892aaae7a4e8d6853254145ea87e3bab"
+  },
+  {
+    "family": "A",
+    "chunk": 20,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "4305c1ff3feed17d604286b0919fbc387641f9848ed6dd784f0948519509389a"
+  },
+  {
+    "family": "A",
+    "chunk": 20,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "76176fa20aa8bddef458e7e0905ad11a5c359666bcce5b56d94fada27e3a6ae3"
+  },
+  {
+    "family": "A",
+    "chunk": 20,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "460dcab42311a1861c0adee3a763a391538e815304ca82a65941e65444f7e134"
+  },
+  {
+    "family": "A",
+    "chunk": 20,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "528304551a95afd6602e3982ec5f45b054841e4af718f57485017c7a5c0ee684"
+  },
+  {
+    "family": "A",
+    "chunk": 20,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "6d2d14a96b2677f0f7d7ff46288e11e79959f556ce73afe76349b6fe4ccb03c0"
   },
   {
     "family": "A",
     "chunk": 21,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "7a6ab09536dd426e575db8c1345ced425b09e60c73bba9cda33a1be92e4c5b3d"
+    "sha256": "b6d9450c757beca0d915ab4339b6b75e752213b9952fd45ddbe4aa2bf6fca3c1"
+  },
+  {
+    "family": "A",
+    "chunk": 21,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "78ad4f00b027e1e4b057007e87fa2e28d9606dcf216369523076262111a4c918"
+  },
+  {
+    "family": "A",
+    "chunk": 21,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "8e3eb6eb7daa6469ea2c60718fb2a1a5f201cbcc73da1840e815b5055468ee75"
+  },
+  {
+    "family": "A",
+    "chunk": 21,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "9cb0ee26846e88b6be503993813479f50177d1032c23fe075b7db1caf912dd5c"
+  },
+  {
+    "family": "A",
+    "chunk": 21,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "64c4653c1cce1a99599ad5a341aaba6d60cbfb14f9ac544f49b7412d9dbbee94"
+  },
+  {
+    "family": "A",
+    "chunk": 21,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "786bcfca585e1553e687cf837916add3eff78ff4b9c0c3e9b1dea4222071a081"
+  },
+  {
+    "family": "A",
+    "chunk": 21,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "20a70d9f2eba998ef4434d59b7c8bdff13574256f6fa501a212129cf48707a68"
   },
   {
     "family": "A",
     "chunk": 22,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "055704f08df10d5f82330a34e9e53dfb7a97572dedcb1cc731450d1462fa6c55"
+    "sha256": "4eedd8b34af8fe9855f2912f2470746ff967ec92dfa57dfb84cfb06ca7337c1d"
+  },
+  {
+    "family": "A",
+    "chunk": 22,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "60a5997572728187c670c22d9054a2e0d1a08429d0286fc2ed92e1acfe4de268"
+  },
+  {
+    "family": "A",
+    "chunk": 22,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "ea2a1511867cf9c5491fd99db28cd4dbf83db6a1d6c1cf140f67319e71d3d79e"
+  },
+  {
+    "family": "A",
+    "chunk": 22,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "c2a49836694b7e66f1ac0b9d973ccb73a43682fac31e6ee9cba7db2cb9474779"
+  },
+  {
+    "family": "A",
+    "chunk": 22,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "83043581d99e15f58f8f515bf7f1d7f0e7583f29bde364a43d1623dd8f4be60a"
+  },
+  {
+    "family": "A",
+    "chunk": 22,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "535388adc4cf65b00d962858c3efc76e8272751588d4f75120daa4798b01fbe1"
+  },
+  {
+    "family": "A",
+    "chunk": 22,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "090b3cf341861ed95e336f4711e6ab48be6cab441ba95f17756dc9d7949db03c"
   },
   {
     "family": "A",
     "chunk": 23,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "e632ab7b41728ed14575fab8254cb64958f160aeececf007e13985adcf205d30"
+    "sha256": "699acefc0572561789bf8abcb322591298379272581a207473092774795cd438"
+  },
+  {
+    "family": "A",
+    "chunk": 23,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "07bd351a8555c9e7010de33e2a809ec3bdddaf7a0d254f8e710cf857cfac73ee"
+  },
+  {
+    "family": "A",
+    "chunk": 23,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "e29b4bc20f20f8d91d1b360ef59b21ccf7f7f84cb01bd68208b688be59aa3d36"
+  },
+  {
+    "family": "A",
+    "chunk": 23,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "6e686340d137cf1bfb946fdddc0305edb61df0dbd60d0e05bc1c559696abd492"
+  },
+  {
+    "family": "A",
+    "chunk": 23,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "b86529b89520cf632c8fe3861ebb2873a7c26f875bccf4033c2a37e0df7456c2"
+  },
+  {
+    "family": "A",
+    "chunk": 23,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "86ed98cc6f2bdde8a179165f1041f29c3cab420128801d4dc04ee6cf5a6f1db9"
+  },
+  {
+    "family": "A",
+    "chunk": 23,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "882ad2a83ac8d58263a430144ca82904c7ad9a2a42109802af2874ae9bd91c28"
   },
   {
     "family": "A",
     "chunk": 24,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "ed00ed060198ef020cb1d0b4c72d0c1558b5c914a40b534cb7e704236ca12ad9"
+    "sha256": "81f14f8bf609766eba233658a5dc0971231c32b45642b0d3060b2d1b37443ac9"
+  },
+  {
+    "family": "A",
+    "chunk": 24,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "4d3637e7928ab27d10d4e66902f9705191351f0d73f3d51acf8055698c89e095"
+  },
+  {
+    "family": "A",
+    "chunk": 24,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "002cd984b6eeeaff3ba0ebdd016d485df2f45381003e9ac3f7b2df3d45a4a4e8"
+  },
+  {
+    "family": "A",
+    "chunk": 24,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "f6805e0b62fb6a2877ee82d1ecf42bd95683cad86a8c26f76a0c74394a949757"
+  },
+  {
+    "family": "A",
+    "chunk": 24,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "cd682b767cb46a7fa76b063fab5567eb923823d9dad2d64b0fa87c0ebc588e00"
+  },
+  {
+    "family": "A",
+    "chunk": 24,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "09d281e7fc1e1007961b5d69cbca5721bbfdd5430c5df3046e24788c64ce4f47"
+  },
+  {
+    "family": "A",
+    "chunk": 24,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "8e8445cf3dcf5782bf1b992082378ae9ffc746b8f214be0988c0fa954e35afdb"
   },
   {
     "family": "A",
     "chunk": 25,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "49a1aa2081db544c075bb5a5bc4a0f4ec45bafad69f48fdc5ff416a1b871c3c7"
+    "sha256": "f16422223039b604cf21fc9ae5646bbf0ff16e1aa2df6d01c380f2f395293afe"
+  },
+  {
+    "family": "A",
+    "chunk": 25,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "0668f3db04076cf87bb5ba31200f46a874d6bdb1bbceac4d14027d7d89e6bebe"
+  },
+  {
+    "family": "A",
+    "chunk": 25,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "aaee294c452e5dff529439ebabb378b2d4f5cea8da0f89177d4e0b6168f71da1"
+  },
+  {
+    "family": "A",
+    "chunk": 25,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "ac4a4d5ce67642e69754e4efdf6d2b4cc716308eb79569e088a91dae5e8eddfa"
+  },
+  {
+    "family": "A",
+    "chunk": 25,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "35104842dae6b81230d06648f8cdb7c8c251638b559520668aed960b4d57ede4"
+  },
+  {
+    "family": "A",
+    "chunk": 25,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "ee487501895775ecc78268b239a8d46003cd08b5ab14982ad737f37435685b9a"
+  },
+  {
+    "family": "A",
+    "chunk": 25,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "3d301cd45633da6d024fff0aa044eb53a9bd652bc4aea91124d2e24f10590028"
   },
   {
     "family": "A",
     "chunk": 26,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "dc84bb72acae63407558e75cf6f8b564dd55badd7f283c9466ee3972e7ba10fe"
+    "sha256": "97ddd6a0c45c5402aa1def583d5ece2839f00b24450859217f80ad50342fe29f"
+  },
+  {
+    "family": "A",
+    "chunk": 26,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "ddd487eaab58ebf876ee6aca13ee6b8aa5fec969035c8d8866ba294a64a71bef"
+  },
+  {
+    "family": "A",
+    "chunk": 26,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "02f407197c780740c86521b1e0a2c46b179e80c7ccd671f835890723c8960032"
+  },
+  {
+    "family": "A",
+    "chunk": 26,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "b6f871bcdc3bc0520c1e58a2fc438e0decf9ccf20409cd4db558cc8f3fb49e57"
+  },
+  {
+    "family": "A",
+    "chunk": 26,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "eb7aafa028f1e7c34ab51560fcc0b5b52be59cc4575944576bf9acd859ace8d6"
+  },
+  {
+    "family": "A",
+    "chunk": 26,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "95cbee6615ceb8140732218cd734408f9c75d7a7397e1e83645c19f68475fbaf"
+  },
+  {
+    "family": "A",
+    "chunk": 26,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "c8fc2b124228ce88966e9fb85566e404448cd2413a18bb0cb646edb4b81e0157"
   },
   {
     "family": "A",
     "chunk": 27,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "82900ebf5a52383c5c15ba4d73ab7111ef1fa75e0758741f5ecbe473a728c405"
+    "sha256": "8d51288492d8ea1179ae64fe972999b94264a7d3b3c078a6791293db2d6c9332"
+  },
+  {
+    "family": "A",
+    "chunk": 27,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "2a1f4a0f234239838eae89d4e55c500f603409532dad72c588b3af17e51e0a84"
+  },
+  {
+    "family": "A",
+    "chunk": 27,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "51044d18d2d9548f2eab5e2715cc91c1ee5902f78640c7e37ec79d105b2488b3"
+  },
+  {
+    "family": "A",
+    "chunk": 27,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "621b041a346f4a563efc7b0af1bf2ac7e34adc6b421bb329d4208c1a609b6215"
+  },
+  {
+    "family": "A",
+    "chunk": 27,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "fc7a180ca7e3715d789a42735a8b35cdde1b4912ca533f2dbce45e5a3f8a27e7"
+  },
+  {
+    "family": "A",
+    "chunk": 27,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "69a5664c9cee0fe37243a8eff9f1ab5bba3998823b590792bcd8d47921df00d0"
+  },
+  {
+    "family": "A",
+    "chunk": 27,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "b8b68addcf5e71f1dc464a190c9d61a968c2fbc31596689aac5fdbb4d282687d"
   },
   {
     "family": "A",
     "chunk": 28,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "786b81ed88e06259c949d3afff5baabaa486d0a05714727065a429179c44004c"
+    "sha256": "24239b327658ee9054556807993fb302c4e8b42088713ada711b1251b526dae4"
+  },
+  {
+    "family": "A",
+    "chunk": 28,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "dab964ad7a0f93755ccc5e3eb6730492536feaa9657fc487abced30ec409f442"
+  },
+  {
+    "family": "A",
+    "chunk": 28,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "e953108c634c902ba8095bfeb4fa95ac708f644ad0dcf46a380fc9e29336e517"
+  },
+  {
+    "family": "A",
+    "chunk": 28,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "5c4c0192846575d1069065116784fed94c6061ae242a876f5aa9296e0d8b06b1"
+  },
+  {
+    "family": "A",
+    "chunk": 28,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "1d9c26211a585bdb6cd585ac3281e977a3fe334680d3144086ac8f17ab5bd8f4"
+  },
+  {
+    "family": "A",
+    "chunk": 28,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "2e2de837d36a08c065dfcd88b2956e3c65efa9fc096e133e9fbd5aab6989cae6"
+  },
+  {
+    "family": "A",
+    "chunk": 28,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "32f48b4400e851be5846546f70cb0ac803a098e83704b323b81f12a88bc91b9e"
   },
   {
     "family": "A",
     "chunk": 29,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "5a42c719e1b400ac5931fec60628409d63ee11a66cc06c3440bf3b6bc03b6257"
+    "sha256": "8b085ce4ec1a86ef32fb152dee518dae831f03125550ae169b007152ad2e84c2"
+  },
+  {
+    "family": "A",
+    "chunk": 29,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "957908b0a3abcb0165c600b2957d5eb37b41441cd8d63c5b908d33cad879aabe"
+  },
+  {
+    "family": "A",
+    "chunk": 29,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "9983f2ea7a814b048db35723485bc6e01a543a2b82941f0ed368e2d831855e44"
+  },
+  {
+    "family": "A",
+    "chunk": 29,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "65d4b19b949fda251f83d2de40050c4aee8fae80a4fd958f7f11654650971709"
+  },
+  {
+    "family": "A",
+    "chunk": 29,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "b043d519bfd8ca5add5fe742f2876e7f0050150007d1d9d21c1a2fcca1e3133e"
+  },
+  {
+    "family": "A",
+    "chunk": 29,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "751ffb13cffd9728b44b399c010c81586542d237a45346386e770e720a95bda2"
+  },
+  {
+    "family": "A",
+    "chunk": 29,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "df0910f5f72ac207fe8bf30a0acbc4b6b9adad5f0ac5862e584bea80edd58bd1"
   },
   {
     "family": "A",
     "chunk": 30,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "2666dd3caef731625562ea62cce8855842aa788aaebe1cbbfa1412e9e5524b01"
+    "sha256": "99755248b5b4e82a57e523a28a8c60babbac4f18220e1194c4534570a3e33221"
+  },
+  {
+    "family": "A",
+    "chunk": 30,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "097329c7c6ddea5c496426588bff87762d2c8d6b37bead6e6549495f715fa4d4"
+  },
+  {
+    "family": "A",
+    "chunk": 30,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "bd121a5cee3b03bc897a824e40df33fe36c574631a8f928b687f98863cf6ab49"
+  },
+  {
+    "family": "A",
+    "chunk": 30,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "a3f7a44d5e695a3f07eb2d40c718b3a4a96b874a4f734844461402bb472d14db"
+  },
+  {
+    "family": "A",
+    "chunk": 30,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "e749757d2dcdac87a7dcf0132171f8209e4c8ec6eeb6ce0a6dfdfc4c97da2575"
+  },
+  {
+    "family": "A",
+    "chunk": 30,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "2effce355e81b1a186585b020b99619966181abf6b29752df0188006a7eb47e9"
+  },
+  {
+    "family": "A",
+    "chunk": 30,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "77d204d2754d53c00b95e6d4fb25a9369ee7409d7c4cda1570e4014f676a362c"
   },
   {
     "family": "A",
     "chunk": 31,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "28928171b66c0450abeb05cc26584abc5804b4e2056fbd8ebec6cda65b472253"
+    "sha256": "bc71b4ac376e9b26cc1fb36c1cf1dee5760b0ba1f1aed315b297431c664bd883"
+  },
+  {
+    "family": "A",
+    "chunk": 31,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "ce6389b570deb266e7bc50a3af72fc06d631e1fcf095dd17a261743ce431d96e"
+  },
+  {
+    "family": "A",
+    "chunk": 31,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "adff8db8cc6449b072313f149fa2324c76b2332bac23f4617b4d8805f5f435bb"
+  },
+  {
+    "family": "A",
+    "chunk": 31,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "dafd3f0f70f86a19771657f6c7c23134283589c2dcf5bb2842539d78059f7441"
+  },
+  {
+    "family": "A",
+    "chunk": 31,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "c440b846509aee1396d351883d186b25156e002e44db9b77bd586f45e3b09c48"
+  },
+  {
+    "family": "A",
+    "chunk": 31,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "e6fbaa1f95d11df1f483fa020cd698bdf8d9479c82510df68613683b30bb016e"
+  },
+  {
+    "family": "A",
+    "chunk": 31,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "7814d58335eb0856d62599f0b7b00f8277843b7aa913b543ecc626a765877c05"
   },
   {
     "family": "A",
     "chunk": 32,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "5708137bf9f99ab4a45df5c2704b6b0c40e9f5c76d9a7ea0d087ad2e35f8aa32"
+    "sha256": "95be4e34562ddffaeb76cd7fc76f853cacda1e7889f76cc6ef859a7a980ec53a"
+  },
+  {
+    "family": "A",
+    "chunk": 32,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "c98bed3a10e9d7ce307cceef748ca7c5b56bcb6d96f41caa8f2e4c8c6545a856"
+  },
+  {
+    "family": "A",
+    "chunk": 32,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "406e6370c412a4539ec60604b4c6ae6000cbd02833f6ef7060ef76009bea86b2"
+  },
+  {
+    "family": "A",
+    "chunk": 32,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "3949d81084a0d784b5ef83ce2fb77f8b42965dc44f5cfbd48736c4302c77858e"
+  },
+  {
+    "family": "A",
+    "chunk": 32,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "7d1a6f6c15f1dc4eac75b80aa04edd90610ebe5b3ae1d827679b5c218aab009a"
+  },
+  {
+    "family": "A",
+    "chunk": 32,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "aca694d0ec09c66b59d50d8f3402b5581808889a601dd849091b81c681822d19"
+  },
+  {
+    "family": "A",
+    "chunk": 32,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "cb3d58b0c2200a6b80f6c72fa34a42f7e2c57d4d37954c3bb3f1e4c30773b4d6"
   },
   {
     "family": "A",
     "chunk": 33,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "63fd29f1f7c5b34841da48173eeada93339a1d1ae31d2ce1ec82301f6c54a46a"
+    "sha256": "0773a895c1fc4f162191bc78f334d3573f91a93c1c747a16accb22021a1fbb80"
+  },
+  {
+    "family": "A",
+    "chunk": 33,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "e768b25ceaca5d260692ce1a50c837cf9517b3e879d3c6ac14371fa3be110edb"
+  },
+  {
+    "family": "A",
+    "chunk": 33,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "a4ca07affcedc2d5d36ce6f21e52c17126acfdd0a348d828e65453f24527d161"
+  },
+  {
+    "family": "A",
+    "chunk": 33,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "9adb6dd50a46e92d60882c6a5dde6873ce40d4e2d5b3847f01eed31c451bdeb1"
+  },
+  {
+    "family": "A",
+    "chunk": 33,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "ee981aa81cc20010706bb739c84c937ff2fc8c643e0db5c47e7606ddc964e9df"
+  },
+  {
+    "family": "A",
+    "chunk": 33,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "70125c84c9727b07638af2fb68df2c0f46143ed809702645f32bed8d297c7032"
+  },
+  {
+    "family": "A",
+    "chunk": 33,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "062ecff56c5dcb7a3aeae4b85410434dd148b0eccb5eaa772e3cce1ac3e6f55f"
   },
   {
     "family": "A",
     "chunk": 34,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "315e4a11284f60ee4208f0480ca7dacf3c2446bc7fdeb1def707fa0e34914c37"
+    "sha256": "8238ecdd1380debe2c02acf2f35cd2ef64410df0b642543bd8c086f917d90858"
+  },
+  {
+    "family": "A",
+    "chunk": 34,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "9eb75d456bed6cef45154e65d75764f067a836b9294f67c5af9d99a7a8cb142e"
+  },
+  {
+    "family": "A",
+    "chunk": 34,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "8a0c10940ac24886ca5d18d6fe5995ad103e30ebc8da73f9e28b5bdae2d05193"
+  },
+  {
+    "family": "A",
+    "chunk": 34,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "ec3c239a918e5bf4df19dc351af0bef9e7086afc6ab3c82b835523fb18f6dffa"
+  },
+  {
+    "family": "A",
+    "chunk": 34,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "8cf1310f37911ba891aa52a6b13f609463ed092d680eac069a96c4eb74f3e55c"
+  },
+  {
+    "family": "A",
+    "chunk": 34,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "20bb949213a93505773bfd11ed4f246c00bf3c07ea6ed054ba262ac5e913db0c"
+  },
+  {
+    "family": "A",
+    "chunk": 34,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "85572947d5503f75f9ffa9ab9a9c58da8d742f6919858ab3074be9552a71cb42"
   },
   {
     "family": "A",
     "chunk": 35,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "0826f3ca3e433d47917fc891d3c8bcc6acf49fe67fb960d863e968f23f024c12"
+    "sha256": "d164e6bef0996a162bf5b493af1215a1e84db4ad8be42e4280be7c25aa86dcce"
+  },
+  {
+    "family": "A",
+    "chunk": 35,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "c76eecda88319d13b78c70a1168d8655ef3432272967c31ee23d3b3ea0ae010d"
+  },
+  {
+    "family": "A",
+    "chunk": 35,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "700224f0b1f852509c89b8733a4b736c25980a5a2600a8d1f32734e6cc5a5362"
+  },
+  {
+    "family": "A",
+    "chunk": 35,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "df31e2ec0ade1e82b8f29c01bab4b0a0c8a2d8aae473ab5cebde5a1b5fbd2e41"
+  },
+  {
+    "family": "A",
+    "chunk": 35,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "d534f6a66fd23c7cd0d46b454f255c906276092877dda1615fb6489faae46737"
+  },
+  {
+    "family": "A",
+    "chunk": 35,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "b04c99a07fd20ccf1f08efb8a788c173d22a683762ccbd5e0510cbcaa706bb2b"
+  },
+  {
+    "family": "A",
+    "chunk": 35,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "af524d8e45983a75145b60d64e2d398430f052b352211f356c9aa1b21a64943b"
   },
   {
     "family": "A",
     "chunk": 36,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "49926ec8069c5f6afee83c64a0f760bcd524642a948bd4183a790297f1fc27af"
+    "sha256": "6cbcbaf961ce5a41018abb62c4637fd551500cf796a9f3899e3b4785d5f9abcb"
+  },
+  {
+    "family": "A",
+    "chunk": 36,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "ba77f83ec1b2f96cb8ef5aae8605a09d7ff931cd2e4502f331b7b2180755e539"
+  },
+  {
+    "family": "A",
+    "chunk": 36,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "9c01b186ee149680d8cc3adf898316a8b72aef184c09e2fdce875c4ef412f5bd"
+  },
+  {
+    "family": "A",
+    "chunk": 36,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "54ddc3ab5d52730c5b3cac976ee79258d04423158cad67a022e911aeb3665ae0"
+  },
+  {
+    "family": "A",
+    "chunk": 36,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "d7dd2aa3163d61e8d8633012c4b190fce18e0ec0e46a9c1bcc116dc67d4858a1"
+  },
+  {
+    "family": "A",
+    "chunk": 36,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "b69c2330ee1c6f00d8867c4d88a9ff0f5e7ca97ea14f5111178b648c48355657"
+  },
+  {
+    "family": "A",
+    "chunk": 36,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "35babe81350952522249b8be0dfd270f4fe2f2ca445e53adab1f3f6148b88cad"
   },
   {
     "family": "A",
     "chunk": 37,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "4bd35194f2f1380b2c6972fde7b183e05b20e4116b95d4462e0786047f4a3f16"
+    "sha256": "0b696f99c062e956b5cc4f8895b2918d88602fa7bfa83d6ffafa6d2f44ed69ac"
+  },
+  {
+    "family": "A",
+    "chunk": 37,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "cb3c34943fe7234d6914d4fb84c9239709ded2c159cd5bafaca6edfce73ba9b0"
+  },
+  {
+    "family": "A",
+    "chunk": 37,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "321f72a693091f535f544f79b9cb7157e72178289171a6cf77405f70a2a1af39"
+  },
+  {
+    "family": "A",
+    "chunk": 37,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "4d7c45369be2ebdb4a3f60688bdbda2f662f2075c0de76c22c616e1cf89b59ad"
+  },
+  {
+    "family": "A",
+    "chunk": 37,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "cfe97df92d204a8eceffedf714e79c42dc2d28818b59df62f704fcf00efb5387"
+  },
+  {
+    "family": "A",
+    "chunk": 37,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "da4c2edd6712dd75eb1ef4f06b9049a898abddd9d4b07affa7049dc365960672"
+  },
+  {
+    "family": "A",
+    "chunk": 37,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "ae860f814700a4ea2f6f0dac08bd03ae135492dce4c17ae2197c78cbef8b1535"
   },
   {
     "family": "A",
     "chunk": 38,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "4cf045914e10f6d0cd2c69fb5e0f4a36e2139a110eab11dfbcd67da99f184a7b"
+    "sha256": "32d7e8d3488481b7b84800fda53257ca64c283e3ea4ad91ebd11dff75d406dfe"
+  },
+  {
+    "family": "A",
+    "chunk": 38,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "781a282e81322070b0a768f293d56454d758776da28153685dcc32d99b26ca70"
+  },
+  {
+    "family": "A",
+    "chunk": 38,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "8499f41a9a0b0db977683174bf0240dc6359b9c4a83e02b22c5db2030c05dfc9"
+  },
+  {
+    "family": "A",
+    "chunk": 38,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "092dc90c0ca126970edf81dd2e5cdead76deab191c139dc0ceab31412a1a4f91"
+  },
+  {
+    "family": "A",
+    "chunk": 38,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "5f103aa2d382e15a04e428bc4e5c4d591c18bdb2af470b2062f32372c8c29005"
+  },
+  {
+    "family": "A",
+    "chunk": 38,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "878150ace658dead2e332d1e7c64742fef0faa6379983243ec3ff26b3eed0e77"
+  },
+  {
+    "family": "A",
+    "chunk": 38,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "1d3d43725c78170cb6d4842318a5d4957e6a85c75bd9c89ad37b87a3069de5eb"
   },
   {
     "family": "A",
     "chunk": 39,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "de1145b0bc0c18f7e8f2c16ee378a8a46ff1fb1f952e1cc76b9384e4f39fce37"
+    "sha256": "a6495e994f1367dc597dc3329cc228fe55e4a1453bb89956ea17741396a9aae8"
+  },
+  {
+    "family": "A",
+    "chunk": 39,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "65b4a4c9b81020d209b893900305ad7335b13526adf419b7c6724a8ba0eed02b"
+  },
+  {
+    "family": "A",
+    "chunk": 39,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "5594dd7c9e22e65f9111037874ecac3ee07f293f1d40ed67fef375f4144526af"
+  },
+  {
+    "family": "A",
+    "chunk": 39,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "80d3b1e5d6a54e2d1632559f16092cb6c6e19b60c7964e940309152fcd52766c"
+  },
+  {
+    "family": "A",
+    "chunk": 39,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "b5b53341b22c9c07fc8d5eb7a6491a0c4197aef10926e4bfeda498433ce9e5e8"
+  },
+  {
+    "family": "A",
+    "chunk": 39,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "2c43a313b6adce95879dc3c87c481c70ca1390779f116529617b90ad975b4af2"
+  },
+  {
+    "family": "A",
+    "chunk": 39,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "3cc344c6cbd1d0ab08f697dbf37fd1299aeda912e9dfcd4e80c1fa65f8b26def"
   },
   {
     "family": "A",
     "chunk": 40,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "bd9bf732abda27a1e5b73b7c4b9a157c70eb7d6b7c41d66ece22f8b5c0fec6b0"
+    "sha256": "3eac9aa1ff83ce06c094daaa18c5455fd3dbd5660963d7bcb1b684e3f9f0f557"
+  },
+  {
+    "family": "A",
+    "chunk": 40,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "06f8047bbaefa2024b69608fdab0eb3b5fb4eea20ad7f2d2bac5454d95f2848e"
+  },
+  {
+    "family": "A",
+    "chunk": 40,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "0917529781bdb4079619ed0e80baf98448e0c9198d4372a9d0aeab8b4b74e397"
+  },
+  {
+    "family": "A",
+    "chunk": 40,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "a2b60a9ef59f132f9914a7090ce66230e87f6f05bba5451f857f790b375f3547"
+  },
+  {
+    "family": "A",
+    "chunk": 40,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "5826897a8fc70aad2e57c58f9df300f2cc0ea7492426f6d19d5f9a0aa1ca87e2"
+  },
+  {
+    "family": "A",
+    "chunk": 40,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "721e9364b74d32ca0ec31e01aa0c77b0b3af2719ec056659a127654fa7f2d683"
+  },
+  {
+    "family": "A",
+    "chunk": 40,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "1ecac59ba3737b5755c2ccb2aa80df8038a1dcf7ba911ade929585fa0384e7b8"
   },
   {
     "family": "A",
     "chunk": 41,
+    "reader": "python-dotenv",
     "cases": 4000,
-    "sha256": "40bad2de5a558c511e16746bad8b80675a47c2c64f208e63c0a6da1d0f71afdc"
+    "sha256": "f934bbbcf08c483a5087d09ae8f4a710dd41933bcdd45fedd77ab41e3b7ae59b"
+  },
+  {
+    "family": "A",
+    "chunk": 41,
+    "reader": "npm-dotenv",
+    "cases": 4000,
+    "sha256": "8590bf4268cb194c5f00f00136072ae41a2e1fb98d78e30ea73761e297eb7782"
+  },
+  {
+    "family": "A",
+    "chunk": 41,
+    "reader": "node-env-file",
+    "cases": 4000,
+    "sha256": "aeca884ebc67e46ccb44c19056c96496ebd52c9354d51ad80fdad7660223db52"
+  },
+  {
+    "family": "A",
+    "chunk": 41,
+    "reader": "compose",
+    "cases": 4000,
+    "sha256": "0acd76b0555ab49c109a2785065e9d8548e9a97c67109f8f3ce81e036ce0fa19"
+  },
+  {
+    "family": "A",
+    "chunk": 41,
+    "reader": "docker-run",
+    "cases": 4000,
+    "sha256": "7da96fabb4502c6b78c8adfba94be3196ec852d5c94a876a92714aa47d8f5729"
+  },
+  {
+    "family": "A",
+    "chunk": 41,
+    "reader": "bash",
+    "cases": 4000,
+    "sha256": "810eb535afbdad1433b1bf5ff6eb09b35783dc07e04e9713fe2286d2985381fe"
+  },
+  {
+    "family": "A",
+    "chunk": 41,
+    "reader": "systemd",
+    "cases": 4000,
+    "sha256": "c28f400835f9b4276d444c5ce03ff931ce7c2ba3cc5d22bd952b743798a40af8"
   },
   {
     "family": "A",
     "chunk": 42,
+    "reader": "python-dotenv",
     "cases": 421,
-    "sha256": "7c83435c5c91ff8137f44f889a4c5838eaf4a5190a38d6c190dc2aa9051efff7"
+    "sha256": "3bdb2b5510e0bab44bf5b1bff3c6ddf60c96a3ba0cbea1305e9893773287c0be"
+  },
+  {
+    "family": "A",
+    "chunk": 42,
+    "reader": "npm-dotenv",
+    "cases": 421,
+    "sha256": "ac57f59b266a0842f6ebd1a26573dd20e12efe3a6acef609099a768ab8fff4a1"
+  },
+  {
+    "family": "A",
+    "chunk": 42,
+    "reader": "node-env-file",
+    "cases": 421,
+    "sha256": "ec0bbc705095f5631466fec38cf45b5000f694ae8501d8cc177febfa7cf68841"
+  },
+  {
+    "family": "A",
+    "chunk": 42,
+    "reader": "compose",
+    "cases": 421,
+    "sha256": "9f6ecbb6d2df18e7e4081a1e7a5fd392d67a050d4803132c43625604913a43ec"
+  },
+  {
+    "family": "A",
+    "chunk": 42,
+    "reader": "docker-run",
+    "cases": 421,
+    "sha256": "ec15c9e6085f17481f86772cdd3e9ed033cfbb535d2960805ae2852d336becd7"
+  },
+  {
+    "family": "A",
+    "chunk": 42,
+    "reader": "bash",
+    "cases": 421,
+    "sha256": "09e688c38973ee9ec34f8e5439a293a53b1e7faef61bcfec08c15a620be3aa60"
+  },
+  {
+    "family": "A",
+    "chunk": 42,
+    "reader": "systemd",
+    "cases": 421,
+    "sha256": "6e841b5d97836f28a77b2d96078eaabd06ef657168457845629dded14b308f3c"
   }
 ]

@@ -123,19 +123,12 @@ func writeJSONFile(t *testing.T, path string, v any) {
 	}
 }
 
-func digestOf(fam string, chunk int, recs []Record) Digest {
-	var lines [][]byte
-	for _, r := range recs {
-		lines = append(lines, r.Canonical())
-	}
-	return Digest{Family: fam, Chunk: chunk, Cases: len(recs), SHA256: DigestLines(lines)}
-}
-
 // buildFixture writes:
 //   - A-0000000-0000021.jsonl.gz: A cases 0-20; python-dotenv's A/0000005 is
 //     wrong (1 mismatch) and docker-run is left out of A/0000007 (quarantined).
-//   - digests-A.json: chunk 0 (differs, because of A/0000005) and chunk 1
-//     (matches only if A/0004001 is rebuilt without docker-run, as quarantined).
+//   - digests-A.json: one digest per reader for chunk 0 (python-dotenv's
+//     differs, because of A/0000005) and chunk 1 (docker-run's matches only if
+//     A/0004001 is rebuilt without docker-run, as quarantined).
 //   - D-0000000-0000002.jsonl.gz and digests-D.json: covered by the records.
 func buildFixture(t *testing.T, dir string) {
 	ms, src := stubs(), Sources{familyDStub}
@@ -167,8 +160,8 @@ func buildFixture(t *testing.T, dir string) {
 	d := []Record{stubRecord(t, ms, src, "D", 0), stubRecord(t, ms, src, "D", 1)}
 	writeGz(t, filepath.Join(dir, "A-0000000-0000021.jsonl.gz"), a[:21])
 	writeGz(t, filepath.Join(dir, "D-0000000-0000002.jsonl.gz"), d)
-	writeJSONFile(t, filepath.Join(dir, "digests-A.json"), []Digest{digestOf("A", 0, a), digestOf("A", 1, a1)})
-	writeJSONFile(t, filepath.Join(dir, "digests-D.json"), []Digest{digestOf("D", 0, d)})
+	writeJSONFile(t, filepath.Join(dir, "digests-A.json"), append(ChunkDigests("A", 0, reader.Names, a), ChunkDigests("A", 1, reader.Names, a1)...))
+	writeJSONFile(t, filepath.Join(dir, "digests-D.json"), ChunkDigests("D", 0, reader.Names, d))
 	writeJSONFile(t, filepath.Join(dir, "quarantine-A.json"), []map[string]any{
 		{"case": "A/0000007", "reader": "docker-run", "reason": "ok differs between env0 and env1"},
 		{"case": "A/0004001", "reader": "docker-run", "reason": "ok differs between env0 and env1"},
@@ -221,11 +214,14 @@ func TestReplayFixture(t *testing.T) {
 	if rep.Mismatches != 1 || len(rep.Shortest) != 1 || rep.Shortest[0].Case != "A/0000005" {
 		t.Fatalf("mismatches %d %+v", rep.Mismatches, rep.Shortest)
 	}
-	if rep.Covered != 1 || rep.Unchecked != 0 || len(rep.Digests) != 2 {
+	if rep.Covered != 7 || rep.Unchecked != 0 || len(rep.Digests) != 14 {
 		t.Fatalf("covered %d unchecked %d digests %+v", rep.Covered, rep.Unchecked, rep.Digests)
 	}
-	if !rep.Digests[0].Differs() || len(rep.Digests[0].Lines) != 3 || rep.Digests[1].Differs() {
-		t.Fatalf("chunk 0 should differ and chunk 1 match: %+v", rep.Digests)
+	for _, d := range rep.Digests {
+		wantDiff := d.Chunk == 0 && d.Reader == "python-dotenv"
+		if d.Differs() != wantDiff || d.Abstained != 0 || wantDiff && len(d.Lines) != 3 {
+			t.Errorf("chunk %d %s: differs %v abstained %d lines %d", d.Chunk, d.Reader, d.Differs(), d.Abstained, len(d.Lines))
+		}
 	}
 	if !rep.Failed() {
 		t.Fatal("report with a mismatch is not Failed")
@@ -235,10 +231,10 @@ func TestReplayFixture(t *testing.T) {
 	rep.WriteReport(&out)
 	for _, want := range []string{
 		"python-dotenv          22          1          0    0.00%            0",
-		"1 chunks covered by records, 1 recomputed and matched, 1 differ",
-		"DIGEST DIFFERS A chunk 0 (A/0000000..A/0003999)",
-		`  model: {"case":"A/0000000"`,
-		"re-run on the real programs: go run ./oracle/run -family A -from 0 -to 4000 -twice -out rerun -ledger rerun",
+		"7 covered by records, 13 recomputed and matched, 1 differ, 0 undecided",
+		"DIGEST DIFFERS A chunk 0 python-dotenv (A/0000000..A/0003999)",
+		`  model: {"case":"A/0000000","r":{"python-dotenv":{`,
+		"re-run on the real programs: go run ./oracle/run -family A -from 0 -to 4000 -readers python-dotenv -twice -out rerun -ledger rerun",
 		`--- A/0000005 python-dotenv (10 bytes) "K=\t\nZ=end\n"`,
 		`"K": real value "\t!", model value "\t"; first difference at byte 1: real "!" (0x21), model end`,
 	} {
@@ -284,25 +280,54 @@ func TestReplayUnknownIsAbstention(t *testing.T) {
 	}
 }
 
-func TestReplayDigestNeedsAllModels(t *testing.T) {
+func TestReplayDigestWithoutModel(t *testing.T) {
+	// A reader without a model leaves only its own digests unchecked.
 	rep, err := Replay(ReplayOptions{Dir: fixtureDir, Models: stubs()[:6], Source: Sources{familyDStub}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Unchecked != 2 || len(rep.Digests) != 0 || strings.Join(rep.MissingModel, ",") != "systemd" {
+	if rep.Unchecked != 2 || len(rep.Digests) != 12 || strings.Join(rep.MissingModel, ",") != "systemd" {
 		t.Fatalf("unchecked %d digests %d missing %v", rep.Unchecked, len(rep.Digests), rep.MissingModel)
+	}
+	for _, d := range rep.Digests {
+		if d.Reader == "systemd" {
+			t.Fatalf("systemd digest checked without its model: %+v", d)
+		}
 	}
 }
 
-func TestReplayDigestUndecidedOnUnknown(t *testing.T) {
+func TestReplayDigestUndecidedPerReader(t *testing.T) {
+	// bash reads every '$' value as Unknown, and both A chunks hold some: only
+	// bash's two digests are undecided. Every other reader is still verified
+	// on its own: python-dotenv's chunk 0 differs, the rest match.
 	ms := stubs()
-	ms[5] = stub{name: "bash", unknownDollar: true} // chunk 0 of A holds '$' values
+	ms[5] = stub{name: "bash", unknownDollar: true}
 	rep, err := Replay(ReplayOptions{Dir: fixtureDir, Models: ms, Source: Sources{familyDStub}, Family: "A"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Digests) != 2 || rep.Digests[0].Abstained == 0 || rep.Digests[0].Differs() {
+	if len(rep.Digests) != 14 {
 		t.Fatalf("digests %+v", rep.Digests)
+	}
+	for _, d := range rep.Digests {
+		switch {
+		case d.Reader == "bash":
+			if d.Abstained == 0 || d.Differs() {
+				t.Errorf("bash chunk %d: abstained %d differs %v, want undecided", d.Chunk, d.Abstained, d.Differs())
+			}
+		case d.Abstained != 0 || d.Differs() != (d.Chunk == 0 && d.Reader == "python-dotenv"):
+			t.Errorf("%s chunk %d: abstained %d differs %v", d.Reader, d.Chunk, d.Abstained, d.Differs())
+		}
+	}
+	var out bytes.Buffer
+	rep.WriteReport(&out)
+	for _, want := range []string{"11 recomputed and matched, 1 differ, 2 undecided", "UNDECIDED bash: 2 chunks", "DIGEST DIFFERS A chunk 0 python-dotenv"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("report lacks %q:\n%s", want, out.String())
+		}
+	}
+	if !rep.Failed() {
+		t.Fatal("a differing python-dotenv digest must fail the replay despite bash abstaining")
 	}
 }
 
@@ -316,6 +341,9 @@ func TestReplayHardFailures(t *testing.T) {
 	r := stubRecord(t, stubs(), src, "A", 1)
 	r.Out["bash"] = reader.Outcome{OK: true, Vars: []reader.Var{{Key: "K", Kind: reader.Unknown}}}
 	writeGz(t, filepath.Join(unk, "A-0000000-0000001.jsonl.gz"), []Record{r})
+	oldFormat := t.TempDir()
+	buildFixture(t, oldFormat)
+	os.WriteFile(filepath.Join(oldFormat, "digests-A.json"), []byte(`[{"family":"A","chunk":1,"cases":4000,"sha256":"`+strings.Repeat("0", 64)+`"}]`), 0o644)
 	corrupt := t.TempDir()
 	os.WriteFile(filepath.Join(corrupt, "A-0000000-0000001.jsonl.gz"), []byte("not gzip"), 0o644)
 
@@ -331,6 +359,7 @@ func TestReplayHardFailures(t *testing.T) {
 		{"D source too small", ReplayOptions{Dir: fixtureDir, Models: stubs(), Source: Sources{{Name: "D", Count: 1, File: familyDStub.File}}}, "outside family D"},
 		{"no quarantine", ReplayOptions{Dir: noQuar, Models: stubs(), Source: src}, "quarantine-A.json"},
 		{"Unknown in a real record", ReplayOptions{Dir: unk, Models: stubs(), Source: src}, "only models may emit"},
+		{"old all-reader digest", ReplayOptions{Dir: oldFormat, Models: stubs(), Source: src}, "old all-reader format"},
 		{"corrupt gzip", ReplayOptions{Dir: corrupt, Models: stubs(), Source: src}, "gzip"},
 		{"no models", ReplayOptions{Dir: fixtureDir, Source: src}, "no models"},
 	}

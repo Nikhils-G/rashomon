@@ -1,10 +1,10 @@
 // Replay checks reader models against the committed real-program readings in
 // testdata/real (docs/PROTOCOL.md "Canonical record"): the record files
 // <family>-<from>-<to>.jsonl.gz, which the driver oracle/run writes, are
-// compared case by case and reader by reader; the chunk digests in
+// compared case by case and reader by reader; the per-reader chunk digests in
 // digests-<family>.json are recomputed from the models for every chunk the
-// records do not fully cover. That needs all seven models, because a digest
-// hashes the readings of all seven readers together.
+// records do not fully cover. Each (family, chunk, reader) digest is checked
+// on its own, with that reader's model only.
 //
 // A case where the model reads any key as Unknown is an abstention for that
 // reader: it is counted, never compared (docs/PROTOCOL.md "Comparing a model
@@ -68,7 +68,7 @@ var generated = sync.OnceValue(Families)
 // ReplayOptions configures Replay.
 type ReplayOptions struct {
 	Dir    string           // testdata/real
-	Models []reader.Machine // the models to check; digests need all seven
+	Models []reader.Machine // the models to check; a reader's digests need its model
 	Source CaseSource
 	Family string // only this family; "" = every family found
 	Show   int    // how many shortest mismatches to keep; 0 = 20
@@ -87,11 +87,12 @@ type Mismatch struct {
 	Real, Model  reader.Outcome
 }
 
-// DigestResult is the check of one digest chunk that the records do not cover.
+// DigestResult is the check of one reader's digest of a chunk that the
+// records do not cover.
 type DigestResult struct {
 	Digest
-	Abstained int      // cases where some model read Unknown: the chunk cannot be decided
-	Lines     [][]byte // the first 3 regenerated canonical lines, kept when the digest differs
+	Abstained int      // cases where this reader's model read Unknown: this reader's chunk cannot be decided
+	Lines     [][]byte // the first 3 regenerated reader lines, kept when the digest differs
 }
 
 // Differs reports a decided chunk whose recomputed digest is not the recorded one.
@@ -101,7 +102,7 @@ func (d DigestResult) Differs() bool { return d.Abstained == 0 && d.Lines != nil
 // into a scratch directory so the committed testdata is left alone.
 func (d DigestResult) Rerun() string {
 	from := d.Chunk * ChunkSize
-	return fmt.Sprintf("go run ./oracle/run -family %s -from %d -to %d -twice -out rerun -ledger rerun", d.Family, from, from+d.Cases)
+	return fmt.Sprintf("go run ./oracle/run -family %s -from %d -to %d -readers %s -twice -out rerun -ledger rerun", d.Family, from, from+d.Cases, d.Reader)
 }
 
 // ReplayReport is the result of Replay.
@@ -113,10 +114,10 @@ type ReplayReport struct {
 	Readers      map[string]*ReaderCounts
 	Shortest     []Mismatch // the Show shortest mismatches, shortest file first
 	Mismatches   int        // all mismatches, across readers
-	Covered      int        // digest chunks fully covered by records (checked through the records)
+	Covered      int        // reader digests whose chunk the records fully cover (checked through the records)
 	Digests      []DigestResult
-	Unchecked    int      // digest-only chunks not checked because models are missing
-	MissingModel []string // the readers without a model, when Unchecked > 0
+	Unchecked    int      // digest-only reader digests not checked because their model is missing
+	MissingModel []string // the readers of those digests, in reader.Names order
 	show         int
 }
 
@@ -219,7 +220,7 @@ func replayFile(path string, o ReplayOptions, rep *ReplayReport, covered map[str
 				continue
 			}
 			got := reader.Run(m, file)
-			switch match, abstain := compareOutcome(real, got); {
+			switch match, abstain := CompareOutcome(real, got); {
 			case !match:
 				c.Mismatched++
 				rep.addMismatch(Mismatch{Case: rec.Case, Reader: m.Name(), File: file, Real: real, Model: got})
@@ -236,10 +237,10 @@ func replayFile(path string, o ReplayOptions, rep *ReplayReport, covered map[str
 	return nil
 }
 
-// compareOutcome follows the PROTOCOL abstention rule: if the model reads any
+// CompareOutcome follows the PROTOCOL abstention rule: if the model reads any
 // key as Unknown, the whole case is an abstention (abstain true, not compared);
 // otherwise every field must be identical.
-func compareOutcome(real, model reader.Outcome) (match, abstain bool) {
+func CompareOutcome(real, model reader.Outcome) (match, abstain bool) {
 	for _, m := range model.Vars {
 		if m.Kind == reader.Unknown {
 			return true, true
@@ -304,20 +305,19 @@ func readQuarantine(dir, family string) (map[string]map[string]bool, error) {
 	return out, nil
 }
 
+type chunkKey struct {
+	family string
+	chunk  int
+}
+
 func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int]int) error {
 	byName := map[string]reader.Machine{}
 	for _, m := range o.Models {
 		byName[m.Name()] = m
 	}
-	var all []reader.Machine
-	for _, n := range reader.Names {
-		if m, ok := byName[n]; ok {
-			all = append(all, m)
-		} else {
-			rep.MissingModel = append(rep.MissingModel, n)
-		}
-	}
-	var todo []Digest
+	missing := map[string]bool{}
+	groups := map[chunkKey][]Digest{} // digest-only chunks, all their reader digests together
+	var keys []chunkKey
 	quar := map[string]map[string]map[string]bool{}
 	for _, path := range rep.DigestFiles {
 		b, err := os.ReadFile(path)
@@ -329,10 +329,16 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		fam := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "digests-"), ".json")
+		seen := map[string]bool{}
 		for _, d := range ds {
-			if d.Family != fam || d.Cases <= 0 || d.Cases > ChunkSize || d.Chunk < 0 || len(d.SHA256) != 64 {
-				return fmt.Errorf("%s: bad digest entry %+v", path, d)
+			if d.Reader == "" {
+				return fmt.Errorf("%s: digest entry %+v has no reader: the old all-reader format, regenerate it per reader (docs/PROTOCOL.md \"Chunk digest\")", path, d)
 			}
+			id := fmt.Sprintf("%d/%s", d.Chunk, d.Reader)
+			if d.Family != fam || !knownReader(d.Reader) || d.Cases <= 0 || d.Cases > ChunkSize || d.Chunk < 0 || len(d.SHA256) != 64 || seen[id] {
+				return fmt.Errorf("%s: bad or duplicate digest entry %+v", path, d)
+			}
+			seen[id] = true
 			switch n := covered[fam][d.Chunk]; {
 			case n == d.Cases:
 				rep.Covered++
@@ -340,8 +346,9 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 			case n > d.Cases:
 				return fmt.Errorf("%s: chunk %d has %d cases but the records hold %d of them (duplicate records?)", path, d.Chunk, d.Cases, n)
 			}
-			if len(rep.MissingModel) > 0 {
+			if byName[d.Reader] == nil {
 				rep.Unchecked++
+				missing[d.Reader] = true
 				continue
 			}
 			if quar[fam] == nil {
@@ -351,17 +358,26 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 				}
 				quar[fam] = q
 			}
-			todo = append(todo, d)
+			k := chunkKey{fam, d.Chunk}
+			if groups[k] == nil {
+				keys = append(keys, k)
+			}
+			groups[k] = append(groups[k], d)
 		}
 	}
-	if len(todo) == 0 {
+	for _, n := range reader.Names {
+		if missing[n] {
+			rep.MissingModel = append(rep.MissingModel, n)
+		}
+	}
+	if len(keys) == 0 {
 		return nil
 	}
 
 	// Chunks are independent: check them on every core. Models are values
 	// with pure Step functions, so sharing them across goroutines is safe.
-	results := make([]DigestResult, len(todo))
-	errs := make([]error, len(todo))
+	results := make([][]DigestResult, len(keys))
+	errs := make([]error, len(keys))
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for w := 0; w < runtime.GOMAXPROCS(0); w++ {
@@ -369,51 +385,65 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 		go func() {
 			defer wg.Done()
 			for k := range next {
-				results[k], errs[k] = checkChunk(todo[k], all, o.Source, quar[todo[k].Family])
+				results[k], errs[k] = checkChunk(groups[keys[k]], byName, o.Source, quar[keys[k].family])
 			}
 		}()
 	}
-	for k := range todo {
+	for k := range keys {
 		next <- k
 	}
 	close(next)
 	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return err
+	for k := range keys {
+		if errs[k] != nil {
+			return errs[k]
 		}
+		rep.Digests = append(rep.Digests, results[k]...)
 	}
-	rep.Digests = results
 	return nil
 }
 
-func checkChunk(d Digest, models []reader.Machine, src CaseSource, quar map[string]map[string]bool) (DigestResult, error) {
-	res := DigestResult{Digest: d}
-	lines := make([][]byte, 0, d.Cases)
-	for i := d.Chunk * ChunkSize; i < d.Chunk*ChunkSize+d.Cases; i++ {
-		file, err := src.File(d.Family, i)
+// checkChunk rebuilds each reader's lines of one chunk with that reader's
+// model alone and compares them with the reader's digest. ds are the
+// digests of one (family, chunk); a reader quarantined for a case has no
+// reading in the record, so its rebuilt line leaves it out too.
+func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, quar map[string]map[string]bool) ([]DigestResult, error) {
+	res := make([]DigestResult, len(ds))
+	lines := make([][][]byte, len(ds))
+	n := 0
+	for k, d := range ds {
+		res[k].Digest = d
+		n = max(n, d.Cases)
+	}
+	first := ds[0].Chunk * ChunkSize
+	for i := first; i < first+n; i++ {
+		file, err := src.File(ds[0].Family, i)
 		if err != nil {
-			return res, err
+			return nil, err
 		}
-		rec := Record{Case: CaseID(d.Family, i), Out: map[string]reader.Outcome{}}
-		abstained := false
-		for _, m := range models {
-			if quar[rec.Case][m.Name()] {
+		id := CaseID(ds[0].Family, i)
+		for k, d := range ds {
+			if i-first >= d.Cases {
 				continue
 			}
-			out := reader.Run(m, file)
-			for _, v := range out.Vars {
-				abstained = abstained || v.Kind == reader.Unknown
+			rec := Record{Case: id, Out: map[string]reader.Outcome{}}
+			if !quar[id][d.Reader] {
+				out := reader.Run(byName[d.Reader], file)
+				for _, v := range out.Vars {
+					if v.Kind == reader.Unknown {
+						res[k].Abstained++
+						break
+					}
+				}
+				rec.Out[d.Reader] = out
 			}
-			rec.Out[m.Name()] = out
+			lines[k] = append(lines[k], rec.Canonical())
 		}
-		if abstained {
-			res.Abstained++
-		}
-		lines = append(lines, rec.Canonical())
 	}
-	if DigestLines(lines) != d.SHA256 {
-		res.Lines = lines[:min(3, len(lines))]
+	for k, d := range ds {
+		if DigestLines(lines[k]) != d.SHA256 {
+			res[k].Lines = lines[k][:min(3, len(lines[k]))]
+		}
 	}
 	return res, nil
 }
@@ -437,34 +467,40 @@ func (r *ReplayReport) WriteReport(w io.Writer) {
 	}
 
 	var matched, differ, undecided int
+	undecidedBy := map[string][2]int{} // reader -> chunks, abstained cases
 	for _, d := range r.Digests {
 		switch {
 		case d.Abstained > 0:
 			undecided++
+			u := undecidedBy[d.Reader]
+			undecidedBy[d.Reader] = [2]int{u[0] + 1, u[1] + d.Abstained}
 		case d.Differs():
 			differ++
 		default:
 			matched++
 		}
 	}
-	fmt.Fprintf(w, "digests: %d chunks covered by records, %d recomputed and matched, %d differ, %d undecided (a model read Unknown), %d unchecked\n",
+	fmt.Fprintf(w, "digests (one per family, chunk and reader): %d covered by records, %d recomputed and matched, %d differ, %d undecided (the reader's model read Unknown), %d unchecked\n",
 		r.Covered, matched, differ, undecided, r.Unchecked)
 	if r.Unchecked > 0 {
-		fmt.Fprintf(w, "  unchecked: a digest hashes all 7 readers, and these have no model here: %s\n", strings.Join(r.MissingModel, ", "))
+		fmt.Fprintf(w, "  unchecked: no model here for %s\n", strings.Join(r.MissingModel, ", "))
+	}
+	for _, n := range reader.Names {
+		if u, ok := undecidedBy[n]; ok {
+			fmt.Fprintf(w, "UNDECIDED %s: %d chunks, where its model read Unknown in %d cases\n", n, u[0], u[1])
+		}
 	}
 	for _, d := range r.Digests {
+		if !d.Differs() {
+			continue
+		}
 		first := d.Chunk * ChunkSize
 		span := fmt.Sprintf("%s..%s", CaseID(d.Family, first), CaseID(d.Family, first+d.Cases-1))
-		switch {
-		case d.Abstained > 0:
-			fmt.Fprintf(w, "UNDECIDED %s chunk %d (%s): a model read Unknown in %d cases\n", d.Family, d.Chunk, span, d.Abstained)
-		case d.Differs():
-			fmt.Fprintf(w, "DIGEST DIFFERS %s chunk %d (%s): recorded %s\n", d.Family, d.Chunk, span, d.SHA256)
-			for _, l := range d.Lines {
-				fmt.Fprintf(w, "  model: %s\n", l)
-			}
-			fmt.Fprintf(w, "  re-run on the real programs: %s\n", d.Rerun())
+		fmt.Fprintf(w, "DIGEST DIFFERS %s chunk %d %s (%s): recorded %s\n", d.Family, d.Chunk, d.Reader, span, d.SHA256)
+		for _, l := range d.Lines {
+			fmt.Fprintf(w, "  model: %s\n", l)
 		}
+		fmt.Fprintf(w, "  re-run on the real programs: %s\n", d.Rerun())
 	}
 
 	if r.Mismatches == 0 {
