@@ -33,6 +33,7 @@ const (
 	rArrayError
 	rRequired
 	rArray
+	rSpecial
 	nRules
 )
 
@@ -41,7 +42,7 @@ var ruleIDs = [nRules]reader.RuleID{
 	"bash/continuation", "bash/ansi-c", "bash/tilde", "bash/param", "bash/cmdsubst",
 	"bash/comment", "bash/command", "bash/prefix-assign", "bash/separator",
 	"bash/syntax-error", "bash/bad-subst", "bash/unknown", "bash/nul", "bash/unit", "bash/comsub-exit", "bash/array-error",
-	"bash/var-required", "bash/array",
+	"bash/var-required", "bash/array", "bash/special-var",
 }
 
 func init() {
@@ -68,6 +69,7 @@ func init() {
 		reader.Rule{ID: ruleIDs[rArrayError], Text: "A ; or ( inside NAME=(...) is an error bash recovers from: that command line is dropped, the rest of its input line is skipped, and sourcing goes on.", Source: src + "parse.y?h=bash-5.2 (parse_compound_assignment)"},
 		reader.Rule{ID: ruleIDs[rRequired], Text: "${NAME?word} and ${NAME:?word} with NAME unset print word and make the shell exit; env1 sets NAME, so the whole file depends on the environment.", Source: src + "subst.c?h=bash-5.2 (parameter_brace_expand_error)"},
 		reader.Rule{ID: ruleIDs[rArray], Text: "NAME=(...) makes NAME an array; set -a exports only scalars, so NAME leaves the environment, and a later NAME=x only sets NAME[0].", Source: src + "variables.c?h=bash-5.2 (make_env_array_from_var_list, array vars are skipped)"},
+		reader.Rule{ID: ruleIDs[rSpecial], Text: "bash sets some variables itself: $IFS, $BASH, $BASH_VERSION, $OPTIND and a few more read as fixed text; UID, EUID, PPID, SHELLOPTS and BASHOPTS are readonly (the assignment fails and the rest of its line is dropped); arrays and dynamic variables such as GROUPS or RANDOM ignore an assignment; variables that change with time or the process read as unknown.", Source: src + "variables.c?h=bash-5.2 (initialize_shell_variables, uidset, set_ppid, initialize_dynamic_variables, special_vars)"},
 		reader.Rule{ID: ruleIDs[rUnit], Text: "bash parses a whole command line before running it, so assignments and commands of a line take effect together when the line ends.", Source: src + "builtins/evalstring.c?h=bash-5.2 (parse_and_execute)"},
 	)
 }

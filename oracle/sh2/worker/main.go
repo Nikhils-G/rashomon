@@ -28,6 +28,21 @@
 // before each case, so the gap only grows. Every env1 case's bash then gets a
 // process id other than the one the same case gets in env0.
 //
+// Start values never hide an assignment. sh.BaseEnv (PATH=/mnt, LC_ALL=C) is
+// not passed to bash as environment entries: the script sets the same values
+// as plain shell variables before `set -a`, so they stay out of the dump unless
+// the case assigns them (allexport then exports them, even with the start
+// value). The effect rule compares a dump with the start, so an exported
+// PATH=/mnt could not tell `PATH=/mnt` in a case from no assignment. A base
+// name that env1 sets to its own token (v1_PATH) is passed as imported, like
+// any env1 name, and dropped from the dump while it still holds that token.
+// PWD and OLDPWD, which bash and the script's cd set, are unexported with
+// `export -n` before `set -a` for the same reason (PWD=/w/c0 in a case).
+// The baseline gets the same treatment, so oracle/sh/effect sees these names
+// as set by bash (absent from the baseline dump) and reports exactly the ones
+// the case exported. The image's musl has no locale but C and C.UTF-8, and
+// LC_ALL=C still takes effect (bash's sv_locale) before the case is read.
+//
 // Cases run in `slots` parallel slots, each with its own dirs /w/c<k> (cwd) and
 // /w/o<k> (outputs). Each slot first runs an empty file as its baseline, since
 // PWD differs per slot. This replaces a bash loop around busybox `timeout`,
@@ -69,13 +84,39 @@ const (
 // ends that child with 127, bash's "not found" status, as if no handler ran.
 // The source's $? goes into the dump's file name (no printf left); the worker
 // waits for background jobs (no wait left), so their hits land in this case.
-func script(k int, file, disable string) string {
-	return fmt.Sprintf(`command_not_found_handle() { exec /d/not-found 2>>/w/o%[1]d/hit; }
+func script(k int, file, disable, preset string) string {
+	return fmt.Sprintf(`%[4]s
+command_not_found_handle() { exec /d/not-found 2>>/w/o%[1]d/hit; }
 cd /w/c%[1]d || exit 97
+export -n PWD OLDPWD
 set -a
 enable -n %[3]s
 . %[2]s
-exec /usr/bin/env -0 >/w/o%[1]d/env.$?`, k, file, disable)
+exec /usr/bin/env -0 >/w/o%[1]d/env.$?`, k, file, disable, preset)
+}
+
+// startEnv splits a case env into what bash imports and preset, the base
+// entries it still holds unchanged, as one assignment statement for the
+// script (see the header). imported maps each base name env1 overrides to
+// the value bash imports.
+func startEnv(env []string) (proc []string, preset string, imported map[string]string) {
+	base := sh.EnvMap(sh.BaseEnv)
+	imported = map[string]string{}
+	var set []string
+	for _, e := range env {
+		k, v, _ := strings.Cut(e, "=")
+		bv, isBase := base[k]
+		switch {
+		case isBase && v == bv:
+			set = append(set, e) // fixed values, no quoting needed
+		case isBase:
+			imported[k] = v
+			proc = append(proc, e)
+		default:
+			proc = append(proc, e)
+		}
+	}
+	return proc, strings.Join(set, " "), imported
 }
 
 // disableList asks this image's bash for its builtins (compgen -b) and returns
@@ -249,11 +290,12 @@ func one(k int, id, file, disable string, env, args []string) ([]byte, error) {
 	}
 	defer devnull.Close()
 
-	argv := append([]string{"bash", "--norc", "--noprofile", "-c", script(k, file, disable), "rashomon"}, args...)
+	proc, preset, imported := startEnv(env)
+	argv := append([]string{"bash", "--norc", "--noprofile", "-c", script(k, file, disable, preset), "rashomon"}, args...)
 	start := time.Now()
 	pid, err := syscall.ForkExec("/usr/local/bin/bash", argv, &syscall.ProcAttr{
 		Dir:   "/w",
-		Env:   append([]string{"LD_PRELOAD=/d/noexec.so", "RASHOMON_HIT=" + outd + "/exec"}, env...),
+		Env:   append([]string{"LD_PRELOAD=/d/noexec.so", "RASHOMON_HIT=" + outd + "/exec"}, proc...),
 		Files: []uintptr{devnull.Fd(), devnull.Fd(), errf.Fd()},
 		Sys:   &syscall.SysProcAttr{Setpgid: true},
 	})
@@ -320,7 +362,7 @@ func one(k int, id, file, disable string, env, args []string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		dump = pairs(b)
+		dump = pairs(b, imported)
 	}
 	if st != "" && st != "0" {
 		fmt.Fprintf(&why, "status %s; ", st)
@@ -340,14 +382,18 @@ func one(k int, id, file, disable string, env, args []string) ([]byte, error) {
 }
 
 // pairs turns `env -0` output (NAME=VALUE\0 ...) into the frame's NAME\0VALUE\0
-// pairs, cutting each entry at its first '='.
-func pairs(b []byte) []byte {
+// pairs, cutting each entry at its first '='. A base name still holding the
+// value it was imported with is left out (see the header).
+func pairs(b []byte, imported map[string]string) []byte {
 	var out []byte
 	for _, kv := range bytes.Split(b, []byte{0}) {
 		if len(kv) == 0 {
 			continue
 		}
 		k, v, _ := bytes.Cut(kv, []byte("="))
+		if iv, ok := imported[string(k)]; ok && iv == string(v) {
+			continue
+		}
 		out = append(append(append(append(out, k...), 0), v...), 0)
 	}
 	return out

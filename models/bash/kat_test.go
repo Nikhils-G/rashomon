@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
@@ -17,6 +18,9 @@ import (
 // Only the constructs outside the fragment (pipes, subshells, &, exec,
 // process substitution, function definitions, quotes and redirections inside
 // $(...)) may abstain.
+//
+// A case recorded in both envs (the bash special variables, sv-*) is merged
+// as the driver merges them and must equal the model's reading exactly.
 func TestKATv2Extra(t *testing.T) {
 	b, err := os.ReadFile("../../oracle/kat/bash-v2-extra.jsonl")
 	if err != nil {
@@ -24,32 +28,58 @@ func TestKATv2Extra(t *testing.T) {
 	}
 	mayAbstain := map[string]bool{"subshell": true, "background": true, "exec-builtin": true,
 		"forged-dump": true, "exec-function": true, "pipeline": true, "process-subst": true,
-		"bash-by-path-subst": true, "no-exec-no-mark": true}
-	known := 0
-	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
-		var c struct {
-			Name, File, Env string
-			Want            struct {
-				OK, X bool
-				Vars  map[string]*string
-			}
+		"bash-by-path-subst": true, "no-exec-no-mark": true,
+		// bash's own variables the model reads as unknown (models/bash/special.go)
+		"sv-hash-k": true, "sv-hash-uid": true, "sv-hash-ifs": true, "sv-bash-ref2": true,
+		"sv-uid-then": true, "sv-optind-abc": true, "sv-shlvl": true, "sv-lineno": true,
+		"sv-ifs-assign": true}
+	type katCase struct {
+		Name, File, Env string
+		Want            struct {
+			OK, X bool
+			Vars  map[string]*string
 		}
+	}
+	var cases []katCase
+	env1 := map[string]katCase{}
+	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+		var c katCase
 		if err := json.Unmarshal(line, &c); err != nil {
 			t.Fatal(err)
 		}
-		if c.Env != "env0" {
-			continue
+		if c.Env == "env1" {
+			env1[c.Name] = c
+		} else {
+			cases = append(cases, c)
 		}
+	}
+	known, merged := 0, 0
+	for _, c := range cases {
 		src, _ := base64.StdEncoding.DecodeString(c.File)
 		got := reader.Run(Machine{}, src)
-		if got.Unknown {
+		if corpus.Abstains(got) {
 			if !mayAbstain[c.Name] {
 				t.Errorf("%s %q: the model abstains", c.Name, src)
 			}
 			continue
 		}
 		known++
-		if got.OK != c.Want.OK || got.Exec != c.Want.X || len(got.Vars) != len(c.Want.Vars) {
+		if c1, ok := env1[c.Name]; ok {
+			merged++
+			real := mergeKAT(c.Want.OK, c.Want.X, c.Want.Vars, c1.Want.OK, c1.Want.X, c1.Want.Vars)
+			if !real.Equal(got) {
+				t.Errorf("%s %q: model %+v, real (env0+env1) %+v", c.Name, src, got, real)
+			}
+			continue
+		}
+		// env0 alone: a key the model reads as Env may be absent there.
+		set := 0
+		for _, v := range got.Vars {
+			if _, in := c.Want.Vars[base64.StdEncoding.EncodeToString([]byte(v.Key))]; in || v.Kind != reader.Env {
+				set++
+			}
+		}
+		if got.OK != c.Want.OK || got.Exec != c.Want.X || set != len(c.Want.Vars) {
 			t.Errorf("%s %q: got %+v, real ok=%v x=%v vars=%d", c.Name, src, got, c.Want.OK, c.Want.X, len(c.Want.Vars))
 			continue
 		}
@@ -57,6 +87,7 @@ func TestKATv2Extra(t *testing.T) {
 			w, in := c.Want.Vars[base64.StdEncoding.EncodeToString([]byte(v.Key))]
 			val, _ := base64.StdEncoding.DecodeString(deref(w))
 			switch {
+			case !in && v.Kind == reader.Env:
 			case !in:
 				t.Errorf("%s: the model sets %q, real bash does not", c.Name, v.Key)
 			case v.Kind == reader.Value && (w == nil || string(val) != v.Val):
@@ -66,10 +97,39 @@ func TestKATv2Extra(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d known answers read without abstaining", known)
+	t.Logf("%d known answers read without abstaining, %d of them merged from env0 and env1", known, merged)
 	if known < 40 {
 		t.Errorf("only %d known answers read without abstaining", known)
 	}
+}
+
+// mergeKAT is the driver's env0/env1 merge (oracle/run driver.go merge) over
+// KAT wire vars (base64 keys and values).
+func mergeKAT(ok0, x0 bool, v0 map[string]*string, ok1, x1 bool, v1 map[string]*string) reader.Outcome {
+	dec := func(s string) string { b, _ := base64.StdEncoding.DecodeString(s); return string(b) }
+	o := reader.Outcome{OK: ok0 || ok1, Exec: x0 || x1}
+	keys := map[string]bool{}
+	for k := range v0 {
+		keys[k] = true
+	}
+	for k := range v1 {
+		keys[k] = true
+	}
+	for k := range keys {
+		a, in0 := v0[k]
+		b, in1 := v1[k]
+		v := reader.Var{Key: dec(k), Kind: reader.Env}
+		switch {
+		case ok0 != ok1:
+		case in0 && in1 && a == nil && b == nil:
+			v.Kind = reader.NoValue
+		case in0 && in1 && a != nil && b != nil && *a == *b:
+			v.Kind, v.Val = reader.Value, dec(*a)
+		}
+		o.Vars = append(o.Vars, v)
+	}
+	reader.SortVars(o.Vars)
+	return o
 }
 
 func deref(p *string) string {

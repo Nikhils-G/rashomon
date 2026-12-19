@@ -42,7 +42,18 @@
 //     rest of the physical line, plus the next one when its read_token peek met a
 //     backslash-newline.
 //
-// OUTSIDE (Unknown): NAME[...]=, +=, redirections, pipes, &, &&, ||, subshells
+//   - Variables bash sets itself (special.go): UID and EUID are readonly in env0 only
+//     (Env), PPID, SHELLOPTS, BASHOPTS and BASH_VERSINFO in both (never set); a readonly
+//     assignment ends what the model follows on its line. GROUPS, FUNCNAME, RANDOM and the
+//     other arrays and dynamic names ignore an assignment in env0 (Env); BASHPID,
+//     BASH_ARGV0 and BASH_SUBSHELL ignore it in both. $IFS, $BASH_VERSION, $BASH_VERSINFO,
+//     $OPTIND, $OPTERR, $SHELLOPTS, $BASHOPTS read as fixed text, ${10} and up as "";
+//     $UID, $PATH, $GROUPS and the like are set in env0 too, so they never vanish.
+//
+// OUTSIDE (Unknown): bash's variables that vary or change the reader (SHLVL, LINENO,
+// EPOCHSECONDS assigned; IFS, POSIXLY_CORRECT, BASH_COMPAT assigned; $RANDOM, $LINENO,
+// $PPID, $BASH and the like read; POSIXLY_CORRECT, POSIX_PEDANTIC, EPOCHREALTIME or
+// EPOCHSECONDS anywhere in the file, which env1 imports), NAME[...]=, +=, redirections, pipes, &, &&, ||, subshells
 // and groups, arithmetic, ${...} operators, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
 // $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
 // and ., command words that may expand to nothing, substitutions holding anything
@@ -165,6 +176,8 @@ type state struct {
 	abs1                    bool   // some key may be absent from env1's effect
 	ref                     bool   // ${NAME?w}: env0 exits, env1 goes on
 	unk                     bool   // a key was committed Unknown
+	roLine                  bool   // a readonly assignment failed on this line: bash discards the rest of it
+	idw                     string // the raw input's current identifier run, while it may be a watched name (special.go)
 }
 
 // maxName is wire.MaxEnv1Name: env1 sets no name longer than this.
@@ -193,6 +206,9 @@ func (s *state) stepByte(b byte, out []reader.Event) []reader.Event {
 	if s.mode == mDead {
 		return out
 	}
+	if s.mode != mLost && s.watch(b) {
+		out = s.lose(out) // env1 imports the name: see watched
+	}
 	if b == 0 {
 		// _evalfile deletes each NUL but never checks the byte after it: a second
 		// NUL in a row survives and ends the C string, so the file ends here.
@@ -219,6 +235,9 @@ func (Machine) End(st reader.State, out []reader.Event) []reader.Event {
 	s := st.(state)
 	if s.mode == mDead {
 		return out
+	}
+	if s.mode != mLost && isWatched(s.idw) {
+		out = s.lose(out)
 	}
 	return s.envRefuse(s.end(out))
 }
@@ -393,8 +412,7 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			return out
 		}
 		s.mode = s.ret
-		s.named(true)
-		return s.step(b, out)
+		return s.step(b, s.named(true, out))
 	case mBrace:
 		return s.braceByte(b, out)
 	case mParenStart:
@@ -538,8 +556,8 @@ func (s *state) blank(b byte, out []reader.Event) []reader.Event {
 	case b == '\\':
 		s.esc = true // a word starts with an escaped byte, or a continuation
 	default:
-		if s.scSoft != 0 {
-			return s.lose(out) // a word after a vanishing command word
+		if s.scSoft != 0 || s.roLine {
+			return s.lose(out) // a word after a vanishing command word, or after a readonly error
 		}
 		s.startWord()
 		return s.step(b, out)
@@ -579,6 +597,9 @@ func (s *state) word(b byte, out []reader.Event) []reader.Event {
 		return out
 	}
 	if s.wtype == wAssign && b == '(' && s.val.s == "" && !s.lit && s.exp == 0 {
+		if assignClass[s.key] != aPlain {
+			return s.lose(out) // an array of one of bash's own variables
+		}
 		s.mode, s.akey, s.wtype = mArr, s.key, wElem // NAME=( is an array
 		return out
 	}
@@ -626,7 +647,7 @@ func (s *state) escaped(b byte, out []reader.Event) []reader.Event {
 	}
 	switch s.mode {
 	case mBlank:
-		if s.scSoft != 0 {
+		if s.scSoft != 0 || s.roLine {
 			return s.lose(out)
 		}
 		s.startWord()
@@ -645,7 +666,9 @@ func (s *state) escaped(b byte, out []reader.Event) []reader.Event {
 		s.add(b, rBackslash)
 	case mParam:
 		s.mode = s.ret
-		s.named(true)
+		if out = s.named(true, out); s.mode == mLost {
+			return s.lostStep(b, out)
+		}
 		return s.escaped(b, out)
 	case mArr:
 		s.mode, s.lit = mWord, true // an element starting with an escaped byte
@@ -724,7 +747,7 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 		case b == '#':
 			s.brace = bHash
 		case b >= '1' && b <= '9':
-			s.brace = bDigit
+			s.brace, s.pname = bDigit, str(b)
 		case b == '@' || b == '*':
 			s.brace = bVar1
 		case b == '$':
@@ -741,7 +764,7 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 				s.env(xFull) // ${#NAME} is a length: never empty
 			}
 			s.mode = s.ret
-			s.named(s.brace == bName)
+			return s.named(s.brace == bName, out)
 		case s.brace == bName && b == '?':
 			s.brace = bReq
 		case s.brace == bName && b == ':':
@@ -757,20 +780,24 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 			s.env(xFull)
 			s.mode = s.ret
 		case isNameStart(b) && b != '_':
-			s.brace = bHashName
+			s.brace, s.pname = bHashName, str(b)
 		default:
 			return s.lose(out)
 		}
 	case bDigit, bVar1, bFull1:
 		switch {
 		case b == '}':
-			if s.brace == bFull1 {
+			switch {
+			case s.brace == bFull1:
 				s.env(xFull)
-			} else {
+			case s.brace == bDigit && len(s.pname) > 1:
+				s.exp |= xSubst // only $1..$9 are ever set: ${10} and up are empty in both envs
+			default:
 				s.env(xVar)
 			}
-			s.mode = s.ret
+			s.mode, s.pname = s.ret, ""
 		case s.brace == bDigit && b >= '0' && b <= '9':
+			s.pname = capName(s.pname, b)
 		default:
 			return s.lose(out)
 		}
@@ -820,7 +847,7 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 // parameter_brace_expand_error). The whole file then depends on the environment.
 func (s *state) required(out []reader.Event) []reader.Event {
 	n := s.pname
-	if len(n) > maxName || s.isSet(n) || s.abs1 || s.wtype == wAssign && strings.HasPrefix(s.key, n) {
+	if len(n) > maxName || special(n) || s.isSet(n) || s.abs1 || s.wtype == wAssign && strings.HasPrefix(s.key, n) {
 		// Set by the file, unset in env1 too, or a key env1 may leave unchanged.
 		return s.lose(out)
 	}
@@ -832,21 +859,54 @@ func (s *state) required(out []reader.Event) []reader.Event {
 // named finishes the expansion of s.pname ($NAME, ${NAME}; ${#NAME} when
 // plain is false). A name the file set earlier expands to the file's value:
 // exact inside an assignment (no word splitting there) when that value is.
-func (s *state) named(plain bool) {
+// A name bash sets itself reads as special.go says.
+func (s *state) named(plain bool, out []reader.Event) []reader.Event {
+	n := s.pname
+	s.pname = ""
+	if v, ok := refExact[n]; ok && !s.isSet(n) {
+		switch {
+		case !plain:
+			s.unknown()
+		case s.wtype == wAssign:
+			s.exp |= xFull
+			for i := 0; i < len(v); i++ {
+				s.add(v[i], rSpecial)
+			}
+		case strings.Trim(v, " \t\n") == "":
+			s.exp |= xSubst // unquoted $IFS splits into no word at all
+		default:
+			s.exp |= xFull
+		}
+		return out
+	}
+	if c := refClass[n]; c != refPlain && !s.isSet(n) {
+		switch {
+		case c == refLose:
+			return s.lose(out)
+		case !plain:
+			s.unknown()
+		default:
+			s.env(xFull) // set in env0 too: as a command word it is a command in both
+			if s.wtype == wAssign && strings.HasPrefix(s.key, n) {
+				s.self = true
+			}
+		}
+		return out
+	}
 	switch {
-	case !s.isSet(s.pname):
+	case !s.isSet(n):
 		if plain {
 			s.env(xVar)
-			if s.wtype == wAssign && strings.HasPrefix(s.key, s.pname) {
+			if s.wtype == wAssign && strings.HasPrefix(s.key, n) {
 				s.self = true // env1 gives v1_<name>, a prefix of v1_<key>
 			}
 		}
 	case plain && s.wtype == wAssign:
-		s.fileExpand(s.pname, rParam)
+		s.fileExpand(n, rParam)
 	default:
 		s.unknown()
 	}
-	s.pname = ""
+	return out
 }
 
 // fileExpand appends the value the file gave name, or commits Unknown when
@@ -1063,7 +1123,15 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 			s.pexecRule = rCommand
 		}
 	case wAssign:
-		if s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self {
+		if c := assignClass[s.key]; c != aPlain && !s.failed {
+			var keep bool
+			if out, keep = s.specialAssign(c, out); s.mode == mLost {
+				return out
+			}
+			if !keep {
+				break
+			}
+		} else if s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self {
 			// env1 may keep its own v1_<key>: no change there, so the key is Env
 			// (and, if env0 refuses, absent: see required).
 			s.kind, s.val, s.vrule, s.abs1 = reader.Env, text{}, text{}, true
@@ -1075,6 +1143,41 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, text{}, "", text{}, text{}, ""
 	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK = false, 0, false, false, false
 	return out
+}
+
+// specialAssign applies the assignment class c (special.go) to the assignment
+// that just ended. keep is false when bash never sets the key.
+func (s *state) specialAssign(c uint8, out []reader.Event) (o []reader.Event, keep bool) {
+	envOrUnknown := func() {
+		if s.self || s.kind == reader.Unknown || s.kind == reader.Value && s.val.s == "v1_"+s.key {
+			s.kind = reader.Unknown // env1 may keep its v1_<key> unchanged: absent there too
+		} else {
+			s.kind = reader.Env // env0: never exported; env1: the imported name takes it
+		}
+		s.val, s.vrule = text{}, text{}
+	}
+	switch c {
+	case aROEnv0:
+		envOrUnknown()
+		s.roLine = true
+		return out, true
+	case aROBoth:
+		s.roLine = true
+		return out, false
+	case aShadow:
+		envOrUnknown()
+		return out, true
+	case aIgnored:
+		return out, false
+	case aInteger:
+		if s.kind == reader.Value && decimal(s.val.s) {
+			return out, true
+		}
+	case aUnknown:
+		s.kind, s.val, s.vrule = reader.Unknown, text{}, text{}
+		return out, true
+	}
+	return s.lose(out), false // aMode, or an integer value that arithmetic may change
 }
 
 // endSC finishes a simple command.
@@ -1135,7 +1238,7 @@ func (s *state) flush(out []reader.Event) []reader.Event {
 	if s.pexec {
 		out = append(out, ev(reader.OpExec, s.pexecRule))
 	}
-	s.pend, s.pexec, s.discard = text{}, false, false
+	s.pend, s.pexec, s.discard, s.roLine = text{}, false, false, false
 	s.mode = mBlank
 	return out
 }
@@ -1212,7 +1315,9 @@ func (s *state) end(out []reader.Event) []reader.Event {
 	case mArrEnd:
 		return s.arrEnd('\n', out)
 	case mParam:
-		s.named(true)
+		if out = s.named(true, out); s.mode == mLost {
+			return out
+		}
 	case mTilde:
 		s.tildeResolve()
 	}
