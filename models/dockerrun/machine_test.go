@@ -39,7 +39,8 @@ func show(o reader.Outcome) string {
 var big = strings.Repeat("a", MaxLine)
 
 // Sources: kvfile_test.go = docker/cli v29.1.3 pkg/kvfile/kvfile_test.go;
-// spec = prep/readers-node-compose-dockerrun.md section 3; fact = the 17 Dec runs.
+// spec = the kvfile.go source (rules.go permalinks); fact = the verified demo.env
+// facts, recorded as the fact-* cases of oracle/kat/docker-run.jsonl.
 var table = []struct {
 	name, src string
 	want      reader.Outcome
@@ -248,7 +249,7 @@ func TestCanon(t *testing.T) {
 	if got := m.Canon(s, MaxLine).(State); got.N != 40000 {
 		t.Errorf("room MaxLine: N changed to %d", got.N)
 	}
-	k := State{Phase: phKey, N: 7, Key: "abcdefg"}
+	k := State{Phase: phKey, N: 7, Key: text{s: "abcdefg"}}
 	if m.Canon(k, 0) != k {
 		t.Error("Canon changed a key state")
 	}

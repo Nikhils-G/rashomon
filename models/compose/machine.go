@@ -32,6 +32,7 @@
 package compose
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -80,7 +81,7 @@ type state struct {
 	ph    phase
 	bom   uint8         // BOM bytes matched so far
 	part  string        // incomplete UTF-8 rune
-	key   string        // key bytes (pKey), then the key being assigned
+	key   text          // key bytes (pKey), then the key being assigned
 	exp   bool          // "export" was already stripped in this statement
 	ws    text          // unquoted: trailing whitespace not yet known to stay
 	q     byte          // the open quote
@@ -139,7 +140,7 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	if len(s.ws.s) > room+1 {
 		s.ws = text{s: s.ws.s[len(s.ws.s)-(room+1):]}
 	}
-	s.ws, s.defs = s.ws.plain(), s.defs.plain()
+	s.ws, s.defs, s.key = s.ws.plain(), s.defs.plain(), s.key.plain()
 	return s
 }
 
@@ -210,7 +211,8 @@ func (s *state) end(out []reader.Event) []reader.Event {
 	case pKey:
 		// No terminator: the loop ends with key "" and the whole text as value.
 		out = append(out, reader.Event{Op: reader.OpBegin, Key: "", Rule: ruleEOFKey})
-		v := strings.TrimRightFunc(s.key, unicode.IsSpace)
+		v := strings.TrimRightFunc(s.key.s, unicode.IsSpace)
+		out = slices.Grow(out, len(v)+8) // one allocation for the burst (see unq)
 		for i := 0; i < len(v); i++ {
 			out = append(out, reader.Event{Op: reader.OpByte, B: v[i], Rule: ruleEOFKey})
 		}
@@ -248,7 +250,7 @@ func (s *state) rune(r rune, rb string, out []reader.Event) []reader.Event {
 			s.ph = pComment
 			return out
 		}
-		s.ph, s.key, s.exp = pKey, "", false
+		s.ph, s.key, s.exp = pKey, text{}, false
 		return s.keyRune(r, rb, out)
 	case pExportSp:
 		if isSpace(r) {
@@ -276,13 +278,13 @@ func (s *state) rune(r rune, rb string, out []reader.Event) []reader.Event {
 
 func (s *state) keyRune(r rune, rb string, out []reader.Event) []reader.Event {
 	// ^export\s+ (RE2 \s is [\t\n\f\r ]) is stripped once per statement.
-	if !s.exp && s.key == "export" && (r == ' ' || r == '\t' || r == '\n' || r == '\f' || r == '\r') {
-		s.exp, s.key, s.ph = true, "", pExportSp
+	if !s.exp && s.key.s == "export" && (r == ' ' || r == '\t' || r == '\n' || r == '\f' || r == '\r') {
+		s.exp, s.key, s.ph = true, text{}, pExportSp
 		return s.rune(r, rb, out)
 	}
 	switch {
 	case r == '=' || r == ':' || r == '\n':
-		key := strings.TrimRightFunc(s.key, unicode.IsSpace)
+		key := strings.TrimRightFunc(s.key.s, unicode.IsSpace)
 		if strings.Contains(key, " ") {
 			return s.reject(ruleKeySpace, out)
 		}
@@ -290,13 +292,13 @@ func (s *state) keyRune(r rune, rb string, out []reader.Event) []reader.Event {
 			s.ph = pStart
 			return s.inherit(key, out)
 		}
-		s.ph, s.key = pVal0, key
+		s.ph, s.key = pVal0, text{s: key}
 		s.ws, s.esc, s.octOn, s.oct, s.fb = text{}, false, false, "", ""
 		s.t, s.kind, s.why = t0, reader.Value, ""
 		return append(out, reader.Event{Op: reader.OpBegin, Key: key, Rule: ruleKey})
 	case isSpace(r) || r == '_' || r == '.' || r == '-' || r == '[' || r == ']' ||
 		unicode.IsLetter(r) || unicode.IsNumber(r):
-		s.key += rb
+		s.key = s.key.add(rb) // add, not +=: a long key would be copied once per byte
 		return out
 	}
 	return s.reject(ruleKeyChar, out)
@@ -339,6 +341,12 @@ func (s *state) unq(r rune, rb string, out []reader.Event) []reader.Event {
 		s.ws = s.ws.add(rb)
 		return out
 	}
+	if s.kind == reader.Value && s.t == t0 {
+		// Every byte of the blank run is emitted: grow out once for the burst (+8:
+		// the events that end the value). Appending 48-byte events one by one
+		// would allocate about five times the final slice.
+		out = slices.Grow(out, len(s.ws.s)+8)
+	}
 	for i := 0; i < len(s.ws.s); i++ {
 		out = s.tfeed(s.ws.s[i], ruleUnquoted, out)
 	}
@@ -362,7 +370,7 @@ func (s *state) finish(out []reader.Event) []reader.Event {
 		rule = ruleCommit
 	}
 	s.def = true
-	s.defs = addSet(s.defs, s.key)
+	s.defs = addSet(s.defs, s.key.s)
 	s.unk = s.unk || s.kind == reader.Unknown
 	return append(out, reader.Event{Op: reader.OpCommit, Kind: s.kind, Rule: rule})
 }

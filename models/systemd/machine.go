@@ -34,7 +34,11 @@
 // the limits did not exist; track lengths if a hostile fixture ever needs it.
 package systemd
 
-import "github.com/Nikhils-G/rashomon/reader"
+import (
+	"slices"
+
+	"github.com/Nikhils-G/rashomon/reader"
+)
 
 // Name is the canonical reader name.
 const Name = "systemd"
@@ -58,7 +62,7 @@ const (
 // current parser state are zero, so equal situations give equal states.
 type State struct {
 	St    uint8
-	Key   string // stKey: key bytes so far, untrimmed
+	Key   text   // stKey: key bytes so far, untrimmed
 	Valid bool   // after '=': the key is a valid name, so value bytes are emitted
 	Pend  text   // stValue: trailing whitespace, kept only if a later byte is not whitespace
 	U     string // after '=': bytes of a UTF-8 sequence in the value not yet complete
@@ -106,7 +110,7 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 		case b == '#' || b == ';':
 			s.St = stComment
 		case !isWhitespace(b):
-			s.St, s.Key = stKey, string([]byte{b})
+			s.St, s.Key = stKey, text{s: string([]byte{b})}
 		}
 	case stKey:
 		switch {
@@ -114,9 +118,9 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 			out = append(out, reader.Event{Op: reader.OpWarn, Rule: RuleNoEquals})
 			s = State{}
 		case b == '=':
-			return startValue(s.Key, out)
+			return startValue(s.Key.s, out)
 		default:
-			s.Key += string([]byte{b})
+			s.Key = s.Key.add(string([]byte{b})) // add, not +=: a long key would be copied once per byte
 		}
 	case stPreValue:
 		switch {
@@ -238,6 +242,9 @@ func appendByte(s State, b byte, out []reader.Event, rule reader.RuleID) (State,
 // Pend is only spaces and tabs, already checked as UTF-8 when they arrived.
 func flush(s State, out []reader.Event) (State, []reader.Event) {
 	if s.Valid {
+		// One allocation for the burst (+8: the events that end the value):
+		// appending 48-byte events one by one would allocate about five times the final slice.
+		out = slices.Grow(out, len(s.Pend.s)+8)
 		for i := 0; i < len(s.Pend.s); i++ {
 			out = append(out, reader.Event{Op: reader.OpByte, B: s.Pend.s[i], Rule: RuleInnerSpace})
 		}
@@ -277,7 +284,7 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	if len(s.Pend.s) > room+1 {
 		s.Pend = text{s: s.Pend.s[:room+1]}
 	}
-	s.Pend = s.Pend.plain()
+	s.Pend, s.Key = s.Pend.plain(), s.Key.plain()
 	return s
 }
 

@@ -27,6 +27,7 @@
 package npmdotenv
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -62,18 +63,18 @@ type state struct {
 	cr   bool   // the last byte was CR, so a following LF is part of the same line break
 
 	mode       mode
-	key        string // the key being read, then the key of the current assignment
-	exported   bool   // mKey: the export prefix was taken, so "export" is now a plain key
-	exportable bool   // mAfterKey: the key is "export" and may be the prefix
-	sawLT      bool   // mAfterKey: the whitespace crossed a line terminator
-	sawNL      bool   // mValLead, mQuoted: a LF came right after the separator, so the unquoted alternative is empty
-	noQuote    bool   // mValLead: replaying the unquoted alternative, so a quote is a plain character
-	q          byte   // mQuoted: the quote; mUnquoted: the first character if it is a quote, else 0
-	raw        text   // mQuoted: text after the opening quote; mUnquoted with q != 0: the value so far
-	close      int    // mQuoted: 1 + index of the closing quote in raw, 0 while open
-	ws         text   // mUnquoted: pending whitespace (trimmed if the value ends here)
-	wsLS       bool   // mUnquoted: ws holds U+2028 or U+2029
-	unk        bool   // mUnquoted: U+2028 or U+2029 inside the value
+	key        text // the key being read, then the key of the current assignment
+	exported   bool // mKey: the export prefix was taken, so "export" is now a plain key
+	exportable bool // mAfterKey: the key is "export" and may be the prefix
+	sawLT      bool // mAfterKey: the whitespace crossed a line terminator
+	sawNL      bool // mValLead, mQuoted: a LF came right after the separator, so the unquoted alternative is empty
+	noQuote    bool // mValLead: replaying the unquoted alternative, so a quote is a plain character
+	q          byte // mQuoted: the quote; mUnquoted: the first character if it is a quote, else 0
+	raw        text // mQuoted: text after the opening quote; mUnquoted with q != 0: the value so far
+	close      int  // mQuoted: 1 + index of the closing quote in raw, 0 while open
+	ws         text // mUnquoted: pending whitespace (trimmed if the value ends here)
+	wsLS       bool // mUnquoted: ws holds U+2028 or U+2029
+	unk        bool // mUnquoted: U+2028 or U+2029 inside the value
 }
 
 func (Machine) Start() reader.State { return state{} }
@@ -141,12 +142,12 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 //     depend on how many there are.
 func (Machine) Canon(s reader.State, room int) reader.State {
 	st := s.(state)
-	st.ws, st.raw = st.ws.plain(), st.raw.plain()
+	st.ws, st.raw, st.key = st.ws.plain(), st.raw.plain(), st.key.plain()
 	if room < 0 {
 		room = 0
 	}
 	switch {
-	case st.mode == mQuoted && st.key != "__proto__" && !st.sawNL:
+	case st.mode == mQuoted && st.key.s != "__proto__" && !st.sawNL:
 		if n := plainPrefix(st.raw.s, room+1); st.close == 0 && n < len(st.raw.s) {
 			st.raw = text{s: st.raw.s[:n]}
 		}
@@ -213,7 +214,7 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 		switch {
 		case isSpace(r):
 		case isKey(r):
-			st.mode, st.key = mKey, string(r)
+			st.mode, st.key = mKey, text{s: string(r)}
 		default:
 			st.mode = mSkip
 		}
@@ -224,14 +225,14 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 	case mKey:
 		switch {
 		case isKey(r):
-			st.key += string(r)
+			st.key = st.key.add(string(r)) // add, not +=: a long key would be copied once per byte
 		case r == '=':
 			return st.begin(out)
 		case r == ':':
 			st.mode = mColon
 		case isSpace(r):
 			st.mode, st.sawLT = mAfterKey, isLT(r)
-			st.exportable = st.key == "export" && !st.exported
+			st.exportable = st.key.s == "export" && !st.exported
 		default:
 			st.mode = mSkip
 		}
@@ -247,7 +248,7 @@ func (st state) feed(r rune, out []reader.Event) (state, []reader.Event) {
 			// where "export" may be a prefix again.
 			exported := st.exportable && !st.sawLT
 			st = st.reset(mKey)
-			st.key, st.exported = string(r), exported
+			st.key, st.exported = text{s: string(r)}, exported
 		default:
 			st.mode = mSkip
 		}
@@ -391,7 +392,7 @@ func lineRestFits(rest string, eof bool) bool {
 }
 
 func (st state) begin(out []reader.Event) (state, []reader.Event) {
-	out = append(out, reader.Event{Op: reader.OpBegin, Key: st.key, Rule: ruleLine})
+	out = append(out, reader.Event{Op: reader.OpBegin, Key: st.key.s, Rule: ruleLine})
 	key := st.key
 	st = st.reset(mValLead)
 	st.key = key
@@ -424,6 +425,10 @@ func (st state) finishUnquoted(out []reader.Event) []reader.Event {
 // commits it. Only a double quote expands \n and \r (L46-49). One left-to-right
 // pass equals upstream's two replaces: a \n match and a \r match never overlap.
 func (st state) commitBody(v string, rule reader.RuleID, out []reader.Event) []reader.Event {
+	// One allocation for the whole burst (+8: the events that end the value):
+	// growing a slice of 48-byte events by appends would allocate about five
+	// times its final size.
+	out = slices.Grow(out, len(v)+8)
 	for i := 0; i < len(v); i++ {
 		if st.q == '"' && v[i] == '\\' && i+1 < len(v) && (v[i+1] == 'n' || v[i+1] == 'r') {
 			b := byte('\n')
@@ -444,13 +449,14 @@ func (st state) commitEmpty(out []reader.Event) []reader.Event {
 }
 
 func (st state) commit(k reader.Kind, rule reader.RuleID, out []reader.Event) []reader.Event {
-	if st.key == "__proto__" {
+	if st.key.s == "__proto__" {
 		return append(out, reader.Event{Op: reader.OpDrop, Rule: ruleProto})
 	}
 	return append(out, reader.Event{Op: reader.OpCommit, Kind: k, Rule: rule})
 }
 
 func emit(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
+	out = slices.Grow(out, len(s)+8) // one allocation for a burst (see commitBody)
 	for i := 0; i < len(s); i++ {
 		out = append(out, reader.Event{Op: reader.OpByte, B: s[i], Rule: rule})
 	}

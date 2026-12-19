@@ -35,6 +35,7 @@ package pydotenv
 
 import (
 	"encoding/binary"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -381,6 +382,9 @@ func (t *thread) char(c string, out []reader.Event) []reader.Event {
 		case c == "#" && t.ws.s != "":
 			out = t.commit(out)
 		default:
+			if t.im == 0 { // the whole blank run is emitted: grow out once for it (see emit)
+				out = slices.Grow(out, len(t.ws.s)+8)
+			}
 			out = t.feed(t.ws.s, rUnquoted, out)
 			t.ws = text{}
 			out = t.feed(c, rUnquoted, out)
@@ -657,7 +661,11 @@ func isIdent(s string) bool {
 
 // emit appends s0 (env0) and s1 (env1) to the value. The env0 bytes are
 // emitted: they are the value whenever the key ends up Value.
+//
+// It grows out once for all of s0 (+8: the events that end the value):
+// appending 48-byte events one by one would allocate about five times the final slice.
 func (t *thread) emit(s0, s1 string, rule reader.RuleID, out []reader.Event) []reader.Event {
+	out = slices.Grow(out, len(s0)+8)
 	for i := 0; i < len(s0); i++ {
 		out = append(out, reader.Event{Op: reader.OpByte, B: s0[i], Rule: rule})
 	}
@@ -688,7 +696,8 @@ func (t *thread) emit(s0, s1 string, rule reader.RuleID, out []reader.Event) []r
 // tableCanon (Canon, replay) drops the others, which gives the moved-to-the-end
 // table exactly.
 func tableSet(tab text, key string, letter byte, v0, v1 string) text {
-	entry := string(appendEntry(nil, key, letter, v0, v1))
+	// Sized up front: growing it by appends would allocate several copies of a long value.
+	entry := string(appendEntry(make([]byte, 0, len(key)+len(v0)+len(v1)+3*binary.MaxVarintLen64+1), key, letter, v0, v1))
 	if _, _, _, ok := tableGet(tab, key); !ok || tab.tip() { // append, keeping the index current
 		off, g := len(tab.s), tab.g
 		tab = tab.add(entry)
@@ -799,6 +808,7 @@ func replay(tab string, out []reader.Event) []reader.Event {
 		case 'u':
 			kind = reader.Unknown
 		default:
+			out = slices.Grow(out, len(v0)+8) // one allocation for the burst (see emit)
 			for i := 0; i < len(v0); i++ {
 				out = append(out, reader.Event{Op: reader.OpByte, B: v0[i], Rule: rReplay})
 			}

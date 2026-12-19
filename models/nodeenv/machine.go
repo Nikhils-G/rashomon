@@ -38,6 +38,7 @@
 package nodeenv
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Nikhils-G/rashomon/reader"
@@ -74,18 +75,20 @@ type State struct {
 	buf    text // mQuote: bytes after the opening quote (CRs removed), all undecided
 	capped bool // Canon cut buf: the lines after an unclosed quote are unknown
 
-	vpend seq    // incomplete UTF-8 sequence at the end of the value so far
-	vnul  bool   // the value hit a NUL: the environment keeps only what came before
-	hold  bool   // the open assignment is to a held key (see held)
-	held  string // its value so far
+	vpend seq  // incomplete UTF-8 sequence at the end of the value so far
+	vnul  bool // the value hit a NUL: the environment keeps only what came before
+	hold  bool // the open assignment is to a held key (see held)
+	held  text // its value so far
 
 	rawPend seq  // incomplete UTF-8 sequence at the end of the raw file so far
 	dirty   bool // the file so far holds a NUL or invalid UTF-8
-	// deferred holds the last value of each held key as name NUL value NUL. A held
-	// key (the empty key, an array index, NODE_OPTIONS) reads differently once the
-	// file turns out unclean, and a committed key cannot be taken back, so held keys
-	// are committed at End. Clean so far means no NUL, so NUL separates safely.
-	deferred string
+	// deferred logs every commit of a held key as name NUL value NUL; only the last
+	// entry of each name counts (see eachLast). A held key (the empty key, an array
+	// index, NODE_OPTIONS) reads differently once the file turns out unclean, and a
+	// committed key cannot be taken back, so held keys are committed at End. Clean
+	// so far means no NUL, so NUL separates safely. A log, not a rewritten list, so
+	// many held keys cost linear time.
+	deferred text
 	names    text // every committed environment name, each as tag + name + NUL (see commit)
 }
 
@@ -131,24 +134,19 @@ func (Machine) End(s reader.State, out []reader.Event) []reader.Event {
 		st.dirty = true
 	}
 	st, out = st.end(out)
-	if st.deferred == "" {
-		return out
-	}
-	f := strings.Split(st.deferred, "\x00")
-	for i := 0; i+1 < len(f); i += 2 {
+	eachLast(st.deferred.s, func(name, value string) {
 		switch {
-		case f[i] == "":
+		case name == "":
 			// node --env-file sets variables with setenv(3), which refuses an empty
 			// name, and the harness drops "" on the util.parseEnv path to match.
-			continue
 		case !st.dirty:
-			out = append(out, reader.Event{Op: reader.OpBegin, Key: f[i], Rule: ruleDefer})
-			out = appendBytes(out, f[i+1], ruleDefer)
+			out = append(out, reader.Event{Op: reader.OpBegin, Key: name, Rule: ruleDefer})
+			out = appendBytes(out, value, ruleDefer)
 			out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: ruleDefer})
-		case f[i] == "NODE_OPTIONS":
-			out = commitUnknown(out, f[i], ruleNodeOptions)
+		case name == "NODE_OPTIONS":
+			out = commitUnknown(out, name, ruleNodeOptions)
 		}
-	}
+	})
 	return out
 }
 
@@ -180,6 +178,12 @@ func (Machine) Canon(s reader.State, room int) reader.State {
 		}
 	}
 	st.key, st.buf, st.names, st.ws = st.key.plain(), st.buf.plain(), st.names.plain(), st.ws.plain()
+	st.held = st.held.plain()
+	if st.deferred.s != "" { // one entry per name, so equal effects are equal states
+		var b strings.Builder
+		eachLast(st.deferred.s, func(name, value string) { b.WriteString(name + "\x00" + value + "\x00") })
+		st.deferred = text{s: b.String()}
+	}
 	return st
 }
 
@@ -240,6 +244,7 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 		case ' ', '\t':
 			st.ws = st.ws.add(string([]byte{b}))
 		default:
+			out = slices.Grow(out, len(st.ws.s)+8) // one allocation for the burst (see appendBytes)
 			for i := 0; i < len(st.ws.s); i++ {
 				st, out = st.value(st.ws.s[i], ruleUnquoted, out)
 			}
@@ -256,6 +261,7 @@ func (st State) parse(b byte, out []reader.Event) (State, []reader.Event) {
 			rule = ruleDQuote
 		}
 		buf := st.buf.s
+		out = slices.Grow(out, len(buf)+8) // one allocation for the burst (see appendBytes)
 		for i := 0; i < len(buf); i++ {
 			if b == '"' && buf[i] == '\\' && i+1 < len(buf) && buf[i+1] == 'n' {
 				st, out = st.value('\n', ruleExpandNewline, out)
@@ -303,6 +309,7 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 		// No closing quote anywhere: the value is the quote and the rest of its line,
 		// and the lines after it are parsed as statements (L242-L258).
 		if st.capped {
+			out = slices.Grow(out, len(st.buf.s)+8)
 			st, out = st.value(st.quote, ruleCapped, out)
 			for i := 0; i < len(st.buf.s); i++ {
 				st, out = st.value(st.buf.s[i], ruleCapped, out)
@@ -313,6 +320,7 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 			return st, out
 		}
 		line, rest, found := strings.Cut(strings.TrimRight(st.buf.s, " \t\n"), "\n")
+		out = slices.Grow(out, len(line)+8)
 		st, out = st.value(st.quote, ruleUnclosed, out)
 		for i := 0; i < len(line); i++ {
 			st, out = st.value(line[i], ruleUnclosed, out)
@@ -334,7 +342,7 @@ func (st State) end(out []reader.Event) (State, []reader.Event) {
 func (st *State) begin(out []reader.Event, key string, rule reader.RuleID) []reader.Event {
 	st.key, st.vpend, st.vnul, st.ws = text{s: key}, seq{}, false, text{}
 	name, _ := envName(key)
-	st.hold, st.held = isHeld(name), ""
+	st.hold, st.held = isHeld(name), text{}
 	return append(out, reader.Event{Op: reader.OpBegin, Key: name, Rule: rule})
 }
 
@@ -356,14 +364,14 @@ func (st State) commit(out []reader.Event, rule reader.RuleID) (State, []reader.
 		out = append(out, reader.Event{Op: reader.OpDrop, Rule: ruleUnset})
 	case st.hold:
 		out = append(out, reader.Event{Op: reader.OpDrop, Rule: ruleDefer})
-		st.deferred = setDeferred(st.deferred, name, st.held)
+		st.deferred = st.deferred.add(name + "\x00").add(st.held.s).add("\x00")
 	case st.dirty && st.collides(name, plain):
 		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Unknown, Rule: ruleCollide})
 	default:
 		out = append(out, reader.Event{Op: reader.OpCommit, Kind: reader.Value, Rule: rule})
 	}
 	st.names = addName(st.names, name, plain)
-	st.hold, st.held = false, ""
+	st.hold, st.held = false, text{}
 	return st, out
 }
 
@@ -386,7 +394,7 @@ func (st State) value(b byte, rule reader.RuleID, out []reader.Event) (State, []
 		}
 		out = append(out, reader.Event{Op: reader.OpByte, B: c, Rule: rule})
 		if st.hold {
-			st.held += string([]byte{c})
+			st.held = st.held.add(string([]byte{c}))
 		}
 	}
 	return st, out
@@ -396,20 +404,31 @@ func (st State) value(b byte, rule reader.RuleID, out []reader.Event) (State, []
 // empty name, array indexes), and NODE_OPTIONS, which node --env-file applies.
 func isHeld(name string) bool { return name == "" || isArrayIndex(name) || name == "NODE_OPTIONS" }
 
-// setDeferred records value as the last value of name in a deferred list.
-func setDeferred(list, name, value string) string {
-	f := strings.Split(list, "\x00")
-	var b strings.Builder
-	for i := 0; i+1 < len(f); i += 2 {
-		if f[i] != name {
-			b.WriteString(f[i] + "\x00" + f[i+1] + "\x00")
+// eachLast calls f, in log order, for each entry of a deferred log that no later
+// entry of the same name replaces: the list that setting each entry in turn,
+// dropping any earlier entry of its name, would leave.
+func eachLast(list string, f func(name, value string)) {
+	last := map[string]int{}
+	for i, rest := 0, list; rest != ""; i++ {
+		name, r, _ := strings.Cut(rest, "\x00")
+		_, rest, _ = strings.Cut(r, "\x00")
+		last[name] = i
+	}
+	for i, rest := 0, list; rest != ""; i++ {
+		name, r, _ := strings.Cut(rest, "\x00")
+		value, r, _ := strings.Cut(r, "\x00")
+		rest = r
+		if last[name] == i {
+			f(name, value)
 		}
 	}
-	b.WriteString(name + "\x00" + value + "\x00")
-	return b.String()
 }
 
+// appendBytes emits s as value bytes. It grows out once for all of them (+8:
+// the events that end the value): appending 48-byte events one by one would
+// allocate about five times the final slice.
 func appendBytes(out []reader.Event, s string, rule reader.RuleID) []reader.Event {
+	out = slices.Grow(out, len(s)+8)
 	for i := 0; i < len(s); i++ {
 		out = append(out, reader.Event{Op: reader.OpByte, B: s[i], Rule: rule})
 	}

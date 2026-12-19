@@ -53,7 +53,7 @@ type State struct {
 	Line1  bool   // no rune of the file read yet: a BOM here is stripped
 	N      int    // bytes on this line so far, for the scanner limit
 	CR     bool   // a '\r' is pending: dropped if the line ends next, kept otherwise
-	Key    string // key bytes (phKey)
+	Key    text   // key bytes (phKey)
 	Pend   string // phLead: bytes of a rune not yet complete
 	Need   uint8  // UTF-8: continuation bytes still expected
 	Lo, Hi byte   // UTF-8: allowed range of the next continuation byte
@@ -104,7 +104,7 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 		return lead(s, b, out)
 	case phKey:
 		if s.CR {
-			s.Key += "\r"
+			s.Key = s.Key.add("\r")
 			s.CR = false
 		}
 		switch b {
@@ -113,10 +113,10 @@ func step(s State, b byte, out []reader.Event) (State, []reader.Event) {
 		case ' ', '\t':
 			return reject(out, RuleKeySpace)
 		case '=':
-			out = append(out, reader.Event{Op: reader.OpBegin, Key: s.Key, Rule: RuleKey})
-			s.Phase, s.Key = phValue, ""
+			out = append(out, reader.Event{Op: reader.OpBegin, Key: s.Key.s, Rule: RuleKey})
+			s.Phase, s.Key = phValue, text{}
 		default:
-			s.Key += string([]byte{b})
+			s.Key = s.Key.add(string([]byte{b})) // add, not +=: a long key would be copied once per byte
 		}
 	case phValue:
 		if s.CR {
@@ -153,7 +153,7 @@ func lead(s State, b byte, out []reader.Event) (State, []reader.Event) {
 	case '=':
 		return reject(out, RuleNoKey)
 	default:
-		s.Phase, s.Key, s.Pend = phKey, s.Pend, ""
+		s.Phase, s.Key, s.Pend = phKey, text{s: s.Pend}, ""
 	}
 	return s, out
 }
@@ -165,9 +165,9 @@ func endLine(s State, out []reader.Event) (State, []reader.Event) {
 	}
 	switch s.Phase {
 	case phKey:
-		if isIdent(s.Key) {
+		if isIdent(s.Key.s) {
 			out = append(out,
-				reader.Event{Op: reader.OpBegin, Key: s.Key, Rule: RuleBare},
+				reader.Event{Op: reader.OpBegin, Key: s.Key.s, Rule: RuleBare},
 				reader.Event{Op: reader.OpCommit, Kind: reader.Env, Rule: RuleBare})
 		}
 	case phValue:
@@ -194,6 +194,7 @@ func (Machine) Canon(st reader.State, room int) reader.State {
 	if s.Phase == phValue && s.N+room+2 < MaxLine {
 		s.N = 0
 	}
+	s.Key = s.Key.plain()
 	return s
 }
 

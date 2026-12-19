@@ -1,8 +1,8 @@
 // Tests for the node-env-file model. Expected readings come from the upstream
 // tests at v24.19.0 (test/parallel/test-util-parse-env.js with its fixture
-// test/fixtures/dotenv/valid.env, copied to testdata/valid.env), from
-// prep/readers-node-compose-dockerrun.md section 1, and from the verified facts of
-// 17 Dec. Every expectation was also checked against Node 24.19.0 util.parseEnv or,
+// test/fixtures/dotenv/valid.env, copied to testdata/valid.env), from the parser
+// source (node_dotenv.cc, linked from rules.go), and from the verified demo.env
+// facts (the fact-* cases of oracle/kat/node-env-file.jsonl). Every expectation was also checked against Node 24.19.0 util.parseEnv or,
 // for files that are not clean UTF-8, against oracle/harness/node-env-file.
 package nodeenv
 
@@ -146,7 +146,7 @@ func TestNotCleanUTF8(t *testing.T) {
 	}
 }
 
-// The five verified facts of 17 Dec, each line alone and in demo.env.
+// The five verified demo.env facts (oracle/kat/node-env-file.jsonl fact-*), each line alone and in demo.env.
 var facts = []struct{ line, key, val string }{
 	{"PASSWORD=p@ss#word$1", "PASSWORD", "p@ss"},
 	{"PRIVATE_KEY=\"line1\\nline2\"", "PRIVATE_KEY", "line1\nline2"},
@@ -359,4 +359,50 @@ func TestEmptyAndOddFiles(t *testing.T) {
 	check(t, "K=\x00\n", kv{"K": ""})
 	check(t, "\xff\xfe\n", kv{})
 	check(t, "# only a comment", kv{})
+}
+
+// eachLast must leave what the rewritten list did before: each commit of a held
+// key replaced any earlier entry of its name and went to the end.
+func TestEachLastIsLastWins(t *testing.T) {
+	set := func(list, name, value string) string { // the old list, rewritten per commit
+		f := strings.Split(list, "\x00")
+		var b strings.Builder
+		for i := 0; i+1 < len(f); i += 2 {
+			if f[i] != name {
+				b.WriteString(f[i] + "\x00" + f[i+1] + "\x00")
+			}
+		}
+		return b.String() + name + "\x00" + value + "\x00"
+	}
+	names := []string{"", "0", "1", "NODE_OPTIONS"}
+	for i := 0; i < 2000; i++ {
+		log, want := "", ""
+		for j, x := 0, i; j < i%9; j, x = j+1, x/3+j {
+			name, value := names[x%4], strings.Repeat("v", x%3)
+			log += name + "\x00" + value + "\x00"
+			want = set(want, name, value)
+		}
+		got := ""
+		eachLast(log, func(name, value string) { got += name + "\x00" + value + "\x00" })
+		if got != want {
+			t.Fatalf("log %q: got %q, want %q", log, got, want)
+		}
+		if c := (Machine{}).Canon(State{deferred: text{s: log}}, 0).(State).deferred; c != (text{s: want}) {
+			t.Fatalf("Canon of log %q: got %q, want %q", log, c.s, want)
+		}
+	}
+}
+
+// Many held keys, each set twice, read in linear time: the deferred log is
+// appended to, never rewritten (once about 26 s for 20,000 keys).
+func TestManyHeldKeys(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 50_000; i++ {
+		b.WriteString(strings.Repeat("1", 1+i%3) + "=" + "v\n")
+	}
+	src := b.String() + "NODE_OPTIONS=" + strings.Repeat("o", 1<<20) + "\n"
+	o := reader.Run(Machine{}, []byte(src+src))
+	if len(o.Vars) != 4 || o.Vars[3].Key != "NODE_OPTIONS" || len(o.Vars[3].Val) != 1<<20 {
+		t.Fatalf("got %d vars", len(o.Vars))
+	}
 }
