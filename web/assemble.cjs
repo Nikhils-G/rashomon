@@ -30,6 +30,10 @@ const ledger = { realCases: need("real-cases"), mismatches: need("models-real-mi
 const matched = {};
 for (const [k, v] of Object.entries(claims)) if (k.startsWith("model-matched-")) matched[k.slice("model-matched-".length)] = v;
 if (Object.keys(matched).length) ledger.matched = matched;
+// Per-reader abstentions (claim "models-real-abstentions-<reader>").
+const unknownBy = {};
+for (const [k, v] of Object.entries(claims)) if (k.startsWith("models-real-abstentions-")) unknownBy[k.slice("models-real-abstentions-".length)] = v;
+if (Object.keys(unknownBy).length) ledger.unknown = unknownBy;
 
 const data = { examples, ledger, wasm: fs.readFileSync(wasmGz).toString("base64") };
 // \u003c keeps "</script" out of the inline JSON.

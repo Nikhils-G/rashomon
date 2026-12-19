@@ -291,6 +291,13 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 	m["models-real-readings"] = readings
 	m["models-real-mismatches"] = int64(rep.Mismatches)
 	m["models-real-abstentions"] = unknown
+	for _, n := range reader.Names { // per reader, for the page's model columns
+		var u int64
+		if c := rep.Readers[n]; c != nil {
+			u = int64(c.Unknown)
+		}
+		m["models-real-abstentions-"+n] = u
+	}
 	// The digest-only chunks (A values of length 5): each reader's digest recomputed from its model.
 	for _, k := range []string{"real-digests-matched", "real-digests-undecided", "real-digests-differ-bash", "real-digests-differ-other"} {
 		m[k] = 0

@@ -277,7 +277,7 @@ function ledgerNotes(l) {
     modelNote: (r) =>
       l.matched && l.matched[r] !== undefined
         ? "matched " + n(l.matched[r]) + " real readings"
-        : n(l.mismatches) + " mismatches on " + n(l.realCases) + " real cases",
+        : n(l.mismatches) + " mismatches on " + n(l.realCases) + " real cases" + (l.unknown && l.unknown[r] !== undefined ? ", " + n(l.unknown[r]) + " unknown" : ""),
   };
 }
 
