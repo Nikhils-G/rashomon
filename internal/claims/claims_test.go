@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Nikhils-G/rashomon/corpus"
 	_ "github.com/Nikhils-G/rashomon/models/all"
 	"github.com/Nikhils-G/rashomon/reader"
 )
@@ -50,10 +51,10 @@ func current(t *testing.T, name string, want []byte, how string) {
 	}
 }
 
-// claim: real-cases, real-a-cases, real-a-max-len, real-d-cases, real-families, real-families-twice, real-quarantined, models-real-readings, models-real-mismatches, models-real-abstentions, hostile-fixtures, hostile-categories, edge-cases-differ
+// claim: real-cases, real-a-cases, real-a-max-len, real-d-cases, real-families, real-families-twice, real-quarantined, models-real-readings, models-real-mismatches, models-real-abstentions, hostile-fixtures, hostile-categories, edge-cases-differ, real-digests-matched, real-digests-undecided, real-digests-differ-bash, real-digests-differ-other, real-a5-ranges, real-a5-cases, real-a5-twice-cases, real-a5-quarantined, a5-python-dotenv-matched, a5-python-dotenv-mismatched, a5-python-dotenv-abstained, a5-npm-dotenv-matched, a5-npm-dotenv-mismatched, a5-npm-dotenv-abstained, a5-node-env-file-matched, a5-node-env-file-mismatched, a5-node-env-file-abstained, a5-compose-matched, a5-compose-mismatched, a5-compose-abstained, a5-docker-run-matched, a5-docker-run-mismatched, a5-docker-run-abstained, a5-bash-matched, a5-bash-mismatched, a5-bash-abstained, a5-systemd-matched, a5-systemd-mismatched, a5-systemd-abstained
 func TestLedgerCurrent(t *testing.T) {
 	if testing.Short() {
-		t.Skip("replays every committed real reading (about 10 s)")
+		t.Skip("replays every committed real reading and digest (about a minute)")
 	}
 	m, err := Measure(root, reader.All())
 	if err != nil {
@@ -72,6 +73,52 @@ func TestEdgeCasesCurrent(t *testing.T) {
 	again, _ := EdgeCases(root)
 	if !bytes.Equal(b, again) {
 		t.Error("EdgeCases is not deterministic")
+	}
+}
+
+// claim: a5-mismatches-pid
+func TestLen5MismatchesAreBashPid(t *testing.T) {
+	frags, err := Len5Fragments(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frags) == 0 {
+		t.Fatal("no ledger/len5/*/A.json")
+	}
+	for _, f := range frags {
+		for _, n := range reader.Names {
+			s := f.Readers[n].Models
+			if n != "bash" {
+				if s.Mismatched != 0 {
+					t.Errorf("%s %d..%d: %s has %d mismatches; the claim is that only bash has any", f.Family, f.From, f.To, n, s.Mismatched)
+				}
+				continue
+			}
+			if want := min(s.Mismatched, 50); len(s.First) != want {
+				t.Errorf("%s %d..%d: bash lists %d mismatches, want %d", f.Family, f.From, f.To, len(s.First), want)
+			}
+			for _, id := range s.First {
+				fam, i, err := corpus.ParseCaseID(id)
+				if err != nil || fam != "A" || i < f.From || i >= f.To {
+					t.Errorf("bash mismatch %q is not a case of range %d..%d", id, f.From, f.To)
+					continue
+				}
+				// $$ is the shell's process id: equal in env0 and env1 when one pass reads both.
+				if v := corpus.ValueA(i); !strings.Contains(v, "$$") {
+					t.Errorf("bash mismatch %s has value %q, which holds no $$", id, v)
+				}
+			}
+		}
+	}
+}
+
+// claim: fuzz-targets
+func TestFuzzTargetsExist(t *testing.T) {
+	fuzz := regexp.MustCompile(`(?m)^func Fuzz\w+\(f \*testing\.F\) \{`)
+	for _, pkg := range []string{"models/pydotenv", "models/npmdotenv", "models/nodeenv", "models/compose", "models/dockerrun", "models/bash", "models/systemd", "prove", "split", "fix"} {
+		if b, err := os.ReadFile(filepath.Join(root, pkg, "fuzz_test.go")); err != nil || !fuzz.Match(b) {
+			t.Errorf("%s: no fuzz target in fuzz_test.go (%v)", pkg, err)
+		}
 	}
 }
 
@@ -320,7 +367,14 @@ func TestCertcheckIndependent(t *testing.T) {
 	}
 }
 
-var fp = regexp.MustCompile(`fp=[0-9a-f]{6}`)
+// Fingerprints are random per run and selftest prints its wall time, so both
+// are masked on both sides before comparing.
+var fp, took = regexp.MustCompile(`fp=[0-9a-f]{6}`), regexp.MustCompile(`\([0-9.]+ s\)`)
+
+// readmeDir is the directory the README console blocks are shown run from: fix
+// prints absolute paths (systemd needs one), so the test's own directory is
+// replaced with it.
+const readmeDir = "/srv/app"
 
 // claim: readme-console
 func TestReadmeDemo(t *testing.T) {
@@ -359,7 +413,8 @@ func TestReadmeDemo(t *testing.T) {
 			c := exec.Command(bin, args[1:]...)
 			c.Dir = work
 			got, _ := c.CombinedOutput() // the exit status is part of the text, not checked here
-			if g, w := fp.ReplaceAllString(string(got), "fp=…"), fp.ReplaceAllString(want, "fp=…"); g != w {
+			mask := func(s string) string { return took.ReplaceAllString(fp.ReplaceAllString(s, "fp=…"), "(… s)") }
+			if g, w := mask(strings.ReplaceAll(string(got), work, readmeDir)), mask(want); g != w {
 				t.Errorf("README console block drifted for %q:\n--- README\n%s--- now\n%s", line, w, g)
 			}
 		}

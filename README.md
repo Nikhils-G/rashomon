@@ -1,23 +1,25 @@
 # Rashomon
 
-**One .env file. Seven programs. Seven different truths.**
+**One .env file. Seven programs. Seven different truths.** Rashomon shows what seven pinned programs read from a `.env` file, finds one spelling of a value that a set of them all read the same way, or proves that none exists, with a certificate an independent checker re-verifies.
 
-Code Olympics Winter 2026, Precision lane. Test command: `go test ./...` (offline, standard library only).
+Code Olympics Winter 2026, Precision lane. Go, standard library only in the root module. Test command: `go test ./...` (offline).
 
-Python, Node, Docker Compose, `docker run`, bash and systemd all load `.env` files, and they do not read them the same way. Rashomon shows what each of seven pinned programs reads from a file. For one key, it either finds a single spelling that every chosen program reads as the intended value, or proves that no such spelling exists and writes a certificate that an independent checker re-verifies.
+**Live page:** http://188.245.251.229/rashomon/ (one HTML file; it makes no network request after it loads). Its npm dotenv, compose and docker run columns run the real upstream parser code in the page (npm dotenv 18.0.10 `parse()`, compose-go v2.9.1 and docker/cli v29.1.3 `pkg/kvfile` compiled to WebAssembly), next to our model of each; the python-dotenv, node --env-file, bash and systemd columns are our models only.
 
-## The 60-second judge path
+## The judge path (a few minutes)
 
 ```sh
-go test -short ./...                   # the offline suite without the slow replays
-go run ./cmd/rashomon check demo.env   # the five lines below, as the seven readers see them
+go test -short ./...                       # about a minute on a 2-CPU box (measured: 56 s with GOMAXPROCS=2 and the build cache warm)
+go run ./cmd/rashomon selftest             # the models against the real readings embedded in the binary (a few seconds)
+go run ./cmd/rashomon check demo.env       # the five lines below, as the seven readers see them
+go run ./cmd/rashomon spot --n 100         # needs Docker and the pinned images: re-read 100 committed cases with the real programs
 ```
 
-`make spot` (re-read a random sample with the real programs and compare it with the committed records) is planned and does not exist yet.
+The full `go test ./...` takes several minutes more on the same box (`cmd/rashomon` dominates): it also replays every committed real reading and digest, and runs the slow hostile-input and brute-force tests.
 
 ## The five lines
 
-Every cell is what the real program read, from the committed records in `testdata/real/F-*.jsonl.gz`. The table is generated from those records, not typed: `go test ./internal/claims -run HeadlineTable -update` rewrites it, and the test fails if it drifts.
+Every cell is what the real program read, from the committed records in `testdata/real/F-*.jsonl.gz`. The table is generated from those records, not typed: `go test ./internal/claims -run HeadlineTable -args -update` rewrites it, and the test fails if it drifts.
 
 <!-- headline:begin -->
 | line in `.env` | python-dotenv | npm-dotenv | node-env-file | compose | docker-run | bash | systemd |
@@ -29,11 +31,25 @@ Every cell is what the real program read, from the committed records in `testdat
 | `NOTE=hello # comment` | `hello` | `hello` | `hello` | `hello` | `hello # comment` | `hello` | `hello # comment` |
 <!-- headline:end -->
 
-*newline* is a real line break inside the value; `\n` is a backslash followed by `n`. bash reads `$1` in `PASSWORD` as a positional parameter, which is empty in a fresh shell, so its reading depends on how the shell was started. Versions: python-dotenv 1.2.4, npm dotenv 18.0.10, Node 24.19.0, Compose 2.40.3 (compose-go v2.9.1), Docker 29.1.3 (docker/cli `pkg/kvfile`), bash 5.2.21, systemd 255. Image digests and package hashes are in `oracle/images.lock`.
+*newline* is a real line break inside the value; `\n` is a backslash followed by `n`. bash reads `$1` in `PASSWORD` as a positional parameter, so its reading depends on how the shell was started. Versions: python-dotenv 1.2.4, npm dotenv 18.0.10, Node 24.19.0, Compose 2.40.3 (compose-go v2.9.1), Docker 29.1.3 (docker/cli `pkg/kvfile`), bash 5.2.21, systemd 255. Image digests and package hashes are in `oracle/images.lock`.
+
+## Why the name
+
+In Kurosawa's 1950 film *Rashomon*, four people describe the same event. Each account is believable, and no two of them agree.
+
+A `.env` file gets the same treatment. Python, Node, Docker Compose, `docker run`, bash and systemd each read the same bytes and come away with a different story about what is inside. For example, `PASSWORD=p@ss#word$1` is read as three different passwords:
+
+| reader | value |
+|---|---|
+| python-dotenv, Compose, `docker run`, systemd | `p@ss#word$1` |
+| npm dotenv, `node --env-file` | `p@ss` |
+| bash | `p@ss#word` in a fresh shell, where `$1` is empty |
 
 ## What it does
 
 `rashomon` below is `go run ./cmd/rashomon`, or the binary from `go build ./cmd/rashomon`. Values are hidden by default: a value prints as its length and a fingerprint that is random per run, so equal values can be matched within one output and nowhere else. `--show-values` prints them, escaped. Values are only ever read from the file, never from the command line.
+
+Every `console` block below is the output of the current binary, run in a directory holding only `demo.env`: `go test ./internal/claims -run ReadmeDemo` re-runs each command and fails if the output drifted (fingerprints and times aside). The two `text` blocks need Docker and the real programs, so they are recorded output and are not re-run by the test.
 
 ### check
 
@@ -49,71 +65,315 @@ file: differs
   reads it        python-dotenv npm-dotenv node-env-file compose docker-run systemd
   runs a command  bash
 CMD: differs
-  value len=21 fp=c11811  python-dotenv npm-dotenv node-env-file compose docker-run systemd
+  value len=21 fp=909dc8  python-dotenv npm-dotenv node-env-file compose docker-run systemd
   runs a command          bash
 NOTE: differs
-  value len=5 fp=09ac34   python-dotenv npm-dotenv node-env-file compose bash
-  value len=15 fp=21abf6  docker-run systemd
+  value len=5 fp=69d0a7   python-dotenv npm-dotenv node-env-file compose bash
+  value len=15 fp=b9c1f6  docker-run systemd
 PASSWORD: differs
-  value len=11 fp=0cb1a3      python-dotenv compose docker-run systemd
-  value len=4 fp=48d2b6       npm-dotenv node-env-file
+  value len=11 fp=779f6c      python-dotenv compose docker-run systemd
+  value len=4 fp=4de0a5       npm-dotenv node-env-file
   depends on the environment  bash
 PRIVATE_KEY: differs
-  value len=11 fp=ebe149  python-dotenv npm-dotenv node-env-file compose
-  value len=14 fp=8143dd  docker-run
-  value len=12 fp=9e6540  bash systemd
+  value len=11 fp=572ea9  python-dotenv npm-dotenv node-env-file compose
+  value len=14 fp=0f030c  docker-run
+  value len=12 fp=885eb2  bash systemd
 QUOTED: differs
-  value len=3 fp=9f70a8  python-dotenv npm-dotenv node-env-file compose bash systemd
-  value len=5 fp=51d1f4  docker-run
+  value len=3 fp=ffefc3  python-dotenv npm-dotenv node-env-file compose bash systemd
+  value len=5 fp=b91801  docker-run
 
 5 keys: 0 match, 5 differ, 0 unknown
 ```
 
-Exit codes: 0 all readers agree, 1 some differ, 2 unreadable input or not a regular file, 3 over `--max-bytes`, 4 usage error. `--json` prints the same as a JSON document, and `--readers a,b` limits the readers.
+Exit 0 only when every selected reader reads every key as the same fixed value (the same bytes, or all "no value"), and no selected reader runs a command, refuses the file in any environment, or is unknown; otherwise 1. So `check --readers bash` on `X=$(curl ...)` exits 1 although bash is the only reader. 2 is unreadable input or not a regular file, 3 over `--max-bytes` (8 MiB by default), 4 a usage error. `--json` prints the same as a JSON document, and `--readers a,b` limits the readers.
 
-### prove
+### prove and verify-cert
 
-Takes the value one reader (`--as`) reads for a key, and searches for one line that every reader in `--for` reads as exactly that value. The answer is SAT with the shortest such line, IMPOSSIBLE with the smallest sets of readers that conflict, or UNDECIDED when a limit is hit (exit 0, 1 and 5).
+Takes the value one reader (`--as`) reads for a key, and searches for one line that every reader in `--for` reads as exactly that value. The answer is SAT with the shortest such line within the fragment (below), IMPOSSIBLE with the smallest sets of readers that conflict, or UNDECIDED when `--max-states` or `--timeout` is hit (exit 0, 1 and 5).
 
 ```console
-$ rashomon prove demo.env --key PASSWORD --as python-dotenv --for docker-run,npm-dotenv
+$ rashomon prove demo.env --key PASSWORD --as python-dotenv --for python-dotenv,npm-dotenv,node-env-file,compose,bash,systemd --show-values
 prove: demo.env
-key: PASSWORD, as python-dotenv reads it (len=11 fp=11e84c)
+key: PASSWORD, as python-dotenv reads it (len=11 fp=af077f)
+readers: python-dotenv npm-dotenv node-env-file compose bash systemd
+
+SAT: every reader reads this line as that value
+  line "PASSWORD='p@ss#word$1'"
+  shortest within the fragment, over all 256 bytes; 11581 states searched
+$ rashomon prove demo.env --key PASSWORD --as python-dotenv --for docker-run,npm-dotenv --cert pw.cert.json
+prove: demo.env
+key: PASSWORD, as python-dotenv reads it (len=11 fp=e2edd3)
 readers: npm-dotenv docker-run
 
 IMPOSSIBLE: no single line works for all these readers
   minimal conflicting sets:
     npm-dotenv docker-run
-  certificate: rashomon.cert.json (one per minimal set, each checked by certcheck)
-$ rashomon prove demo.env --key PASSWORD --as python-dotenv --for python-dotenv,npm-dotenv,node-env-file,compose,bash,systemd --show-values
-prove: demo.env
-key: PASSWORD, as python-dotenv reads it (len=11 fp=bc378d)
-readers: python-dotenv npm-dotenv node-env-file compose bash systemd
+  certificate: pw.cert.json (one per minimal set, each checked by certcheck)
+  the certificate reveals the value: keep it private (written with mode 0600)
+$ rashomon verify-cert demo.env --key PASSWORD --cert pw.cert.json
+verify-cert: pw.cert.json
+file: demo.env
+key: PASSWORD
 
-SAT: every reader reads this line as that value
-  line "PASSWORD='p@ss#word$1'"
-  shortest over all 256 bytes; 11581 states searched
+  {npm-dotenv docker-run}: valid (the value as python-dotenv compose docker-run systemd read it)
 ```
 
-docker run keeps every byte after `=`, so the only lines it reads as `p@ss#word$1` are the value itself and the value plus a trailing CR; npm dotenv cuts both at `#`. The certificate holds the key, the value's length and SHA-256 (never the value), the readers with a digest of each model's source, and the explored states. `prove` re-checks every certificate with `certcheck` before writing it. There is no separate `verify-cert` command yet.
+docker run keeps every byte after `=`, so the only lines it reads as `p@ss#word$1` are the value itself and the value plus a trailing CR; npm dotenv cuts both at `#`. Every SAT line is read back by the models before it is printed. `prove` checks every certificate with `certcheck` before it reports IMPOSSIBLE, and `verify-cert` checks a written one again, against the value in the file. A certificate holds the key, a random salt and an HMAC-SHA256 of the value, the readers with a digest of each model's source, and the explored states. Those states spell the bytes of the value up to where the readers part, so a certificate is a secret: it is written with mode 0600, never over an existing file.
 
-### split and fix
+`prove` refuses an `--as` reading that is not the file's to give: a key whose reader runs a command, or a model that is unknown.
 
-Not built yet. `split` is meant to compute the fewest files that give every reader the intended values, and `fix` to rewrite a file and read it back with the real programs. Neither exists in this version, and nothing else in this README depends on them.
+```console
+$ rashomon prove demo.env --key CMD --as bash
+rashomon prove: demo.env: bash runs a command while reading the file, so its value of CMD is not the file's to give
+```
 
-## Why the name
+### split
 
-In Kurosawa's 1950 film *Rashomon*, four people describe the same event. Each account is believable, and no two of them agree.
+Finds the fewest files that give every reader the intended value of every key, and why fewer is impossible (each reason is a checked IMPOSSIBLE certificate). A group of readers shares a file only if the whole file reads back for each of them, so a line that is not an assignment counts too.
 
-A `.env` file gets the same treatment. Python, Node, Docker Compose, `docker run`, bash and systemd each read the same bytes and come away with a different story about what is inside. For example, `PASSWORD=p@ss#word$1` is read as three different passwords:
+```console
+$ rashomon split demo.env --as python-dotenv
+split: demo.env
+as: python-dotenv (its reading is the intended value)
+readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
 
-| reader | value |
+minimum: 2 file(s)
+  demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
+  demo.env.docker-run: docker-run
+    omitted (no reader of this file can hold the value): PRIVATE_KEY
+
+why not fewer files: every layout with fewer than 2 puts one of these in one file
+  CMD: {docker-run bash} have no common spelling (certificate checked)
+  PASSWORD: {npm-dotenv docker-run} have no common spelling (certificate checked)
+  PASSWORD: {node-env-file docker-run} have no common spelling (certificate checked)
+  PASSWORD: {docker-run bash} have no common spelling (certificate checked)
+  PRIVATE_KEY: {docker-run} can never hold the value (certificate checked), {python-dotenv npm-dotenv node-env-file compose bash systemd} can
+```
+
+### fix
+
+Rewrites the values that must change, with spellings from `prove`, and keeps every other byte (comments, order, blank lines, line endings). Every file is read back by the models before it can be written; the default is a dry run, `--write` writes, `--stdout` prints. Without `--split` an IMPOSSIBLE key stops it:
+
+```console
+$ rashomon fix demo.env --as python-dotenv
+fix: demo.env
+as: python-dotenv (its reading is the intended value)
+readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+values: hidden (--show-values prints the new lines)
+
+file demo.env: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+  CMD          IMPOSSIBLE  no spelling works for every reader of this file; minimal conflicts: {docker-run bash} (--split gives them separate files)
+  NOTE         REWRITTEN   line len=20 fp=c2d6e7
+  PASSWORD     IMPOSSIBLE  no spelling works for every reader of this file; minimal conflicts: {npm-dotenv docker-run} {node-env-file docker-run} {docker-run bash} (--split gives them separate files)
+  PRIVATE_KEY  IMPOSSIBLE  no spelling works for every reader of this file; minimal conflicts: {docker-run} (--split gives them separate files)
+  QUOTED       REWRITTEN   line len=10 fp=07fe14
+  not fixable as one file: an IMPOSSIBLE key stays as it is
+nothing written
+$ rashomon fix demo.env --as python-dotenv --split
+fix: demo.env
+as: python-dotenv (its reading is the intended value)
+readers: python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
+values: hidden (--show-values prints the new lines)
+layout: 2 file(s), the minimum
+
+file demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
+  CMD          REWRITTEN   line len=27 fp=e64065
+  NOTE         REWRITTEN   line len=20 fp=4a8d8c
+  PASSWORD     REWRITTEN   line len=22 fp=f126a4
+  PRIVATE_KEY  REWRITTEN   line len=25 fp=051ee7
+  QUOTED       KEPT
+  model read-back: every reader reads every key as intended
+  wire it in:
+    python-dotenv  dotenv.load_dotenv("demo.env")
+    npm-dotenv     require("dotenv").config({ path: "demo.env" })
+    node-env-file  node --env-file=demo.env app.js
+    compose        env_file: demo.env
+    bash           set -a; . ./demo.env; set +a
+    systemd        EnvironmentFile=/srv/app/demo.env
+
+file demo.env.docker-run: docker-run
+  CMD          KEPT
+  NOTE         REWRITTEN   line len=20 fp=4a8d8c
+  PASSWORD     KEPT
+  PRIVATE_KEY  OMITTED     no reader of this file can hold the value (a one-reader proof each, certificate checked); pass it another way (docker run -e, or base64)
+  QUOTED       REWRITTEN   line len=10 fp=04c09b
+  model read-back: every reader reads every key as intended
+  wire it in:
+    docker-run     docker run --env-file demo.env.docker-run IMAGE
+
+why not fewer files: every layout with fewer than 2 puts one of these in one file
+  CMD: {docker-run bash} have no common spelling (certificate checked)
+  PASSWORD: {npm-dotenv docker-run} have no common spelling (certificate checked)
+  PASSWORD: {node-env-file docker-run} have no common spelling (certificate checked)
+  PASSWORD: {docker-run bash} have no common spelling (certificate checked)
+  PRIVATE_KEY: {docker-run} can never hold the value (certificate checked), {python-dotenv npm-dotenv node-env-file compose bash systemd} can
+dry run: nothing written (--write writes demo.env and demo.env.docker-run)
+```
+
+`--real` also reads every file back with the real programs, through the same harnesses the records come from. A reader whose program is not available is reported, never counted as verified, and a mismatch writes nothing. Recorded output (Docker, the pinned images, Linux, run from the repo root on a copy of `demo.env`); the model part is the block above:
+
+```text
+$ rashomon fix demo.env --as python-dotenv --split --real
+...
+real read-back of demo.env:
+  python-dotenv  REAL_OK
+  npm-dotenv     REAL_OK
+  node-env-file  REAL_OK
+  compose        REAL_OK
+  bash           REAL_OK
+  systemd        REAL_OK
+
+real read-back of demo.env.docker-run:
+  docker-run     REAL_OK
+dry run: nothing written (--write writes demo.env and demo.env.docker-run)
+```
+
+### selftest
+
+Replays a copy of part of the committed real readings (families F, A up to length 3, and D) that is embedded in the binary, with every model of this build. It needs no repository, Go, Docker or network.
+
+```console
+$ rashomon selftest
+replay embedded copy of testdata/real (F, A up to length 3, D): 3 record files, 0 digest files, 8631 recorded cases
+reader            matched mismatched    unknown unknown% not-recorded
+python-dotenv        8631          0          0    0.00%            0
+npm-dotenv           8628          0          3    0.03%            0
+node-env-file        8631          0          0    0.00%            0
+compose              8629          0          2    0.02%            0
+docker-run           8631          0          0    0.00%            0
+bash                 8576          0         55    0.64%            0
+systemd              8631          0          0    0.00%            0
+digests (one per family, chunk and reader): 0 covered by records, 0 recomputed and matched, 0 differ, 0 undecided (the reader's model read Unknown), 0 unchecked
+mismatches: 0
+PASS: no model disagrees with a real reading (60 readings abstained) (2.3 s)
+```
+
+### spot
+
+Re-reads a seeded random sample of the committed cases with the real programs (Docker and the pinned images) and compares them with the records, to show that the records still describe the programs installed here. Recorded output, from the repo root:
+
+```text
+$ rashomon spot --n 100 --seed 1
+spot: 100 of 168631 committed cases, seed 1 (again: rashomon spot --n 100 --seed 1)
+reader          matched   differ  not-recorded
+python-dotenv       100        0             0
+npm-dotenv          100        0             0
+node-env-file       100        0             0
+compose             100        0             0
+docker-run          100        0             0
+bash                100        0             0
+systemd             100        0             0
+PASS: every real program read every sampled case as recorded (3.3 s)
+```
+
+## How we know it is correct
+
+The models are checked against the real programs, never against other models or their own output. Every number below is in `ledger.json`, generated by `go run ./cmd/ledger`, and [CLAIMS.md](CLAIMS.md) names the command that measures it and the test that checks it. `go test ./internal/claims` fails if a number here differs from the ledger.
+
+**Two tiers of "real".** compose-go and docker/cli `pkg/kvfile` are called in-process from Go, npm dotenv and `util.parseEnv` inside the pinned Node image, python-dotenv inside the pinned Python image, and systemd's own `load_env_file` through its shared library. That is the real parser code, not the whole program. bash is the real bash in a container, and Node falls back to the real `node --env-file` for files that are not clean UTF-8. A comparison of the in-process readers with the full programs (`docker compose config`, `docker run`, `node --env-file`, `systemd-run`) is not measured (claim `inprocess-vs-full`, pending).
+
+**Committed records.** Family A holds every value of length 0 to 5 over 20 hostile symbols, 3,368,421 <!-- claim:family-a-size --> values. Records are committed for every value up to length 4 <!-- claim:real-a-max-len -->, for the 204 <!-- claim:hostile-fixtures --> hostile fixtures (family D) and for the five lines of `demo.env` (family F), and `go test` replays the models against all of them:
+
+| measured on the committed records | value |
 |---|---|
-| python-dotenv, Compose, `docker run`, systemd | `p@ss#word$1` |
-| npm dotenv, `node --env-file` | `p@ss` |
-| bash | `p@ss#word` in a fresh shell, where `$1` is empty |
+| cases read by the seven real programs, each in two environments | 168,631 <!-- claim:real-cases --> |
+| model readings compared with the real readings | 1,180,417 <!-- claim:models-real-readings --> |
+| readings where a model disagrees with the real program | 0 <!-- claim:models-real-mismatches --> |
+| readings where a model said "unknown" instead of guessing (counted, not compared) | 1,323 <!-- claim:models-real-abstentions --> |
+| families recorded twice, with the two runs compared case by case | 3 <!-- claim:real-families-twice --> |
+| cases quarantined because the two runs, or the two environments, disagreed | 0 <!-- claim:real-quarantined --> |
 
-## How it works
+`go run ./tools/replay` prints the same comparison with every mismatch, shortest file first.
+
+**Values of length 5.** These are too many to commit as records, so they are recorded in ranges of 800,000 cases (`make len5`, still running). For each finished range the repo keeps one ledger fragment (`ledger/len5/<range>/A.json`, with the driver's case-by-case comparison of every model with the real reading) and the per-reader digests of every chunk of 4,000 cases (`testdata/real/digests-A.json`); the records themselves stay out of the repo. So far: 1 <!-- claim:real-a5-ranges --> range, 800,000 <!-- claim:real-a5-cases --> cases read in two environments, 80,000 <!-- claim:real-a5-twice-cases --> of them run twice, 0 <!-- claim:real-a5-quarantined --> quarantined.
+
+| reader | matched | mismatched | abstained |
+|---|---|---|---|
+| python-dotenv | 800,000 <!-- claim:a5-python-dotenv-matched --> | 0 <!-- claim:a5-python-dotenv-mismatched --> | 0 <!-- claim:a5-python-dotenv-abstained --> |
+| npm-dotenv | 800,000 <!-- claim:a5-npm-dotenv-matched --> | 0 <!-- claim:a5-npm-dotenv-mismatched --> | 0 <!-- claim:a5-npm-dotenv-abstained --> |
+| node-env-file | 800,000 <!-- claim:a5-node-env-file-matched --> | 0 <!-- claim:a5-node-env-file-mismatched --> | 0 <!-- claim:a5-node-env-file-abstained --> |
+| compose | 799,910 <!-- claim:a5-compose-matched --> | 0 <!-- claim:a5-compose-mismatched --> | 90 <!-- claim:a5-compose-abstained --> |
+| docker-run | 800,000 <!-- claim:a5-docker-run-matched --> | 0 <!-- claim:a5-docker-run-mismatched --> | 0 <!-- claim:a5-docker-run-abstained --> |
+| bash | 795,792 <!-- claim:a5-bash-matched --> | 80 <!-- claim:a5-bash-mismatched --> | 4,128 <!-- claim:a5-bash-abstained --> |
+| systemd | 800,000 <!-- claim:a5-systemd-matched --> | 0 <!-- claim:a5-systemd-mismatched --> | 0 <!-- claim:a5-systemd-abstained --> |
+
+The fragment's counts come from the models built into the driver when the range started; the digest comparison at the end of this paragraph is recomputed by `go test` with the models of this build. Six models have no mismatch. Every bash mismatch the fragment lists comes from `$$`, the shell's process id. Within one pass, env0 and env1 can be read by shells with the same process id, so the real reading looks fixed, while the model correctly says the value depends on the environment. Where a shard is run twice, a reading that differs between the runs is marked as depending on the environment; a length-5 range runs only every tenth shard twice. `internal/claims TestLen5MismatchesAreBashPid` checks that only bash has mismatches and that every mismatch the fragment lists (the first 50 of a range) is a value holding `$$`. The digests, which `go test` recomputes from the models, show the same picture: 1,238 <!-- claim:real-digests-matched --> reader digests match, 153 <!-- claim:real-digests-undecided --> are undecided because the model said unknown somewhere in the chunk, 9 <!-- claim:real-digests-differ-bash --> bash digests differ, and 0 <!-- claim:real-digests-differ-other --> of the other readers' digests differ.
+
+**spot** (above) re-reads a random sample of the committed records with the real programs, so a judge with Docker can check that the records are what the pinned programs read today.
+
+**The prover.** On small test readers, every SAT and IMPOSSIBLE answer is checked against a brute-force search (`prove TestSAT`, `TestImpossible`, `TestMinimalConflicts`), and split's minimum against a brute force over every partition of the readers (`split TestSplitMatchesBruteForce`). On the real models, the headline answers for `PASSWORD` are tests (`prove TestG1`). Every SAT line is read back by the models before it is printed, and `fix --real` reads the rewritten files back with the real programs (recorded above). A systematic comparison of prover answers with the real readings is pending (claim `prover-vs-real`).
+
+**Certificates.** An IMPOSSIBLE answer comes with a certificate that `certcheck` re-checks by stepping the models itself. `certcheck` does not import the prover, and its tests reject tampered certificates: a dropped state, a redirected parent, a changed byte or digest, an injected accepting state. `verify-cert` runs the same check on a certificate file.
+
+**Fuzzing.** Fuzz targets exist for every model, the prover, split and fix (`internal/claims TestFuzzTargetsExist`). No fuzzing campaign is measured, so none is claimed (claim `fuzz`, pending), and neither is mutation testing (claim `mutation`).
+
+## The theorem, and what this does NOT prove
+
+**What IMPOSSIBLE means.** Fix a key `K`, a value `V` and a set of reader models. `prove` answers IMPOSSIBLE only when there is no byte string `s` such that every model, reading the file `K=` `s` LF `Z=end` LF, stays on the clean path:
+
+- every value byte it emits for `K` is the next byte of `V`. No wrong byte, even one the reader would drop later;
+- it commits `K` once, with the value `V` and nothing else. No wrong commit, so a spelling that sets `K` and then sets it again is outside, and with it any self-reference such as `K=a` LF `K=${K}${K}`;
+- it commits no other key than the sentinel `Z=end`;
+- it runs no command, does not stop, and does not refuse the file, in any environment.
+
+A model that says unknown on the way kills that path too, but turns the answer into UNDECIDED, never IMPOSSIBLE. The certificate is a finite set of tuples of model states that contains the start, is closed under all 256 next bytes, and holds no tuple where every reader accepts and no unknown. It is finite because each model caps the buffers it holds back (`Canon`, `reader.Bounded`). SAT's "shortest" means shortest within the same fragment.
+
+**What this does not prove:**
+
+- **IMPOSSIBLE is relative to our models of the readers**, not to the programs themselves. The models, and each model's `Canon`, are part of the trusted base; `certcheck` is independent of the search, not of the models. `prove TestCanonDifferential` checks on every short spelling that `Canon` never changes a verdict. The models are checked against the real programs (the numbers above). The proof covers every spelling of any length under those models, and nothing beyond them.
+- **The fragment.** Spellings outside it (a wrong byte later dropped, a key set twice, a self-reference) are not searched, so a shorter or working spelling of that kind may exist (`prove TestSelfReferenceIsOutsideFragment`).
+- **The exhaustive check is bounded:** every value up to length 4 over 20 symbols, the length-5 ranges recorded so far, and the hostile fixtures. Bytes outside the 20 symbols are covered by the fixtures only.
+- **Only the pinned versions** (`oracle/images.lock`), and only on Linux.
+- **bash is measured in a sandbox where no program can start.** The committed records were taken with sandbox v1: an empty `PATH`, every builtin the harness does not need disabled, and `command_not_found_handle` marking each attempt. Sandbox v2 (committed, `oracle/harness/bash-v2`, and taking over from v1 when the length-5 run ends) also preloads a small library that refuses every `exec` in bash and in every child, by name or by path, and marks the attempt. v2 reads the committed A records up to length 3, F and every D fixture exactly as v1 did (`go test -tags real ./oracle/sh2`, Docker). A line that would run a command is reported as running one; what the command would have printed is not modelled. See [docs/PROTOCOL.md](docs/PROTOCOL.md#sandbox-bash-only).
+
+## Threat model
+
+Who gets hurt, and what Rashomon checks:
+
+| situation | what goes wrong | check | exit code |
+|---|---|---|---|
+| A pull request edits `.env.example`, and CI or a deploy script runs `set -a; . .env` | A line like `X=$(curl ...)` or `curl ... \| sh` runs a command on the build machine (CWE-78) | `check` marks the line as runs-a-command for bash, or unknown when the model loses track of the line | 1, also with `--readers bash` alone |
+| A password or token contains `#` | npm dotenv and `node --env-file` cut it at the `#`. The service starts with a shorter secret, or fails to authenticate in one environment only | `check` shows the readers that disagree; `fix` rewrites it | 1 |
+| Quotes are copied from a dotenv file to `docker run --env-file` | The container gets the quote characters as part of the value | `check` shows the literal quotes; `fix --split` gives docker run its own file | 1 |
+| A private key with `\n` escapes | Some readers turn `\n` into a newline and others keep the backslash. TLS or JWT fails in one place only | `check`; `prove` shows when no spelling works | 1 |
+| One `.env` file feeds both Compose and an app | Compose expands `$VAR` or refuses `${C:?msg}`, the app does not | `check` shows "depends on the environment" or "refused in some environments" | 1 |
+
+What Rashomon does **not** defend against:
+- secrets stored in the file at all;
+- a reader we don't model;
+- a version of a reader other than the pinned one;
+- behaviour that depends on how the file is loaded rather than how it is parsed (for example, a value that is already set in the environment winning over the file).
+
+## Edge cases
+
+**Covered:** [EDGE_CASES.md](EDGE_CASES.md) lists all 204 <!-- claim:hostile-fixtures --> hostile fixtures in `testdata/hostile` in 7 <!-- claim:hostile-categories --> categories (ambiguous quoting and expansion, malformed lines, commands, Unicode, CRLF, empty files, size limits), each with its reason and what the seven real programs read; the real programs do not all agree on 170 <!-- claim:edge-cases-differ --> of them. It is generated from the committed records, and `go test ./internal/claims` fails when it is stale.
+
+<a id="not-handled"></a>**Not handled**, each with the test that shows what happens instead:
+
+| not handled | what happens instead | test |
+|---|---|---|
+| input a model does not cover (outside its fragment), such as a pipe or a subshell for bash | the model says unknown, `check` prints unknown and exits 1, never a guess | `cmd/rashomon TestCheckRealModels`, `models/bash TestUnknownRateFamilyA` |
+| files larger than `--max-bytes` (8 MiB by default) | refused from the size alone, exit 3 | `cmd/rashomon TestMaxBytes`, `cmd/rashomon TestHuge100MB` |
+| memory and time on large hostile files: the models keep per-byte state, so both grow with the file | bounded by the 8 MiB default; raising `--max-bytes` raises the cost, which the test logs | `cmd/rashomon TestHostileHugeInputs`, `cmd/rashomon TestHuge100MB` |
+| a prove question too big for the limits | UNDECIDED at `--max-states` (500,000 by default) or `--timeout` (20 s), exit 5, with progress on stderr | `cmd/rashomon TestProveUndecided`, `cmd/rashomon TestProveTimeout` |
+| `$$` in a length-5 range read in one pass | the real reading can look fixed; the model says it depends on the environment and is counted as a mismatch | `internal/claims TestLen5MismatchesAreBashPid` |
+| secrets in certificates | a certificate spells part of the value; it is written with mode 0600, never over an existing file, and its value check is a salted HMAC | `cmd/rashomon TestCertificateFileIsPrivate`, `certcheck TestValueMACIsSalted` |
+| what a command in a bash line would have printed | the line is reported as running a command | `models/bash TestVerifiedFacts` |
+| a file a reader refuses in some environments only (`${C:?msg}`) | "refused in some environments", and every key "depends on the environment" | `cmd/rashomon TestCheckRealModels` |
+| directories, FIFOs, devices, symlink loops | exit 2 | `cmd/rashomon TestNonRegularFiles`, `cmd/rashomon TestFIFO` |
+
+## Existing tools
+
+| tool | what it does well | what Rashomon adds |
+|---|---|---|
+| [EnvDrift](https://github.com/dhjohan/EnvDrift) | Go CLI and GitHub Action; links compose-go and kvfile as Go code, with adapters for Node and Python dotenv certified against oracles; text, JSON and SARIF output | bash and systemd as readers; a spelling that works for a set of readers, or a checked proof that none exists; the fewest files when none exists |
+| [env-twinread](https://github.com/wsx5031060310guy/env-twinread) | runs the real installed parsers (python-dotenv, `util.parseEnv`, npm dotenv, `docker compose config`, kubectl) on your own file and labels each kind of difference | bash, `docker run` and systemd, and a proof of impossibility where env-twinread only states it. env-twinread runs the real programs on your file; Rashomon runs models on your file, checked against the real programs on its own corpus, and `fix --real` reads its output back with the real programs |
+| [adotenv](https://github.com/zeropier/adotenv) | Rust library, linter and language server with five dialect presets, lossless edits, and an encoder that proves a value cannot be written for one dialect | an answer for a set of readers at once, with an independently checked certificate; models checked against the real programs rather than against its own dialect models |
+| [MySmartCoPilot .env converter](https://mysmartcopilot.com/tools/env-file-converter) | web tool that converts between many formats and writes a file quoted for one chosen target | pinned versions, a published comparison with the real programs, and an answer for several readers at once |
+
+Rashomon has no SARIF output, editor integration or format conversion.
+
+## How it is built
 
 ```
                       .env bytes
@@ -122,139 +382,42 @@ A `.env` file gets the same treatment. Python, Node, Docker Compose, `docker run
    models/<reader>: one byte state machine per program (reader.Machine)
                           |
                 reader.Run -> one Outcome per reader
-       (refused? runs a command? each key: value, no value,
-        depends on the environment, or unknown)
-               |                               |
-               v                               v
-      report/ -> rashomon check      prove/: search over tuples of model states
-                                               |
-                                               v
-                                     certcheck/: re-checks IMPOSSIBLE -> rashomon prove
+               |                     |                         |
+               v                     v                         v
+      report/ -> check      prove/ -> certcheck/       split/, fix/ -> realrun/ (real read-back)
 
    corpus/ (inputs) -> oracle/run (driver) -> oracle/harness/<reader> (the real programs, sandboxed)
                               |
                               v
-                      testdata/real (records) -> corpus.Replay: models vs real programs, inside go test
+                testdata/real, ledger/ -> corpus.Replay, cmd/ledger, rashomon selftest and spot
 ```
 
 Package by package: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the real programs are run and compared: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-## How we know it is correct
-
-The models are checked against the real programs, never against other models or their own output. Every number below is in `ledger.json`, and [CLAIMS.md](CLAIMS.md) names the command that measures it and the test that checks it.
-
-| measured on the committed records | value |
-|---|---|
-| cases read by the seven real programs, each in two environments | 168,631 <!-- claim:real-cases --> |
-| model readings compared with the real readings | 1,180,417 <!-- claim:models-real-readings --> |
-| readings where a model disagrees with the real program | 0 <!-- claim:models-real-mismatches --> |
-| readings where a model said "unknown" instead of guessing (counted, not compared) | 1,322 <!-- claim:models-real-abstentions --> |
-| families recorded twice, with the two runs compared case by case | 3 <!-- claim:real-families-twice --> |
-| cases quarantined because the two runs, or the two environments, disagreed | 0 <!-- claim:real-quarantined --> |
-
-`go run ./tools/replay` prints the same comparison with every mismatch, shortest file first.
-
-**Two tiers of "real".** compose-go and docker/cli `pkg/kvfile` are called in-process from Go, npm dotenv and `util.parseEnv` inside the pinned Node image, python-dotenv inside the pinned Python image, and systemd's own `load_env_file` through its shared library. That is the real parser code, not the whole program. bash is the real bash in a container, and Node falls back to the real `node --env-file` for files that are not clean UTF-8. A comparison of the in-process readers with the full programs (`docker compose config`, `docker run`, `node --env-file`, `systemd-run`) is planned and not measured (claim `inprocess-vs-full`, pending).
-
-**The exhaustive bound.** Family A holds every value of length 0 to 5 over 20 hostile symbols. Real readings are committed for every value up to 4 <!-- claim:real-a-max-len --> characters; the full families are pending (claim `models-real-full`).
-
-**The prover.** On small test readers, every SAT and IMPOSSIBLE answer is checked against a brute-force search (`prove TestSAT`, `TestImpossible`). Every SAT line is read back by the models before it is printed. Checking prover answers against the real readings is pending (claim `prover-vs-real`).
-
-**Certificates.** An IMPOSSIBLE answer comes with a certificate that `certcheck` re-checks by stepping the models itself. `certcheck` does not import the prover, and its tests reject tampered certificates: a dropped state, a redirected parent, a changed byte or digest, an injected accepting state.
-
-**Fuzzing and mutation testing** are pending (claims `fuzz` and `mutation`): no numbers until they are measured.
-
-## Threat model
-
-Who gets hurt, and what Rashomon checks:
-
-| situation | what goes wrong | check | exit code |
-|---|---|---|---|
-| A pull request edits `.env.example`, and CI or a deploy script runs `set -a; . .env` | A line like `X=$(curl ...)` runs a command on the build machine (CWE-78) | `check` marks the line as runs-a-command for bash | 1 |
-| A password or token contains `#` | npm dotenv and `node --env-file` cut it at the `#`. The service starts with a shorter secret, or fails to authenticate in one environment only | `check` shows the readers that disagree | 1 |
-| Quotes are copied from a dotenv file to `docker run --env-file` | The container gets the quote characters as part of the value | `check` shows the literal quotes | 1 |
-| A private key with `\n` escapes | Some readers turn `\n` into a newline and others keep the backslash. TLS or JWT fails in one place only | `check` (`fix --as <reader>` is planned) | 1 |
-| One `.env` file feeds both Compose and an app | Compose expands `$VAR`, the app does not | `check` shows "depends on the environment" | 1 |
-
-What Rashomon does **not** defend against:
-- secrets stored in the file at all;
-- a reader we don't model;
-- a version of a reader other than the pinned one;
-- behaviour that depends on how the file is loaded rather than how it is parsed (for example, a value that is already set in the environment winning over the file).
-
-## The theorem, and what this does NOT prove
-
-**What IMPOSSIBLE means.** For a key `K`, a value `V` and a set of reader models, `prove` answers IMPOSSIBLE only when there is no byte string `s` such that every model reads the file `K=s`, a line break, `Z=end`, a line break, as exactly `K=V` and `Z=end`, without refusing the file, running a command, stopping, or setting any other key. The certificate is a finite set of tuples of model states that contains the start, is closed under all 256 possible next bytes, and holds no tuple where every reader accepts and no model answer of "unknown". Each model caps the buffers it holds back (`reader.Bounded`), which keeps that set finite.
-
-What this does not prove:
-
-- **IMPOSSIBLE is relative to our models of the readers**, not to the programs themselves. The models are checked against the real programs (counts in the ledger). The proof covers every spelling of any length under those models, and nothing beyond them.
-- **IMPOSSIBLE covers spellings where no reader sets the key wrong and then sets it again on a later line.** A spelling in which some reader first reads a wrong value for the key, and a later line overwrites it, is outside the search.
-- **The exhaustive check is bounded:** the committed real readings cover every value up to 4 <!-- claim:real-a-max-len --> characters over 20 symbols, plus the hostile fixtures. Longer inputs are covered by the fixtures only, not by exhaustion.
-- **Only the pinned versions** (listed in `oracle/images.lock`), and only on Linux.
-- **bash is measured in a sandbox where every command is unavailable.** A line that would run a command is reported as running one. We don't model what that command would have printed.
-
-## Edge cases
-
-**Covered:** [EDGE_CASES.md](EDGE_CASES.md) lists all 204 <!-- claim:hostile-fixtures --> hostile fixtures in `testdata/hostile` (ambiguous quoting and expansion, malformed lines, commands, Unicode, CRLF, empty files, size limits), each with its reason and what the seven real programs read. It is generated from the committed records, and `go test ./internal/claims` fails when it is stale.
-
-<a id="not-handled"></a>**Not handled**, each with the test that shows the clean refusal:
-
-| not handled | what happens instead | test |
-|---|---|---|
-| input a model does not cover (outside its fragment) | the model says "unknown" and `check` prints unknown, never a guess | `report TestBuildGroups`, `models/bash TestUnknownRateFamilyA` |
-| a prove question too big for the state limit | UNDECIDED, exit 5 | `cmd/rashomon TestProveUndecided` |
-| a file a reader refuses in some environments only (`${C:?msg}`) | every key is "depends on the environment" | `reader TestRunFoldsEvents` |
-| what a command in a bash line would have printed | the line is reported as running a command | `models/bash TestVerifiedFacts` |
-| files larger than `--max-bytes` (64 MiB by default) | exit 3 | `cmd/rashomon TestMaxBytes` |
-| directories, FIFOs, devices, symlink loops | exit 2 | `cmd/rashomon TestNonRegularFiles`, `cmd/rashomon TestFIFO` |
-
-## Existing tools
-
-| tool | what it does well | what Rashomon adds |
-|---|---|---|
-| [EnvDrift](https://github.com/dhjohan/EnvDrift) | Go CLI and GitHub Action; links compose-go and kvfile as Go code, with adapters for Node and Python dotenv certified against oracles; text, JSON and SARIF output | bash and systemd as readers; a spelling that works for a set of readers, or a checked proof that none exists |
-| [env-twinread](https://github.com/wsx5031060310guy/env-twinread) | runs the real installed parsers (python-dotenv, `util.parseEnv`, npm dotenv, `docker compose config`, kubectl) on your own file and labels each kind of difference | bash, `docker run` and systemd, and a proof of impossibility where env-twinread only states it. env-twinread runs the real programs on your file; Rashomon runs models on your file, checked against the real programs on its own corpus |
-| [adotenv](https://github.com/zeropier/adotenv) | Rust library, linter and language server with five dialect presets, lossless edits, and an encoder that proves a value cannot be written for one dialect | an answer for a set of readers at once, with an independently checked certificate; models checked against the real programs rather than against its own dialect models |
-| [MySmartCoPilot .env converter](https://mysmartcopilot.com/tools/env-file-converter) | web tool that converts between many formats and writes a file quoted for one chosen target | pinned versions, a published comparison with the real programs, and an answer for several readers at once |
-
-Rashomon has no SARIF output, editor integration or format conversion.
-
-## How to run
+Regenerating the generated files, and re-recording:
 
 ```sh
-go test ./...                                  # everything, offline
-go test -short ./...                           # without the slow replays
-go run ./cmd/rashomon check demo.env           # or: go build ./cmd/rashomon && ./rashomon check demo.env
-go run ./cmd/rashomon prove demo.env --key PASSWORD --as python-dotenv
-docker run --rm --network none -v "$PWD":/src -w /src golang:1.27 go test ./...   # no Go on the host, no network
-```
-
-Regenerating the generated files:
-
-```sh
-go run ./cmd/ledger        # ledger.json, from ledger/*.json, testdata/real and a replay of the models
+go run ./cmd/ledger        # ledger.json, from ledger/, testdata/real and a replay of the models
 go run ./cmd/edgecases     # EDGE_CASES.md
-go test ./internal/claims -run HeadlineTable -update   # the table of the five lines in this README
-make kat                   # every real harness against its known answers (needs Docker and the pinned images)
-make slice                 # re-record the committed real readings (Docker; slow)
+go test ./internal/claims -run HeadlineTable -args -update   # the table of the five lines in this README
+make kat                   # every real harness against its known answers (Docker and the pinned images)
+make slice                 # re-record A up to length 3, D and F (Docker; slow)
+make len5                  # A values of length 5, range by range (Docker; hours)
 ```
 
 ## Key decisions
 
-- **Go, not Rust.** compose-go and docker/cli's `kvfile` are Go, so the real parsers run in-process from the same language, and the `docker run` model is diffed against a verbatim copy of kvfile inside `go test`. The root module uses only the standard library, builds one static binary, and the suite runs offline.
+- **Go, not Rust.** compose-go and docker/cli's `kvfile` are Go, so the real parsers run in-process from the same language (and in the browser, compiled to WebAssembly), and the `docker run` model is diffed against a verbatim copy of kvfile inside `go test`. The root module uses only the standard library, builds one static binary, and the suite runs offline.
 - **Models as byte state machines.** Each reader is a `Step(state, byte)` function over a comparable state. `check` folds its events, and the prover uses the same states as map keys to search every spelling. One model serves both, so what `check` shows and what `prove` proves come from the same code.
-- **The real programs are the oracle.** Pinned versions, run by harnesses in containers, recorded twice in two environments. A model is only ever compared with a real program's reading.
-- **bash in a sandbox where every command is unavailable.** No network, a read-only root, an empty `PATH`, and every builtin the harness does not need disabled. A command is detected when bash tries to run it, and it never runs. `.env` input is never executed on the host.
+- **The real programs are the oracle.** Pinned versions, run by harnesses in containers, read in two environments, and run twice. A model is only ever compared with a real program's reading.
+- **bash in a sandbox where no program can start.** No network, a read-only root, an empty `PATH`, every builtin the harness does not need disabled, and (sandbox v2) a preloaded library that refuses every exec in bash and its children, by name or by path. Each attempt is marked and the program never runs. `.env` input is never executed on the host.
 - **Values masked.** Length and a per-run fingerprint by default, values never taken from argv, every key and value escaped before it reaches the terminal.
+- **Certificates are secrets.** They spell part of the value, so they are written only when asked (`--cert`), with mode 0600, never over an existing file, and bind the value with a salted HMAC rather than a plain hash.
 
 ## How AI tools were used
 
-AI coding agents wrote most of the code, working from the upstream sources at the pinned versions and from written specs. Every model is checked against the real programs, never against model output. The author reviewed the code. The private working notes are not in the repository.
+AI coding agents wrote most of the code, working from the upstream sources at the pinned versions. Every model is checked against the real programs, never against model output. The author reviewed the code. Agents acting as simulated judges reviewed the repository, and their findings were fixed or are listed above as not handled or pending.
 
-## Licence note for upstream code
+## Third-party code
 
-- `models/dockerrun/kvfile_ref_test.go` contains `parseKeyValueFile` copied verbatim from docker/cli v29.1.3 `pkg/kvfile/kvfile.go` (Apache-2.0, Copyright Docker, Inc.), used only in tests.
-- `models/npmdotenv/testdata/upstream.env` and `upstream-multiline.env` are the test fixtures of motdotla/dotenv v18.0.10 (BSD-2-Clause).
-- `models/nodeenv/testdata/valid.env` is Node.js v24.19.0 `test/fixtures/dotenv/valid.env` (MIT).
-- `oracle/goreal` links compose-go v2.9.1 and docker/cli v29.1.3 (both Apache-2.0) as Go modules pinned by `go.sum`; they are not vendored.
+Code and fixtures copied from upstream projects, with their licences, are listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). In short: `models/dockerrun/kvfile_ref_test.go` holds docker/cli v29.1.3 `parseKeyValueFile` (Apache-2.0), used only in tests; `models/npmdotenv/testdata` holds the motdotla/dotenv v18.0.10 test fixtures (BSD-2-Clause); `models/nodeenv/testdata/valid.env` is from Node.js v24.19.0 (MIT); `oracle/goreal` and `oracle/web` link compose-go v2.9.1 and docker/cli v29.1.3 (Apache-2.0) as pinned Go modules; the live page includes npm dotenv 18.0.10 `parse()` (BSD-2-Clause).
