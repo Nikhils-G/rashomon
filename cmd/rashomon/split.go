@@ -70,6 +70,12 @@ func runSplit(args []string, stdout, stderr io.Writer) int {
 		if len(undecided) > 0 {
 			fmt.Fprintf(&b, "    undecided: %s\n", strings.Join(undecided, " "))
 		}
+		for _, k := range f.Keys {
+			if k.Status == fix.Undecided && strings.Contains(k.Reason, "(--lf)") {
+				b.WriteString("    lines end in CR LF and a reader keeps the CR in the value: --lf reads the file with LF line endings\n")
+				break
+			}
+		}
 		for _, p := range f.Problems {
 			fmt.Fprintf(&b, "    read-back FAILED: %s\n", p)
 		}
