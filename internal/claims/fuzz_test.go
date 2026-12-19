@@ -2,8 +2,9 @@
 package claims
 
 import (
-	"os/exec"
-	"strings"
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 )
 
@@ -23,30 +24,27 @@ func TestFuzzCampaign(t *testing.T) {
 			t.Errorf("%s.%s: %d crashers (%s)", f.Package, f.Target, f.Crashers, f.Failure)
 		}
 	}
-	if testing.Short() {
-		return
-	}
-	// Every fuzz target of the module has a fragment (go test -list is offline).
-	cmd := exec.Command("go", "test", "-list", "^Fuzz", "./...")
-	cmd.Dir = root
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go test -list: %v\n%s", err, out)
-	}
-	var pending []string
-	for _, line := range strings.Split(string(out), "\n") {
-		fs := strings.Fields(line)
-		switch {
-		case len(fs) == 1 && strings.HasPrefix(fs[0], "Fuzz"):
-			pending = append(pending, fs[0])
-		case len(fs) >= 2 && fs[0] == "ok":
-			pkg := strings.TrimPrefix(strings.TrimPrefix(fs[1], "github.com/Nikhils-G/rashomon"), "/")
-			for _, name := range pending {
-				if !ran[pkg+"."+name] {
-					t.Errorf("fuzz target %s.%s has no fragment in ledger/fuzz", pkg, name)
+	// Every fuzz target of the module (a func FuzzX(f *testing.F) in a test
+	// file of a root-module package) has a fragment. Read from the source, so
+	// the test builds nothing.
+	fuzz := regexp.MustCompile(`(?m)^func (Fuzz\w+)\(f \*testing\.F\)`)
+	found := 0
+	for _, dir := range goPackageDirs(t) {
+		files, _ := filepath.Glob(filepath.Join(root, dir, "*_test.go"))
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range fuzz.FindAllSubmatch(b, -1) {
+				found++
+				if !ran[dir+"."+string(m[1])] {
+					t.Errorf("fuzz target %s.%s has no fragment in ledger/fuzz", dir, m[1])
 				}
 			}
-			pending = nil
 		}
+	}
+	if found != len(frags) {
+		t.Errorf("%d fuzz targets in the source, %d fragments in ledger/fuzz", found, len(frags))
 	}
 }

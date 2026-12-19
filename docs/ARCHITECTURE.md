@@ -43,6 +43,7 @@ One Go module, standard library only (`go 1.22`). The real programs live behind 
 | `cmd/rashomon/` | The CLI: `check`, `prove`, `verify-cert`, `split`, `fix`, `selftest`, `spot`. Exit codes 0 to 5, values masked unless `--show-values`, values never from argv, input must be a regular file under `--max-bytes` (8 MiB by default). |
 | `internal/selftest/` | A copy of part of `testdata/real` (F, A up to length 3, D, with the D fixtures and `demo.env`) embedded in the binary, for `rashomon selftest`. A test keeps it byte-identical to `testdata/real`. |
 | `internal/claims/`, `cmd/ledger/`, `cmd/edgecases/` | `ledger.json`, `EDGE_CASES.md` and the README headline table, generated from the records, the ledger fragments and the fixtures; the tests that hold README.md and CLAIMS.md to them. |
+| `internal/claims/ledgercheck/` | TestLedgerCurrent alone: `claims.Measure` against `ledger.json`. It replays every committed real reading and recomputes every length-5 digest (about 4 minutes on one core), so it has a package, and a go test timeout, of its own. |
 | `tools/replay/` | `go run ./tools/replay`: the replay as a command, with every mismatch and differing digest shown. |
 | `tools/provereal/` | `go run ./tools/provereal`: reads prover answers back with the real programs (claim `prover-vs-real`, pending), through the harnesses. |
 | `tools/sparse/` | `go run ./tools/sparse`: cuts sparse record files from full length-5 records: per case, only the real readings where today's model abstains or disagrees, so replay can check every case of a digest-only chunk. |

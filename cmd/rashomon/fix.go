@@ -110,7 +110,7 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("fix", flag.ContinueOnError)
 	splitFiles := fl.Bool("split", false, "give the readers the fewest files instead of failing on an IMPOSSIBLE key")
 	write := fl.Bool("write", false, "write the files (replaces FILE; refuses to replace any other file that exists)")
-	force := fl.Bool("force", false, "with --write, also replace the other files (FILE.READER) when they exist")
+	force := fl.Bool("force", false, "with --write, also replace the other files (FILE.READER) when they exist, and FILE when it has other hard links")
 	toStdout := fl.Bool("stdout", false, "print the fixed file on stdout; the report goes to stderr")
 	dry := fl.Bool("dry-run", false, "only report what would be written (the default)")
 	real := fl.Bool("real", false, "also read every file back with the real programs available here")
@@ -227,8 +227,8 @@ func existing(in fixInput) []string {
 }
 
 // targets: the first file replaces FILE (only if it changed, and only if FILE
-// still holds what was read); the others take FILE's permissions and, without
-// force, must not exist when they are renamed into place.
+// still holds what was read); every file takes FILE's permissions, owner and
+// group, and the others, without force, must not exist when they are placed.
 func targets(in fixInput, force bool) []fix.Target {
 	perm := os.FileMode(0o600)
 	if fi, err := os.Stat(in.path); err == nil {
@@ -239,7 +239,7 @@ func targets(in fixInput, force bool) []fix.Target {
 		if i == 0 && string(f.Bytes) == string(in.src) {
 			continue
 		}
-		t := fix.Target{Path: filePath(in, f), Data: f.Bytes, Perm: perm}
+		t := fix.Target{Path: filePath(in, f), Data: f.Bytes, Perm: perm, Like: in.path, Force: force}
 		if i == 0 {
 			t.Old = in.src
 		} else {

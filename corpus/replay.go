@@ -16,9 +16,13 @@
 package corpus
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -458,12 +462,16 @@ func checkDigests(o ReplayOptions, rep *ReplayReport, covered map[string]map[int
 // is compared with it.
 func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, quar map[string]map[string]bool, sparse map[string]Record) ([]DigestResult, error) {
 	res := make([]DigestResult, len(ds))
-	lines := make([][][]byte, len(ds))
+	hs := make([]hash.Hash, len(ds))   // each digest's lines, hashed as they are made
+	shown := make([][][]byte, len(ds)) // the first 3 lines, for a differing digest
+	ms := make([]reader.Machine, len(ds))
 	n := 0
 	for k, d := range ds {
 		res[k].Digest = d
+		hs[k], ms[k] = sha256.New(), byName[d.Reader]
 		n = max(n, d.Cases)
 	}
+	var line []byte
 	first := ds[0].Chunk * ChunkSize
 	for i := first; i < first+n; i++ {
 		file, err := src.File(ds[0].Family, i)
@@ -471,21 +479,24 @@ func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, q
 			return nil, err
 		}
 		id := CaseID(ds[0].Family, i)
+		q, sp := quar[id], sparse[id].Out
 		for k, d := range ds {
 			if i-first >= d.Cases {
 				continue
 			}
-			rec := Record{Case: id, Out: map[string]reader.Outcome{}}
-			real, inSparse := sparse[id].Out[d.Reader]
-			switch out := reader.Run(byName[d.Reader], file); {
-			case quar[id][d.Reader]:
+			var kept reader.Outcome // the reading this line holds
+			has := true
+			real, inSparse := sp[d.Reader]
+			switch out := reader.Run(ms[k], file); {
+			case q[d.Reader]:
 				if inSparse {
 					return nil, fmt.Errorf("replay: sparse reading %s/%s, but the quarantine list says the driver kept no reading for it", id, d.Reader)
 				}
 				res[k].Counts.NotRecorded++
+				has = false
 			case inSparse:
 				res[k].Sparse++
-				rec.Out[d.Reader] = real
+				kept = real
 				if compareInto(&res[k].Counts, real, out) {
 					res[k].mism = append(res[k].mism, Mismatch{Case: id, Reader: d.Reader, File: file, Real: real, Model: out})
 				}
@@ -494,18 +505,25 @@ func checkChunk(ds []Digest, byName map[string]reader.Machine, src CaseSource, q
 					res[k].Abstained++
 				}
 				res[k].Counts.Matched++ // stands only if the digest matches
-				rec.Out[d.Reader] = out
+				kept = out
 			}
-			lines[k] = append(lines[k], rec.Canonical())
+			line = appendReaderLine(line[:0], id, d.Reader, kept, has)
+			hs[k].Write(line)
+			hs[k].Write(newline)
+			if len(shown[k]) < 3 {
+				shown[k] = append(shown[k], bytes.Clone(line))
+			}
 		}
 	}
 	for k, d := range ds {
-		if DigestLines(lines[k]) != d.SHA256 {
-			res[k].Lines = lines[k][:min(3, len(lines[k]))]
+		if hex.EncodeToString(hs[k].Sum(nil)) != d.SHA256 {
+			res[k].Lines = shown[k]
 		}
 	}
 	return res, nil
 }
+
+var newline = []byte{'\n'}
 
 // WriteReport prints the report: per reader counts, the digest checks, and
 // the shortest mismatches with a byte-level diff.

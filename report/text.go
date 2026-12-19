@@ -38,9 +38,13 @@ func WriteText(w io.Writer, r Report, o Options) error {
 		}
 		n[k.Verdict]++
 	}
-	fmt.Fprintf(bw, "\n%d keys: %d match, %d differ, %d unknown", len(r.Keys), n[Match], n[Differ], n[Undecided])
+	keys := "keys"
+	if len(r.Keys) == 1 {
+		keys = "key"
+	}
+	fmt.Fprintf(bw, "\n%d %s: %d match, %d differ, %d unknown", len(r.Keys), keys, n[Match], n[Differ], n[Undecided])
 	if loose > 0 {
-		fmt.Fprintf(bw, ", %d alike but with no fixed value", loose)
+		fmt.Fprintf(bw, ", %d read alike by every reader but with no fixed value (see its row)", loose)
 	}
 	bw.WriteString("\n")
 	return bw.Flush()

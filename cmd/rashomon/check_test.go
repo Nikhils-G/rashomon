@@ -259,7 +259,7 @@ func TestCheckRealModels(t *testing.T) {
 		{"redirection", "id > /w/x\n", "bash", exitDiffer, []string{"file: unknown\n"}},
 		{"command after a lost line", "A=1 && true\nrm -rf /tmp/x\n", "bash", exitDiffer, []string{"file: unknown\n"}},
 		{"required variable", "X=${C:?boom}\n", "compose", exitDiffer,
-			[]string{"file: refused in some environments\n  refused in some environments  compose\n", "X: depends on the environment\n  depends on the environment  compose\n", "1 keys: 0 match, 0 differ, 0 unknown, 1 alike but with no fixed value"}},
+			[]string{"file: refused in some environments\n  refused in some environments  compose\n", "X: depends on the environment\n  depends on the environment  compose\n", "1 key: 0 match, 0 differ, 0 unknown, 1 read alike by every reader but with no fixed value (see its row)"}},
 		{"environment value", "X=$HOME\n", "compose", exitDiffer, []string{"depends on the environment  compose"}},
 		{"plain value", "A=1\n", "bash", exitAgree, []string{"file: matches\n  reads it  bash\n"}},
 		{"plain value, every reader", "A=1\nB=two\n", "", exitAgree, []string{"2 keys: 2 match, 0 differ, 0 unknown"}},

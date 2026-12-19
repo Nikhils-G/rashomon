@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -87,6 +88,58 @@ func (r Record) Canonical() []byte {
 	}
 	b.WriteString(`}}`)
 	return b.Bytes()
+}
+
+// appendReaderLine appends exactly ReaderLine(name) of the record
+// {Case: id, Out: {name: o}} (or of {Case: id} when has is false), without
+// the map, the buffer and the copies Canonical makes: the replay of length 5
+// writes 22 million such lines. TestAppendReaderLine pins it to Canonical.
+func appendReaderLine(b []byte, id, name string, o reader.Outcome, has bool) []byte {
+	b = append(b, `{"case":`...)
+	b = appendJSONString(b, id)
+	b = append(b, `,"r":{`...)
+	if has {
+		b = appendJSONString(b, name)
+		b = append(b, `:{"ok":`...)
+		b = append(b, boolDigit(o.OK)...)
+		b = append(b, `,"x":`...)
+		b = append(b, boolDigit(o.Exec)...)
+		b = append(b, `,"v":[`...)
+		vars := o.Vars
+		if !slices.IsSortedFunc(vars, func(a, b reader.Var) int { return strings.Compare(a.Key, b.Key) }) {
+			vars = append([]reader.Var(nil), vars...)
+			reader.SortVars(vars)
+		}
+		for i, v := range vars {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = append(b, `["`...)
+			b = b64.AppendEncode(b, []byte(v.Key))
+			b = append(b, `","`...)
+			b = append(b, v.Kind.Letter())
+			b = append(b, `","`...)
+			b = b64.AppendEncode(b, []byte(v.Val))
+			b = append(b, `"]`...)
+		}
+		b = append(b, `]}`...)
+	}
+	return append(b, `}}`...)
+}
+
+// appendJSONString appends s as writeJSONString writes it: quoted as is when
+// every byte is printable ASCII that json.Marshal leaves alone, else through
+// json.Marshal.
+func appendJSONString(b []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c > 0x7e || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			enc, _ := json.Marshal(s)
+			return append(b, enc...)
+		}
+	}
+	b = append(b, '"')
+	b = append(b, s...)
+	return append(b, '"')
 }
 
 func boolDigit(v bool) string {

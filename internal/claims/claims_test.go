@@ -54,18 +54,6 @@ func current(t *testing.T, name string, want []byte, how string) {
 	}
 }
 
-// claim: real-cases, real-a-cases, real-a-max-len, real-d-cases, real-families, real-families-twice, real-quarantined, models-real-readings, models-real-mismatches, models-real-abstentions, hostile-fixtures, hostile-categories, edge-cases-differ, real-digests-matched, real-digests-undecided, real-digests-differ-bash, real-digests-differ-other, real-a5-ranges, real-a5-cases, real-a5-twice-cases, real-a5-quarantined, a5-python-dotenv-matched, a5-python-dotenv-mismatched, a5-python-dotenv-abstained, a5-npm-dotenv-matched, a5-npm-dotenv-mismatched, a5-npm-dotenv-abstained, a5-node-env-file-matched, a5-node-env-file-mismatched, a5-node-env-file-abstained, a5-compose-matched, a5-compose-mismatched, a5-compose-abstained, a5-docker-run-matched, a5-docker-run-mismatched, a5-docker-run-abstained, a5-bash-matched, a5-bash-mismatched, a5-bash-abstained, a5-systemd-matched, a5-systemd-mismatched, a5-systemd-abstained, len5-python-dotenv-matched, len5-python-dotenv-mismatched, len5-python-dotenv-abstained, len5-npm-dotenv-matched, len5-npm-dotenv-mismatched, len5-npm-dotenv-abstained, len5-node-env-file-matched, len5-node-env-file-mismatched, len5-node-env-file-abstained, len5-compose-matched, len5-compose-mismatched, len5-compose-abstained, len5-docker-run-matched, len5-docker-run-mismatched, len5-docker-run-abstained, len5-bash-matched, len5-bash-mismatched, len5-bash-abstained, len5-systemd-matched, len5-systemd-mismatched, len5-systemd-abstained, fuzz-targets-run, fuzz-execs, fuzz-seconds, fuzz-min-seconds, fuzz-crashers, fullprog-compose-cases, fullprog-compose-same, fullprog-compose-differ, fullprog-docker-run-cases, fullprog-docker-run-same, fullprog-docker-run-differ, fullprog-systemd-cases, fullprog-systemd-same, fullprog-systemd-differ, fullprog-node-env-file-cases, fullprog-node-env-file-same, fullprog-node-env-file-differ, fullprog-env0-node-env-file-cases, fullprog-env0-node-env-file-same, fullprog-env0-node-env-file-differ
-func TestLedgerCurrent(t *testing.T) {
-	if testing.Short() {
-		t.Skip("replays every committed real reading and digest (about a minute)")
-	}
-	m, err := Measure(root, reader.All())
-	if err != nil {
-		t.Fatal(err)
-	}
-	current(t, "ledger.json", LedgerJSON(m), "go run ./cmd/ledger")
-}
-
 // claim: edge-cases-file
 func TestEdgeCasesCurrent(t *testing.T) {
 	b, err := EdgeCases(root)
@@ -451,7 +439,7 @@ func TestReadmeDemo(t *testing.T) {
 }
 
 // claim: code-lines, code-test-lines, code-trusted-lines
-// TestCodeSizeCurrent is the fast part of TestLedgerCurrent: the line counts
+// TestCodeSizeCurrent is the fast part of ledgercheck's TestLedgerCurrent: the line counts
 // in ledger.json are what CodeSize measures now.
 func TestCodeSizeCurrent(t *testing.T) {
 	ledger, err := LoadLedger(filepath.Join(root, "ledger.json"))
