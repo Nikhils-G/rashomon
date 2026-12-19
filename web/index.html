@@ -105,6 +105,7 @@ caption { text-align: left; font-size: 17px; line-height: 1.3; padding: 11px 16p
 #table tfoot th, #table tfoot td { background: var(--well); border-bottom: 0; }
 #table tfoot .chip.plain { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .differs { display: block; margin-top: 2px; color: var(--accent); font-size: 12px; font-weight: 600; }
+.who { display: none; }
 .bug { color: var(--bug); font-weight: 600; font-size: 12.5px; margin-top: 4px; }
 .empty { padding: 4px 16px 14px; }
 .chip { position: relative; display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 7px; background: var(--soft); color: var(--soft-fg); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -179,7 +180,7 @@ footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
   .wrap { padding: 0 16px; }
   .bar .wrap { gap: 4px 10px; }
   .verdict { min-height: 133px; }
-  #table:empty { min-height: 551px; }
+  #table:empty { min-height: 2120px; }
   .pills { margin-left: 0; }
   h1 { font-size: 30px; margin-top: 22px; }
   h2 { font-size: 22px; }
@@ -190,7 +191,28 @@ footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
   #explain-out table, #explain-out tbody, #explain-out tr, #explain-out th, #explain-out td, #explain-out caption { display: block; width: auto; }
   #explain-out tbody th { padding-bottom: 0; }
   #explain-out tbody td { border-top: 0; padding-top: 8px; }
-  .cmds th { width: 7rem; white-space: normal; }
+  .cmds, .cmds tbody, .cmds tr, .cmds th, .cmds td { display: block; width: auto; }
+  .cmds th { padding-bottom: 4px; }
+  .cmds td { border-top: 0; padding-top: 0; }
+  /* readings: seven columns do not fit, so each key becomes a block with the readers as rows;
+     the column heads (tags and match counts) move under the whole-file row */
+  #table table, #table tbody, #table tfoot, #table thead, #table tr, #table th, #table td { display: block; }
+  #table table { display: flex; flex-direction: column; min-width: 0; }
+  #table thead { order: 1; }
+  #table tr { padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+  #table tr > :is(th, td) { padding: 3px 16px; border: 0; }
+  #table th:first-child { width: auto; }
+  #table tbody th, #table tfoot th { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; padding-top: 8px; padding-bottom: 4px; }
+  #table tbody th code { font-size: 14px; font-weight: 600; }
+  #table .differs { margin: 0; }
+  #table td { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); column-gap: 10px; justify-items: start; }
+  #table .who { display: block; grid-row: span 2; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  #table tfoot tr { background: var(--well); }
+  #table thead tr { border-bottom: 0; padding: 8px 0 10px; }
+  #table thead th:first-child { display: none; }
+  #table thead th { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  #table thead .tag { display: inline-flex; margin: 0; }
+  #table thead .note { margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>

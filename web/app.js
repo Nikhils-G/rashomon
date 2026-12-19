@@ -133,6 +133,9 @@ function keyText(k, show) {
   return "key, " + (k.key_b64 !== undefined ? unb64(k.key_b64).length : k.key_len) + " bytes";
 }
 
+// who: the reader's name inside each cell, shown only on a phone, where each key becomes a card with the readers as rows.
+const who = (r) => '<span class="who">' + esc(LABEL[r]) + "</span>";
+
 function renderTable(a, show, ledger) {
   const cells = modelCells(a.report);
   let h = '<table><caption>How each reader reads each key</caption><thead><tr><th scope="col">key</th>';
@@ -151,7 +154,7 @@ function renderTable(a, show, ledger) {
     h += '<tr><th scope="row"><code>' + esc(keyText(k, show)) + "</code>" + (differ ? ' <span class="differs">readers differ</span>' : "") + "</th>";
     row.forEach((c, i) => {
       const r = READERS[i];
-      let t = chip(c, tags, show);
+      let t = who(r) + chip(c, tags, show);
       if (REAL.includes(r) && !a.real[r].abstain && !same(c, cells[k.key_b64][r])) {
         t += '<div class="bug">model: ' + chip(cells[k.key_b64][r], tags, show) + "</div>";
       } else if (REAL.includes(r)) {
@@ -170,7 +173,7 @@ function renderTable(a, show, ledger) {
     } else {
       st = a.report.file.readings.find((g) => g.readers.includes(r)).status;
     }
-    h += "<td>" + chip({ status: st }, [], false) + "</td>";
+    h += "<td>" + who(r) + chip({ status: st }, [], false) + "</td>";
   }
   // The table stays a plain grid (no colspan), so the empty case is a note under it.
   return h + "</tr></tfoot></table>" + (a.report.keys.length ? "" : '<p class="note empty">no reader sets any key</p>');

@@ -2,7 +2,8 @@
 // DevTools protocol and checks: it renders the demo table, the CSP meta tag is
 // there and enforced (a fetch is refused), and the page made exactly one
 // request (itself); the agreement badge and the explain panel show for demo.env;
-// typed values stay out of the DOM; an IMPOSSIBLE answer offers its
+// at 390x844 the page does not scroll sideways and every reader's reading
+// of the first key is on screen; typed values stay out of the DOM; an IMPOSSIBLE answer offers its
 // certificate with the warning, and the download holds it. Optional: run it only where such a browser is installed.
 // Usage: node web/headless.cjs <browser binary> <page.html or http URL> <scratch dir> [screenshot.png]
 "use strict";
@@ -66,6 +67,24 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   const explainLinks = await evaluate("document.querySelectorAll('#explain-out a[href^=\"https://\"]').length");
   const explainOK = /PASSWORD: differs/.test(explainText) && explainText.includes("npm-dotenv/hash") && explainLinks >= 7;
   console.log(`agreement: ${agree}\nexplain: ${explainText.length} chars, ${explainLinks} source links, ok ${explainOK}`);
+  // A 390x844 phone: no sideways scroll of the page or the table card, and after scrolling down only,
+  // all seven readers of the first key are visible inside the screen width.
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(300);
+  const phone = await evaluate(`(() => {
+    const t = document.getElementById('table');
+    scrollTo(0, t.getBoundingClientRect().top + scrollY);
+    const names = [...t.querySelectorAll('tbody tr:first-child .who')].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.width > 0 && r.left >= 0 && r.right <= 390 && r.bottom > 0 && r.top < 844;
+    }).map((e) => e.textContent);
+    const out = { page: document.scrollingElement.scrollWidth, card: t.scrollWidth - t.clientWidth, scrollX, names: names.join(', ') };
+    scrollTo(0, 0);
+    return out;
+  })()`);
+  await send("Emulation.clearDeviceMetricsOverride");
+  const phoneOK = phone.page <= 390 && phone.card <= 0 && phone.scrollX === 0 && phone.names === "python-dotenv, npm dotenv, node --env-file, compose, docker run, bash, systemd";
+  console.log(`390x844: page ${phone.page} px wide, card overflow ${phone.card} px, readers of the first key on screen: ${phone.names}: ${phoneOK}`);
   // An IMPOSSIBLE answer on demo.env: PASSWORD for npm dotenv and docker run.
   const certOK = await evaluate(`(async () => {
     const $ = (id) => document.getElementById(id);
@@ -116,6 +135,6 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   console.log(`status: ${status} (${wall} ms wall from navigate); table rows: ${rows}; banner: ${JSON.stringify(banner)}`);
   console.log(`csp: ${csp}`);
   console.log(`${blocked}; requests while loading: ${loaded.length} ${JSON.stringify(loaded)}`);
-  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && /real code and model agree/.test(agree) && explainOK && certOK && typedOK;
+  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && /real code and model agree/.test(agree) && explainOK && phoneOK && certOK && typedOK;
   done(ok ? 0 : 1, ok ? "PASS" : "FAIL");
 })().catch((e) => done(1, "FAIL " + e.message));
