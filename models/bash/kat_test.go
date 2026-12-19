@@ -58,7 +58,17 @@ func TestKATv2Extra(t *testing.T) {
 		"exp-glob-first": true, "exp-ifs": true, "exp-in-subst": true, "exp-minus-later": true, "exp-n": true,
 		"exp-p": true, "exp-path": true, "exp-readonly-dotted": true, "exp-required-set": true,
 		"exp-ro-then-bad": true, "exp-tilde-first": true, "exp-uid-then-bad": true, "exp-unq-ps4": true,
-		"exp-unq-set-blank": true, "exp-unq-env-val": true, "exp-unq-same-cmd": true, "exp-unq-set-newline": true}
+		"exp-unq-set-blank": true, "exp-unq-env-val": true, "exp-unq-same-cmd": true, "exp-unq-set-newline": true,
+		// a NUL inside a name joins two raw identifiers into one env1 may not set (TestNULInName)
+		"nul-brace": true, "nul-brace-ab": true, "nul-brace-an": true, "nul-brace-cminus": true,
+		"nul-brace-cplus": true, "nul-brace-minus": true, "nul-brace-plus": true, "nul-cmd-param": true,
+		"nul-colon-ps2": true, "nul-dollar": true, "nul-double": true, "nul-dq-dollar": true,
+		"nul-export-self": true, "nul-hash": true, "nul-hash-optind": true, "nul-home": true, "nul-k1": true,
+		"nul-key-self": true, "nul-optind": true, "nul-path": true, "nul-ps1": true, "nul-set-a": true,
+		"nul-set-ab": true, "nul-term": true, "nul-v1": true,
+		// PS1 and PS2 forms outside the fragment: a command word that vanishes before another,
+		// ${#NAME} of a set name or as a command word, ${NAME?w}
+		"ps-cmd2": true, "ps-hash-cmd": true, "ps-hash-set": true, "ps-required": true}
 	type katCase struct {
 		Name, File, Env string
 		Want            struct {

@@ -45,6 +45,10 @@
 //   - Syntax errors: quote, $(, ${ or ` open at end of file, ")" , "(" after a word,
 //     ";" or ";;" with no command, "}" as a command: the whole line is dropped and
 //     sourcing stops (OpStop). CR is an ordinary byte; NUL bytes follow _evalfile.
+//     A deleted NUL joins a name's halves (N<NUL>M=v sets NM). env1 sets only the names
+//     spelled in the raw bytes (wire.Env1Names), so a NUL inside an expanded name
+//     ($P<NUL>ATH is $PATH), or inside a key whose reading needs env1 to import it
+//     (a v1_<key> value, bash's own variables), is outside.
 //
 //   - NAME=(...) arrays: with set -a bash exports only scalars, so the name leaves the
 //     environment (and stays an array for later NAME= lines). Unknown when the name
@@ -77,6 +81,9 @@
 //     BASH_ARGV0 and BASH_SUBSHELL ignore it in both. $IFS, $BASH_VERSION, $BASH_VERSINFO,
 //     $OPTIND, $OPTERR, $SHELLOPTS, $BASHOPTS read as fixed text, ${10} and up as "";
 //     $UID, $PATH, $GROUPS and the like are set in env0 too, so they never vanish.
+//     PS1 and PS2 are unset in both envs (shell.c unbinds them when the shell is not
+//     interactive, env1's v1_PS1 too): until the file sets one, it reads like a name the
+//     file unset ($PS1 empty, ${PS1-w} is w, ${#PS1} is 0, $PS1 as a command word vanishes).
 //
 // OUTSIDE (Unknown): bash's variables that vary or change the reader (SHLVL, LINENO,
 // EPOCHSECONDS assigned; IFS, POSIXLY_CORRECT, BASH_COMPAT assigned; $RANDOM, $LINENO,
@@ -88,7 +95,7 @@
 // unset, $0 $? $! $- $_, \0-\7 \x \u \U \c escapes in
 // $'...', ~user (but root) and ~+ ~- ~N, function definitions, reserved words, exec
 // and ., command words that may expand to nothing, substitutions holding anything
-// else, more than 256 NUL bytes; every other builtin, and builtins with options,
+// else, more than 256 NUL bytes, a NUL inside an expanded name; every other builtin, and builtins with options,
 // quotes, expansions or assignments before them, unset of a name the file set,
 // echo and export inside a substitution but $(echo plain words); an export word
 // that a glob, brace, tilde or quote could turn into a NAME (* ? [ { quote first,
@@ -238,6 +245,7 @@ type state struct {
 	dword                   string // that word while it is a prefix of v1_NAME, else "\xff" (bounded by pname)
 	dflt                    bool   // a ${NAME-w} that depends on the environment made this value Env
 	badID                   bool   // an export word whose literal byte already makes it no NAME (badIDByte)
+	joined                  bool   // a NUL was deleted inside the word's first NAME bytes (endWord)
 }
 
 // Builtins bash runs without starting a program (sandbox v2 leaves them
@@ -313,6 +321,16 @@ func (s *state) stepByte(b byte, out []reader.Event) []reader.Event {
 			// shortcut: an OpExec emitted for an earlier line cannot be taken back.
 			s.mode = mDead
 			return append(out, ev(reader.OpReject, rNUL))
+		}
+		// Deleted inside a name, the NUL joins two raw identifiers into one name that
+		// env1 (wire.Env1Names reads the raw bytes) may not set: $N<NUL>M is $NM.
+		switch {
+		case s.mode == mParam:
+			s.unknown() // as a line continuation there
+		case s.mode == mBrace && (s.brace == bName || s.brace == bHashName):
+			return s.lose(out)
+		case s.mode == mName && s.name.s != "":
+			s.joined = true // a key env1 may not import: endWord
 		}
 		return out
 	}
@@ -956,6 +974,12 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 		case isNameByte(b):
 			s.pname = capName(s.pname, b)
 		case b == '}':
+			if s.brace == bHashName && s.wtype == wAssign && s.unsetNow(s.pname) {
+				s.exp |= xFull
+				s.add('0', rParam) // unset in both envs: length 0
+				s.mode, s.pname = s.ret, ""
+				return out
+			}
 			if s.brace == bHashName {
 				s.env(xFull) // ${#NAME} is a length: never empty
 			}
@@ -1066,7 +1090,7 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 // parameter_brace_expand_error). The whole file then depends on the environment.
 func (s *state) required(out []reader.Event) []reader.Event {
 	n := s.pname
-	if len(n) > maxName || special(n) || s.isSet(n) || inSet(s.unsets, n) || s.abs1 || s.wtype == wAssign && strings.HasPrefix(s.key, n) {
+	if len(n) > maxName || special(n) || s.isSet(n) || s.unsetNow(n) || s.abs1 || s.wtype == wAssign && strings.HasPrefix(s.key, n) {
 		// Set by the file, unset in env1 too, or a key env1 may leave unchanged.
 		return s.lose(out)
 	}
@@ -1103,7 +1127,7 @@ func (s *state) defaultOp(plus, colon bool, out []reader.Event) []reader.Event {
 			return out
 		}
 		s.useOrValue(plus, !colon || v != "", v, rParam)
-	case inSet(s.unsets, n):
+	case s.unsetNow(n):
 		s.useOrValue(plus, false, "", rParam) // unset in env1 too
 	case refExact[n] != "":
 		s.useOrValue(plus, true, refExact[n], rSpecial) // set in both, never empty
@@ -1202,7 +1226,7 @@ func (s *state) named(plain bool, out []reader.Event) []reader.Event {
 		return out
 	}
 	switch {
-	case !s.isSet(n) && inSet(s.unsets, n):
+	case s.unsetNow(n):
 		if !plain {
 			s.unknown()
 		}
@@ -1480,6 +1504,9 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 			s.pexecRule = rCommand
 		}
 	case wAssign:
+		if s.joined && (assignClass[s.key] != aPlain || s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self) {
+			return s.lose(out) // a reading that holds only if env1 imports the key, joined over a NUL
+		}
 		if s.bi == biUnset || s.bi != biNone && (assignClass[s.key] != aPlain || inSet(s.ros, s.key)) {
 			return s.lose(out) // unset A=1; export of one of bash's own variables or a readonly one
 		}
@@ -1495,9 +1522,9 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 			if !keep {
 				break
 			}
-		} else if s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self {
+		} else if !unbound[s.key] && (s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self) {
 			// env1 may keep its own v1_<key>: no change there, so the key is Env
-			// (and, if env0 refuses, absent: see required).
+			// (and, if env0 refuses, absent: see required). bash dropped an unbound one.
 			s.kind, s.val, s.vrule, s.abs1 = reader.Env, text{}, text{s: str(rParam)}, true
 		}
 		if !s.failed {
@@ -1508,7 +1535,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 		}
 	}
 	s.wtype, s.name, s.key, s.val, s.vrule, s.cmd = wNone, text{}, "", text{}, text{}, ""
-	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK, s.dflt, s.badID = false, 0, false, false, false, false, false
+	s.lit, s.exp, s.failed, s.cmdQuoted, s.tildeOK, s.dflt, s.badID, s.joined = false, 0, false, false, false, false, false, false
 	return out
 }
 

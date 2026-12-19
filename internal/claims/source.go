@@ -22,9 +22,17 @@ var sourceDirs = []string{"reader", "models", "prove", "certcheck", "split", "fi
 
 // SourceHash is the SHA-256 over every .go file under sourceDirs (testdata
 // skipped), each as "path NUL length NUL bytes", in path order.
-func SourceHash(root string) (string, error) {
+func SourceHash(root string) (string, error) { return hashDirs(root, sourceDirs) }
+
+// ModelHash is the same hash over the models alone (reader/ and models/,
+// tests included): family T's seed is taken from it (corpus.SeedT).
+func ModelHash(root string) (string, error) {
+	return hashDirs(root, []string{"reader", "models"})
+}
+
+func hashDirs(root string, dirs []string) (string, error) {
 	var paths []string
-	for _, d := range sourceDirs {
+	for _, d := range dirs {
 		if _, err := os.Stat(filepath.Join(root, d)); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

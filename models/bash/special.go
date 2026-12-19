@@ -12,6 +12,7 @@
 //	  GROUPS, BASH_SOURCE... (init_dynamic_array_var: skipped when imported, so an
 //	  imported name stays a plain variable);
 //	variables.c special_vars[]: names with a hook on assignment (IFS, POSIXLY_CORRECT, ...);
+//	shell.c main: a shell that is not interactive unbinds PS1 and PS2 (unbound below);
 //	subst.c do_assignment_statements: a failed assignment (readonly) jumps to
 //	  DISCARD, which drops the rest of the command line (evalstring.c parse_and_execute).
 //
@@ -77,6 +78,18 @@ var refClass = map[string]uint8{
 	"BASH_CMDS": refLose, "BASH_ALIASES": refLose, "BASH_ARGC": refLose, "BASH_ARGV": refLose,
 	"COMP_WORDBREAKS": refLose, "PIPESTATUS": refLose, "POSIXLY_CORRECT": refLose,
 	"POSIX_PEDANTIC": refLose,
+}
+
+// unbound are the names bash unsets at start when the shell is not interactive
+// (shell.c main: unbind_variable ("PS1"), unbind_variable ("PS2")), env1's imported
+// v1_PS1 included. A reference to one the file has not set reads like a name the
+// file unset (unsetNow); an assignment is plain.
+var unbound = map[string]bool{"PS1": true, "PS2": true}
+
+// unsetNow reports whether name is unset in both envs: the file unset it, or
+// bash did at start, and the file has not set it since.
+func (s *state) unsetNow(name string) bool {
+	return !s.isSet(name) && (inSet(s.unsets, name) || unbound[name])
 }
 
 // special reports whether bash treats name itself in any way.

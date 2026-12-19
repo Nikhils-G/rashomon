@@ -29,7 +29,7 @@ func run(args []string, models []reader.Machine, stdout, stderr io.Writer) int {
 	fl.SetOutput(stderr)
 	dir := fl.String("dir", "testdata/real", "records, digests and quarantine files")
 	only := fl.String("reader", "", "comma-separated readers to check (default: every registered model)")
-	family := fl.String("only-family", "", "check only this family (A, A2, B, C, D, E, F, R or S)")
+	family := fl.String("only-family", "", "check only this family (A, A2, B, C, D, E, F, R, S or T)")
 	show := fl.Int("show", 20, "how many shortest mismatches to print")
 	hostile := fl.String("hostile", "testdata/hostile", "family D fixtures")
 	demo := fl.String("demo", "demo.env", "family F source")

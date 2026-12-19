@@ -215,6 +215,47 @@ func TestLostIsFileUnknown(t *testing.T) {
 	}
 }
 
+// TestNULInName: bash deletes a lone NUL before parsing, so it joins two raw
+// identifiers into one name, which env1 (wire.Env1Names reads the raw bytes)
+// may not set. Each file must abstain or read exactly as real bash 5.2.21 did,
+// env0 and env1 merged (oracle/kat/bash-v2-extra.jsonl nul-*).
+func TestNULInName(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		real reader.Outcome
+	}{
+		{"K=${N\x00M-x}\n", out(false, "K", "v", "x")},
+		{"K=${N\x00M:-x}\n", out(false, "K", "v", "x")},
+		{"K=${N\x00M+y}\n", out(false, "K", "v", "")},
+		{"K=${N\x00M:+y}\n", out(false, "K", "v", "")},
+		{"K=${A\x00B-x}\n", out(false, "K", "v", "x")},
+		{"K=${a\x00n-x}\n", out(false, "K", "e", "")},
+		{"K=${N-v\x001_N}\n", out(false, "K", "v", "v1_N")},
+		{"K=$N\x00M\n", out(false, "K", "v", "")},
+		{"K=${N\x00M}\n", out(false, "K", "v", "")},
+		{"K=${#N\x00M}\n", out(false, "K", "v", "0")},
+		{"K=$P\x00ATH\n", out(false, "K", "v", "/mnt")},
+		{"K=$TE\x00RM\n", out(false, "K", "v", "dumb")},
+		{"K=\"$N\x00M\"\n", out(false, "K", "v", "")},
+		{"K=${OPT\x00IND-x}\n", out(false, "K", "v", "1")},
+		{"K=${PS\x001+y}\n", out(false, "K", "v", "")},
+		{"A=1\nK=${A\x00B-x}\n", out(false, "A", "v", "1", "K", "v", "x")},
+		{"K\x002=v\n", out(false, "K2", "v", "v")},
+		{"N\x00M=v1_NM\n", out(false, "NM", "v", "v1_NM")},
+		{"export N\x00M=v1_NM\n", out(false, "NM", "v", "v1_NM")},
+		{"i\x00d\nZ=end\n", out(true, "Z", "v", "end")},
+		{"$N\x00M\nZ=end\n", out(false, "Z", "v", "end")},
+		{"$\x00N\nZ=end\n", out(true, "Z", "v", "end")},
+		{"K=$\x00\n", out(false, "K", "v", "$")},
+		{"K=~ro\x00ot\n", out(false, "K", "v", "/root")},
+	} {
+		got := reader.Run(Machine{}, []byte(c.src))
+		if match, abstain := corpus.CompareOutcome(c.real, got); !match || !abstain && !got.Equal(c.real) {
+			t.Errorf("%q: got %+v, real bash %+v", c.src, got, c.real)
+		}
+	}
+}
+
 // The five demo.env facts (oracle/kat/bash.jsonl fact-* cases; the CMD line
 // as sandbox v2 reads it, with echo a builtin: fact-cmd-v2 in
 // oracle/kat/bash-v2-extra.jsonl), each line alone and as the whole demo.env.

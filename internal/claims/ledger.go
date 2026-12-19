@@ -298,10 +298,11 @@ func Measure(root string, models []reader.Machine) (map[string]int64, error) {
 		}
 		m["models-real-abstentions-"+n] = u
 	}
-	// Families R and S, realistic files: the out-of-sample numbers, apart
+	// Families R, S and T, realistic files: the out-of-sample numbers, apart
 	// from the totals above that include them (R was generated after the
-	// models were built; S after the last model change that looked at R).
-	for _, fam := range []string{"R", "S"} {
+	// models were built, S after the first change that looked at R, T from
+	// the hash of the model code itself).
+	for _, fam := range []string{"R", "S", "T"} {
 		p := strings.ToLower(fam)
 		rr, err := corpus.Replay(corpus.ReplayOptions{Dir: filepath.Join(root, "testdata", "real"), Models: models, Source: corpus.Sources{d, f}, Family: fam})
 		if err != nil {

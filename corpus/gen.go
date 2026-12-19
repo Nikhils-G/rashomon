@@ -42,7 +42,7 @@ var (
 // 469,000 values). Family D (named hostile fixtures) lives in testdata/hostile.
 func Families() []Family {
 	familiesOnce.Do(func() {
-		families = []Family{FamilyA(), FamilyA2(), FamilyB(), FamilyC(), FamilyE(), FamilyR(), FamilyS()}
+		families = []Family{FamilyA(), FamilyA2(), FamilyB(), FamilyC(), FamilyE(), FamilyR(), FamilyS(), FamilyT()}
 	})
 	return families
 }

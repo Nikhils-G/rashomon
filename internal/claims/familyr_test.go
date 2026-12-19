@@ -8,6 +8,7 @@ package claims
 import (
 	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,13 +16,30 @@ import (
 	"github.com/Nikhils-G/rashomon/reader"
 )
 
-// claim: family-r, family-s
+// claim: family-r, family-s, family-t
 // TestFamilyROutOfSample replays this build's models on every family R and
 // S record and fails on any mismatch; ledger.json's R and S numbers must be
 // that replay's (ledgercheck holds the rest of ledger.json to Measure).
 func TestFamilyROutOfSample(t *testing.T) {
-	for _, fam := range []corpus.Family{corpus.FamilyR(), corpus.FamilyS()} {
+	for _, fam := range []corpus.Family{corpus.FamilyR(), corpus.FamilyS(), corpus.FamilyT()} {
 		t.Run(fam.Name, func(t *testing.T) { outOfSample(t, fam) })
+	}
+}
+
+// claim: family-t
+// TestFamilyTSeed: family T's seed is the model code's hash, so no change to
+// these models can have been made after seeing T (it would change T).
+func TestFamilyTSeed(t *testing.T) {
+	h, err := ModelHash(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := strconv.ParseUint(h[:16], 16, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if corpus.SeedT != want {
+		t.Fatalf("the model code changed since family T was recorded: set SeedT = %#x in corpus/familyr.go, record T again (nice -n 15 go run ./oracle/run -family T -twice -workers 4), then go run ./cmd/ledger", want)
 	}
 }
 
