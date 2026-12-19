@@ -13,6 +13,7 @@ import (
 
 	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/reader"
+	"github.com/Nikhils-G/rashomon/realrun"
 )
 
 // fakeHarness speaks the wire format for files of one line "K=<value>\n":
@@ -67,7 +68,7 @@ func fakeRepo(t *testing.T, n int) (repo, harness string) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module "+modulePath+"\n\ngo 1.22\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module "+realrun.ModulePath+"\n\ngo 1.22\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return repo, harness

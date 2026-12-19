@@ -179,21 +179,6 @@ func TestSpread(t *testing.T) {
 	}
 }
 
-func TestHarnessDir(t *testing.T) {
-	if _, err := harnessDir("relative/dir"); err == nil {
-		t.Error("relative -harness accepted")
-	}
-	open := t.TempDir()
-	os.Chmod(open, 0o757)
-	if _, err := harnessDir(open); err == nil {
-		t.Error("world-writable harness dir accepted")
-	}
-	dir, err := harnessDir("")
-	if err != nil || !strings.HasSuffix(dir, filepath.Join("oracle", "harness")) {
-		t.Errorf("default: %q %v", dir, err)
-	}
-}
-
 func TestAnswersFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "work", "answers.json")
 	vals := []value{{"x/0", []byte("abc")}, {"x/1", []byte("a b")}}

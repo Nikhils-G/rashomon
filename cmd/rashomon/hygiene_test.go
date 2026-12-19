@@ -8,9 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Nikhils-G/rashomon/realrun"
 )
 
 // TestNoValueBytesEverySubcommand extends the check-only scan of check_test.go
@@ -167,9 +168,9 @@ func plantHarness(t *testing.T, dir string) (marker string) {
 
 // setBuiltRoot stands in for the checkout this test binary was built from.
 func setBuiltRoot(t *testing.T, root string) {
-	old := builtRoot
-	builtRoot = root
-	t.Cleanup(func() { builtRoot = old })
+	old := realrun.BuiltRoot
+	realrun.BuiltRoot = root
+	t.Cleanup(func() { realrun.BuiltRoot = old })
 }
 
 // TestPlantedHarnessNeverRuns: a harness directory in the current directory
@@ -179,7 +180,7 @@ func TestPlantedHarnessNeverRuns(t *testing.T) {
 	realModels(t)
 	dir := filepath.Join(t.TempDir(), "untrusted")
 	marker := plantHarness(t, dir)
-	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+modulePath+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+realrun.ModulePath+"\n"), 0o644)
 	f := write(t, "a.env", "K=v\n")
 	chdir(t, dir)
 	setBuiltRoot(t, "") // a -trimpath build: no checkout known
@@ -205,27 +206,5 @@ func TestPlantedHarnessNeverRuns(t *testing.T) {
 	try("another module", "not a Rashomon checkout", "spot", "--repo", dir)
 	if b, err := os.ReadFile(marker); err == nil {
 		t.Errorf("a planted harness script ran: %q", b)
-	}
-}
-
-// TestHarnessDirDefault: the default is the build checkout's oracle/harness,
-// whatever the current directory; group write for the user's own group is
-// fine (umask 002), and the real build root is this repository.
-func TestHarnessDirDefault(t *testing.T) {
-	if _, file, _, _ := runtime.Caller(0); filepath.IsAbs(file) && (builtRoot == "" || !isRashomonRoot(builtRoot)) {
-		t.Errorf("builtRoot %q is not this checkout", builtRoot)
-	}
-	root := filepath.Join(t.TempDir(), "repo")
-	plantHarness(t, root)
-	os.WriteFile(filepath.Join(root, "go.mod"), []byte("// a comment\nmodule \""+modulePath+"\" // quoted\n"), 0o644)
-	h := filepath.Join(root, "oracle", "harness")
-	os.Chmod(h, 0o775)
-	setBuiltRoot(t, root)
-	chdir(t, t.TempDir())
-	if got, err := harnessDir("", ""); err != nil || got != h {
-		t.Errorf("harnessDir: %q, %v; want %q", got, err, h)
-	}
-	if got, err := harnessDir(h, ""); err != nil || got != h {
-		t.Errorf("explicit 0775 dir of our own group: %q, %v", got, err)
 	}
 }

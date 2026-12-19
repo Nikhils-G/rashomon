@@ -114,7 +114,7 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	if *real {
-		dir, err := harnessDir(*harness, "")
+		dir, err := realrun.HarnessDir(*harness, "")
 		if err != nil {
 			fmt.Fprintf(stderr, "rashomon fix: --real: %s\n", report.Escape(err.Error()))
 			return exitInput

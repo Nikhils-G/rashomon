@@ -19,7 +19,6 @@
 package main
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -28,7 +27,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -84,7 +82,7 @@ func run(args []string, stderr io.Writer) int {
 	var dir string
 	if !*dry {
 		var err error
-		if dir, err = harnessDir(*harness); err != nil {
+		if dir, err = realrun.HarnessDir(*harness, ""); err != nil {
 			return fail(err)
 		}
 		if p, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0); err != nil || 20-p < 15 {
@@ -580,61 +578,6 @@ func tally(frag *claims.ProveRealFragment, counts [][]answer, ws []witness, vals
 			frag.FirstMismatches = append(frag.FirstMismatches, claims.ProveRealCase{Set: c.Set, Case: vals[w.Value].id, Len: len(vals[w.Value].v)})
 		}
 	}
-}
-
-// harnessDir is explicit (it must be absolute) or oracle/harness of the
-// checkout this tool was built from, never the current directory; either way
-// a directory others can write to is refused (as cmd/rashomon/harness.go).
-func harnessDir(explicit string) (string, error) {
-	dir := explicit
-	if dir == "" {
-		_, file, _, ok := runtime.Caller(0)
-		root := filepath.Dir(filepath.Dir(filepath.Dir(file))) // this file sits in tools/provereal
-		if !ok || !filepath.IsAbs(file) || !isRashomonRoot(root) {
-			return "", errors.New("this binary does not know the checkout it was built from; give -harness as an absolute path")
-		}
-		dir = filepath.Join(root, "oracle", "harness")
-	} else if !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("-harness %s is not an absolute path", dir)
-	}
-	fi, err := os.Stat(dir)
-	switch {
-	case err != nil:
-		return "", err
-	case !fi.IsDir():
-		return "", fmt.Errorf("%s is not a directory", dir)
-	case !trusted(fi):
-		return "", fmt.Errorf("the harness directory %s can be written by other users (mode %o); refusing to run its scripts", dir, fi.Mode().Perm())
-	}
-	return dir, nil
-}
-
-func isRashomonRoot(dir string) bool {
-	f, err := os.Open(filepath.Join(dir, "go.mod"))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(io.LimitReader(f, 64<<10))
-	for sc.Scan() {
-		if f := strings.Fields(sc.Text()); len(f) >= 2 && f[0] == "module" {
-			return strings.Trim(f[1], `"`) == "github.com/Nikhils-G/rashomon"
-		}
-	}
-	return false
-}
-
-// trusted: no world write; group write only for the user's own primary group.
-func trusted(fi os.FileInfo) bool {
-	perm := fi.Mode().Perm()
-	switch {
-	case perm&0o002 != 0:
-		return false
-	case perm&0o020 == 0:
-		return true
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && int(st.Gid) == os.Getgid()
 }
 
 // lock takes the driver's exclusive flock, waiting for it, as oracle/run does,

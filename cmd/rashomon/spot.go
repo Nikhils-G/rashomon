@@ -25,6 +25,7 @@ import (
 	"github.com/Nikhils-G/rashomon/corpus"
 	"github.com/Nikhils-G/rashomon/oracle/run/wire"
 	"github.com/Nikhils-G/rashomon/reader"
+	"github.com/Nikhils-G/rashomon/realrun"
 	"github.com/Nikhils-G/rashomon/report"
 )
 
@@ -56,12 +57,12 @@ func runSpot(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "rashomon spot: "+report.Escape(fmt.Sprintf(format, a...)))
 		return exitInput
 	}
-	root, err := checkout(*repo)
+	root, err := realrun.Checkout(*repo)
 	if err != nil {
 		return fail("%v", err)
 	}
 	*repo = root
-	dir, err := harnessDir(*harness, root)
+	dir, err := realrun.HarnessDir(*harness, root)
 	if err != nil {
 		return fail("%v", err)
 	}
