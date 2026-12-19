@@ -92,7 +92,7 @@ readers: python-dotenv npm-dotenv node-env-file compose bash systemd
 
 SAT: every reader reads this line as that value
   line "PASSWORD='p@ss#word$1'"
-  shortest over all 256 bytes; 15427 states searched
+  shortest over all 256 bytes; 11581 states searched
 ```
 
 docker run keeps every byte after `=`, so the only lines it reads as `p@ss#word$1` are the value itself and the value plus a trailing CR; npm dotenv cuts both at `#`. The certificate holds the key, the value's length and SHA-256 (never the value), the readers with a digest of each model's source, and the explored states. `prove` re-checks every certificate with `certcheck` before writing it. There is no separate `verify-cert` command yet.
@@ -145,10 +145,10 @@ The models are checked against the real programs, never against other models or 
 
 | measured on the committed records | value |
 |---|---|
-| cases read by the seven real programs, each in two environments | 8,631 <!-- claim:real-cases --> |
-| model readings compared with the real readings | 60,417 <!-- claim:models-real-readings --> |
+| cases read by the seven real programs, each in two environments | 168,631 <!-- claim:real-cases --> |
+| model readings compared with the real readings | 1,180,417 <!-- claim:models-real-readings --> |
 | readings where a model disagrees with the real program | 0 <!-- claim:models-real-mismatches --> |
-| readings where a model said "unknown" instead of guessing (counted, not compared) | 76 <!-- claim:models-real-abstentions --> |
+| readings where a model said "unknown" instead of guessing (counted, not compared) | 1,322 <!-- claim:models-real-abstentions --> |
 | families recorded twice, with the two runs compared case by case | 3 <!-- claim:real-families-twice --> |
 | cases quarantined because the two runs, or the two environments, disagreed | 0 <!-- claim:real-quarantined --> |
 
@@ -156,7 +156,7 @@ The models are checked against the real programs, never against other models or 
 
 **Two tiers of "real".** compose-go and docker/cli `pkg/kvfile` are called in-process from Go, npm dotenv and `util.parseEnv` inside the pinned Node image, python-dotenv inside the pinned Python image, and systemd's own `load_env_file` through its shared library. That is the real parser code, not the whole program. bash is the real bash in a container, and Node falls back to the real `node --env-file` for files that are not clean UTF-8. A comparison of the in-process readers with the full programs (`docker compose config`, `docker run`, `node --env-file`, `systemd-run`) is planned and not measured (claim `inprocess-vs-full`, pending).
 
-**The exhaustive bound.** Family A holds every value of length 0 to 5 over 20 hostile symbols. Real readings are committed for every value up to 3 <!-- claim:real-a-max-len --> characters; the full families are pending (claim `models-real-full`).
+**The exhaustive bound.** Family A holds every value of length 0 to 5 over 20 hostile symbols. Real readings are committed for every value up to 4 <!-- claim:real-a-max-len --> characters; the full families are pending (claim `models-real-full`).
 
 **The prover.** On small test readers, every SAT and IMPOSSIBLE answer is checked against a brute-force search (`prove TestSAT`, `TestImpossible`). Every SAT line is read back by the models before it is printed. Checking prover answers against the real readings is pending (claim `prover-vs-real`).
 
@@ -190,7 +190,7 @@ What this does not prove:
 
 - **IMPOSSIBLE is relative to our models of the readers**, not to the programs themselves. The models are checked against the real programs (counts in the ledger). The proof covers every spelling of any length under those models, and nothing beyond them.
 - **IMPOSSIBLE covers spellings where no reader sets the key wrong and then sets it again on a later line.** A spelling in which some reader first reads a wrong value for the key, and a later line overwrites it, is outside the search.
-- **The exhaustive check is bounded:** the committed real readings cover every value up to 3 <!-- claim:real-a-max-len --> characters over 20 symbols, plus the hostile fixtures. Longer inputs are covered by the fixtures only, not by exhaustion.
+- **The exhaustive check is bounded:** the committed real readings cover every value up to 4 <!-- claim:real-a-max-len --> characters over 20 symbols, plus the hostile fixtures. Longer inputs are covered by the fixtures only, not by exhaustion.
 - **Only the pinned versions** (listed in `oracle/images.lock`), and only on Linux.
 - **bash is measured in a sandbox where every command is unavailable.** A line that would run a command is reported as running one. We don't model what that command would have printed.
 
