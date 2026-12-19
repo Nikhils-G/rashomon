@@ -1,0 +1,238 @@
+{
+  "name": "all",
+  "probe": false,
+  "dry": false,
+  "start": "2026-12-19T11:23:17Z",
+  "seconds": 4711.404,
+  "images_lock_sha256": "3b4c557b2a61ded34267430cbb8444cc0a3848b8385b9aee426fdd017193fd2b",
+  "max_states": 500000,
+  "timeout_seconds": 2,
+  "values": 2131,
+  "unavailable": null,
+  "sets": [
+    {
+      "set": "python-dotenv+npm-dotenv+node-env-file+compose+docker-run+bash+systemd",
+      "readers": [
+        "python-dotenv",
+        "npm-dotenv",
+        "node-env-file",
+        "compose",
+        "docker-run",
+        "bash",
+        "systemd"
+      ],
+      "values": 2131,
+      "sat": 76,
+      "impossible": 1752,
+      "undecided": 303,
+      "timed_out": 299,
+      "witnesses": 76,
+      "model_ok": 76,
+      "real_checked": 76,
+      "real_ok": 76,
+      "real_mismatch": 0
+    },
+    {
+      "set": "python-dotenv+npm-dotenv+node-env-file+compose+bash+systemd",
+      "readers": [
+        "python-dotenv",
+        "npm-dotenv",
+        "node-env-file",
+        "compose",
+        "bash",
+        "systemd"
+      ],
+      "values": 2131,
+      "sat": 1863,
+      "impossible": 211,
+      "undecided": 57,
+      "timed_out": 66,
+      "witnesses": 1863,
+      "model_ok": 1863,
+      "real_checked": 1863,
+      "real_ok": 1863,
+      "real_mismatch": 0
+    },
+    {
+      "set": "python-dotenv",
+      "readers": [
+        "python-dotenv"
+      ],
+      "values": 2131,
+      "sat": 2072,
+      "impossible": 0,
+      "undecided": 59,
+      "timed_out": 203,
+      "witnesses": 2072,
+      "model_ok": 2072,
+      "real_checked": 2072,
+      "real_ok": 2072,
+      "real_mismatch": 0
+    },
+    {
+      "set": "npm-dotenv",
+      "readers": [
+        "npm-dotenv"
+      ],
+      "values": 2131,
+      "sat": 2056,
+      "impossible": 0,
+      "undecided": 75,
+      "timed_out": 210,
+      "witnesses": 2056,
+      "model_ok": 2056,
+      "real_checked": 2056,
+      "real_ok": 2056,
+      "real_mismatch": 0
+    },
+    {
+      "set": "node-env-file",
+      "readers": [
+        "node-env-file"
+      ],
+      "values": 2131,
+      "sat": 1930,
+      "impossible": 0,
+      "undecided": 201,
+      "timed_out": 201,
+      "witnesses": 1930,
+      "model_ok": 1930,
+      "real_checked": 1930,
+      "real_ok": 1930,
+      "real_mismatch": 0
+    },
+    {
+      "set": "compose",
+      "readers": [
+        "compose"
+      ],
+      "values": 2131,
+      "sat": 2129,
+      "impossible": 0,
+      "undecided": 2,
+      "timed_out": 2,
+      "witnesses": 2129,
+      "model_ok": 2129,
+      "real_checked": 2129,
+      "real_ok": 2129,
+      "real_mismatch": 0
+    },
+    {
+      "set": "docker-run",
+      "readers": [
+        "docker-run"
+      ],
+      "values": 2131,
+      "sat": 1930,
+      "impossible": 201,
+      "undecided": 0,
+      "timed_out": 0,
+      "witnesses": 1930,
+      "model_ok": 1930,
+      "real_checked": 1930,
+      "real_ok": 1930,
+      "real_mismatch": 0
+    },
+    {
+      "set": "bash",
+      "readers": [
+        "bash"
+      ],
+      "values": 2131,
+      "sat": 2131,
+      "impossible": 0,
+      "undecided": 0,
+      "timed_out": 0,
+      "witnesses": 2131,
+      "model_ok": 2131,
+      "real_checked": 2131,
+      "real_ok": 2131,
+      "real_mismatch": 0
+    },
+    {
+      "set": "systemd",
+      "readers": [
+        "systemd"
+      ],
+      "values": 2131,
+      "sat": 2131,
+      "impossible": 0,
+      "undecided": 0,
+      "timed_out": 3,
+      "witnesses": 2131,
+      "model_ok": 2131,
+      "real_checked": 2131,
+      "real_ok": 2131,
+      "real_mismatch": 0
+    },
+    {
+      "set": "npm-dotenv+compose",
+      "readers": [
+        "npm-dotenv",
+        "compose"
+      ],
+      "values": 2131,
+      "sat": 2048,
+      "impossible": 0,
+      "undecided": 83,
+      "timed_out": 211,
+      "witnesses": 2048,
+      "model_ok": 2048,
+      "real_checked": 2048,
+      "real_ok": 2048,
+      "real_mismatch": 0
+    },
+    {
+      "set": "python-dotenv+node-env-file",
+      "readers": [
+        "python-dotenv",
+        "node-env-file"
+      ],
+      "values": 2131,
+      "sat": 1915,
+      "impossible": 0,
+      "undecided": 216,
+      "timed_out": 216,
+      "witnesses": 1915,
+      "model_ok": 1915,
+      "real_checked": 1915,
+      "real_ok": 1915,
+      "real_mismatch": 0
+    },
+    {
+      "set": "bash+systemd",
+      "readers": [
+        "bash",
+        "systemd"
+      ],
+      "values": 2131,
+      "sat": 2131,
+      "impossible": 0,
+      "undecided": 0,
+      "timed_out": 16,
+      "witnesses": 2131,
+      "model_ok": 2131,
+      "real_checked": 2131,
+      "real_ok": 2131,
+      "real_mismatch": 0
+    },
+    {
+      "set": "compose+systemd",
+      "readers": [
+        "compose",
+        "systemd"
+      ],
+      "values": 2131,
+      "sat": 2131,
+      "impossible": 0,
+      "undecided": 0,
+      "timed_out": 4,
+      "witnesses": 2131,
+      "model_ok": 2131,
+      "real_checked": 2131,
+      "real_ok": 2131,
+      "real_mismatch": 0
+    }
+  ],
+  "first_mismatches": null
+}
