@@ -342,9 +342,12 @@ func (s *state) unq(r rune, rb string, out []reader.Event) []reader.Event {
 	// (tbyte in t0), so the rest of the blank run, and r without a '$', go out as one run.
 	ws := s.ws.s
 	s.ws = text{}
-	for len(ws) > 0 && (s.t != t0 || s.fb != "") {
+	for len(ws) > 0 && (s.t != t0 || s.fb != "") && s.ph != pDead {
 		out = s.tfeed(ws[0], ruleUnquoted, out)
 		ws = ws[1:]
+	}
+	if s.ph == pDead {
+		return out // refused: the rest of the run would only repeat the OpReject
 	}
 	if s.t == t0 && s.fb == "" {
 		if !strings.Contains(rb, "$") {

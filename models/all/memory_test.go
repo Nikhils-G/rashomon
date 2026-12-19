@@ -60,6 +60,7 @@ func TestPeakHeap(t *testing.T) {
 		{"line", "K=" + strings.Repeat("a", n) + "\n"},
 		{"blanks", "K=a" + strings.Repeat(" ", n) + "b\n"},
 		{"unterminated-quote-then-line", "K=\"x\n" + strings.Repeat("a", n)},
+		{"refused-blanks", "K=${" + strings.Repeat(" ", n) + "x\n"},
 	} {
 		src := []byte(sh.src)
 		for _, m := range reader.All() {
