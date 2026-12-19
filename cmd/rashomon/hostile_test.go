@@ -27,16 +27,18 @@ func hostileArgs(t *testing.T, path string) map[string][]string {
 	// Two paths: prove writes a certificate only to a path that does not exist yet.
 	cert, cert2 := filepath.Join(t.TempDir(), "cert.json"), filepath.Join(t.TempDir(), "cert.json")
 	return map[string][]string{
-		"check":       {"check", path},
-		"check-json":  {"check", "--json", "--show-values", path},
-		"check-show":  {"check", "--show-values", path},
-		"prove":       {"prove", path, "--key", "K", "--as", "python-dotenv", "--cert", cert},
-		"prove-json":  {"prove", path, "--key", "K", "--as", "python-dotenv", "--cert", cert2, "--json", "--show-values"},
-		"split":       {"split", path, "--as", "python-dotenv"},
-		"fix":         {"fix", path, "--as", "python-dotenv"},
-		"fix-show":    {"fix", path, "--as", "python-dotenv", "--split", "--show-values"},
-		"fix-stdout":  {"fix", path, "--as", "bash", "--stdout"},
-		"split-short": {"split", path, "--as", "docker-run", "--for", "docker-run,systemd"},
+		"check":        {"check", path},
+		"check-json":   {"check", "--json", "--show-values", path},
+		"check-show":   {"check", "--show-values", path},
+		"explain":      {"explain", path, "--key", "K"},
+		"explain-json": {"explain", path, "--key", "K", "--json", "--show-values"},
+		"prove":        {"prove", path, "--key", "K", "--as", "python-dotenv", "--cert", cert},
+		"prove-json":   {"prove", path, "--key", "K", "--as", "python-dotenv", "--cert", cert2, "--json", "--show-values"},
+		"split":        {"split", path, "--as", "python-dotenv"},
+		"fix":          {"fix", path, "--as", "python-dotenv"},
+		"fix-show":     {"fix", path, "--as", "python-dotenv", "--split", "--show-values"},
+		"fix-stdout":   {"fix", path, "--as", "bash", "--stdout"},
+		"split-short":  {"split", path, "--as", "docker-run", "--for", "docker-run,systemd"},
 	}
 }
 
@@ -140,7 +142,7 @@ func TestHostileSmallInputs(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		checkRuns(t, put("empty.env", ""), time.Minute, map[string][]int{
 			"check": {exitAgree}, "check-json": {exitAgree}, "check-show": {exitAgree},
-			"prove": {exitInput}, "prove-json": {exitInput}, "*": {exitAgree},
+			"prove": {exitInput}, "prove-json": {exitInput}, "explain": {exitDiffer}, "explain-json": {exitDiffer}, "*": {exitAgree},
 		})
 	})
 	t.Run("bom-only", func(t *testing.T) {
@@ -371,6 +373,7 @@ func TestValuesNeverInArgv(t *testing.T) {
 	flagLine := regexp.MustCompile(`(?m)^  -([a-z-]+)`)
 	extra := map[string][]string{
 		"check":       {"check", file, "secret-value"},
+		"explain":     {"explain", file, "secret-value", "--key", "K"},
 		"prove":       {"prove", file, "secret-value", "--key", "K", "--as", "python-dotenv"},
 		"split":       {"split", file, "secret-value", "--as", "python-dotenv"},
 		"fix":         {"fix", file, "secret-value", "--as", "python-dotenv"},

@@ -382,6 +382,7 @@ func TestReadmeDemo(t *testing.T) {
 		t.Skip("builds the binary and runs the README commands (a few seconds)")
 	}
 	blocks := regexp.MustCompile("(?s)```console\n(.*?)```").FindAllStringSubmatch(read(t, "README.md"), -1)
+	progress := regexp.MustCompile(`(?m)^rashomon [a-z-]+: still searching[^\n]*\n`)
 	if len(blocks) == 0 {
 		t.Fatal("README.md has no console block")
 	}
@@ -413,6 +414,9 @@ func TestReadmeDemo(t *testing.T) {
 			c := exec.Command(bin, args[1:]...)
 			c.Dir = work
 			got, _ := c.CombinedOutput() // the exit status is part of the text, not checked here
+			// prove prints a progress line on stderr every 5 s; a loaded machine
+			// must not change what the README shows.
+			got = progress.ReplaceAll(got, nil)
 			mask := func(s string) string { return took.ReplaceAllString(fp.ReplaceAllString(s, "fp=…"), "(… s)") }
 			if g, w := mask(strings.ReplaceAll(string(got), work, readmeDir)), mask(want); g != w {
 				t.Errorf("README console block drifted for %q:\n--- README\n%s--- now\n%s", line, w, g)

@@ -21,6 +21,7 @@ const (
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"check":       runCheck,
+	"explain":     runExplain,
 	"fix":         runFix,
 	"prove":       runProve,
 	"selftest":    runSelftest,
@@ -36,6 +37,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 const defaultMaxBytes = 8 << 20
 
 const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [--json] [--max-bytes N]
+       rashomon explain FILE --key K [--readers a,b,...] [--show-values] [--json] [--max-bytes N]
        rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--force] [--real] [--harness DIR] [--show-values] [--timeout D] [--max-bytes N]
        rashomon split FILE --as READER [--for a,b,...] [--timeout D] [--max-bytes N]
        rashomon prove FILE --key K --as READER [--for a,b,...] [--show-values] [--json] [--cert PATH] [--max-states N] [--timeout D] [--max-bytes N]

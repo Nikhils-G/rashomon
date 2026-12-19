@@ -15,7 +15,7 @@ import (
 )
 
 // TestNoValueBytesEverySubcommand extends the check-only scan of check_test.go
-// to prove, fix, split and verify-cert, stdout and stderr both.
+// to explain, prove, fix, split and verify-cert, stdout and stderr both.
 func TestNoValueBytesEverySubcommand(t *testing.T) {
 	realModels(t)
 	secrets := []string{"hunter2-Zq8wX", "p@ss#word$1Kp", "s3cr3t'q-Vm", "caf\xc3\xa9-Rt"}
@@ -28,6 +28,8 @@ func TestNoValueBytesEverySubcommand(t *testing.T) {
 		t.Fatalf("prove for the certificate: exit %d %s", code, errOut)
 	}
 	runs := [][]string{
+		{"explain", f, "--key", "PASSWORD"},
+		{"explain", f, "--key", "QUOTED", "--json"},
 		{"prove", f, "--key", "PLAIN", "--as", "python-dotenv"},
 		{"prove", f, "--key", "PASSWORD", "--as", "docker-run", "--for", "npm-dotenv,docker-run"},
 		{"prove", f, "--key", "QUOTED", "--as", "compose", "--json", "--max-states", "20000", "--timeout", "5s"},

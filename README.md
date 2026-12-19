@@ -47,7 +47,7 @@ A `.env` file gets the same treatment. Python, Node, Docker Compose, `docker run
 
 ## What it does
 
-`rashomon` below is `go run ./cmd/rashomon`, or the binary from `go build ./cmd/rashomon` (add `-buildvcs=false` when git refuses the checkout, as it does for a bind mount owned by another user inside a container). Values are hidden by default in every subcommand that reads a file (`check`, `prove`, `verify-cert`, `split`, `fix`), on stdout and stderr: a value prints as its length and a fingerprint that is random per run, so equal values can be matched within one output and nowhere else. `--show-values` prints them, escaped. `fix --stdout` prints the fixed file itself, because that is what it was asked for. Values are only ever read from the file, never from the command line.
+`rashomon` below is `go run ./cmd/rashomon`, or the binary from `go build ./cmd/rashomon` (add `-buildvcs=false` when git refuses the checkout, as it does for a bind mount owned by another user inside a container). Values are hidden by default in every subcommand that reads a file (`check`, `explain`, `prove`, `verify-cert`, `split`, `fix`), on stdout and stderr: a value prints as its length and a fingerprint that is random per run, so equal values can be matched within one output and nowhere else. `--show-values` prints them, escaped. `fix --stdout` prints the fixed file itself, because that is what it was asked for. Values are only ever read from the file, never from the command line.
 
 Every `console` block below is the output of the current binary, run in a directory holding only `demo.env`: `go test ./internal/claims -run ReadmeDemo` re-runs each command and fails if the output drifted (fingerprints and times aside). The two `text` blocks need Docker and the real programs, so they are recorded output and are not re-run by the test.
 
@@ -86,6 +86,56 @@ QUOTED: differs
 ```
 
 Exit 0 only when every selected reader reads every key as the same fixed value (the same bytes, or all "no value"), and no selected reader runs a command, refuses the file in any environment, or is unknown; otherwise 1. So `check --readers bash` on `X=$(curl ...)` exits 1 although bash is the only reader. 2 is unreadable input or not a regular file, 3 over `--max-bytes` (8 MiB by default), 4 a usage error. `--json` prints the same as a JSON document, and `--readers a,b` limits the readers.
+
+### explain
+
+For one key, says what each reader model reads, in the same words and masking as `check`, and why: the rule of each model event that built the reading, with the rule's sentence and its permalink into the upstream source at the pinned version. For a value it lists which byte ranges (counted from the start of the value) came from which rule, then the rule that ended the value; for a skipped line, a refusal, a command or an abstention, the rule of that event. Here npm dotenv and node cut `PASSWORD` at `#`, and the lines below name the upstream rule that does it.
+
+```console
+$ rashomon explain demo.env --key PASSWORD --readers python-dotenv,npm-dotenv,node-env-file
+explain: demo.env
+key: PASSWORD
+values: hidden; len is the length in bytes, fp matches equal values in this output only (--show-values prints them); byte ranges count from the start of the value
+
+python-dotenv: value len=11 fp=343148
+  starts     python-dotenv/key (line 2)
+             A key is a run of characters other than '=', '#' and whitespace (or a single-quoted run), after an optional 'export ' prefix.
+             https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/parser.py#L21-L23
+  bytes 0-8  python-dotenv/unquoted
+             An unquoted value is the rest of the line, cut at whitespace followed by '#', then right-stripped.
+             https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/parser.py#L125-L127
+  byte 9     python-dotenv/interp-literal
+             Only ${NAME} and ${NAME:-default} are expanded; anything else with '$' is literal.
+             https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/variables.py#L5-L15
+  byte 10    python-dotenv/unquoted
+  ends       python-dotenv/commit
+             The binding ends at an optional comment and the end of the line; '=' then blanks then '#' gives an empty value.
+             https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/parser.py#L164-L171
+
+npm-dotenv: value len=4 fp=bb522f
+  starts     npm-dotenv/line (line 2)
+             A line start, optional whitespace (which may cross lines), an optional 'export ', a key of letters, digits, _ . or -, then '=' or ':' plus one whitespace character begins an assignment; any other line is skipped silently.
+             https://github.com/motdotla/dotenv/blob/v18.0.10/lib/main.js#L8
+  bytes 0-3  npm-dotenv/unquoted
+             An unquoted value runs to the first '#' or line feed, and surrounding whitespace is trimmed (L37); a value that starts and ends with the same quote loses that pair (L43).
+             https://github.com/motdotla/dotenv/blob/v18.0.10/lib/main.js#L8
+  ends       npm-dotenv/unquoted
+
+node-env-file: value len=4 fp=bb522f
+  starts     node-env-file/key (line 2)
+             The key is every byte before the first '=', trimmed; there is no key grammar.
+             https://github.com/nodejs/node/blob/v24.19.0/src/node_dotenv.cc#L172-L175
+  bytes 0-3  node-env-file/unquoted
+             An unquoted value runs to the end of its line.
+             https://github.com/nodejs/node/blob/v24.19.0/src/node_dotenv.cc#L273-L300
+  ends       node-env-file/hash
+             An unquoted value ends at its first '#', with or without a space before it.
+             https://github.com/nodejs/node/blob/v24.19.0/src/node_dotenv.cc#L280-L286
+
+PASSWORD: differs
+```
+
+The rules are the models' own, so an explanation is as precise as the model's rule ids: a model that ends a value with a general rule (npm dotenv's `unquoted` covers the `#` cut and the end of line alike) names that general rule. Byte ranges never print bytes without `--show-values`. Exit 0 only when every selected reader reads the key as the same fixed value (the same bytes, or all "no value"); otherwise 1, as `check`. `--json` prints the same as a JSON document.
 
 ### prove and verify-cert
 
@@ -406,7 +456,7 @@ Rashomon has no SARIF output, editor integration or format conversion.
 
 Package by package: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the real programs are run and compared: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-**Size.** About 14,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 11,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,400 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
+**Size.** About 16,000 <!-- claim:code-lines --> lines of Go, not counting tests, in the root module outside `oracle/`, and 12,000 <!-- claim:code-test-lines --> lines of tests. The part an IMPOSSIBLE answer rests on besides the models, `reader/`, `prove/` and `certcheck/`, is about 1,400 <!-- claim:code-trusted-lines --> lines. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) goes through that part file by file, in reading order, with the invariant each piece keeps and the test that pins it, then one model, `split/` and `fix/`.
 
 Regenerating the generated files, and re-recording:
 
