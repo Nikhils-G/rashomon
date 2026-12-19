@@ -16,7 +16,7 @@ go test ./internal/claims/ledgercheck     # replays all committed real readings 
 go run ./cmd/rashomon spot --n 100         # optional: re-read 100 committed cases with the real programs; needs Linux x86_64, Docker, the pinned images and more (see spot)
 ```
 
-The full `go test ./...` takes several minutes more: it also replays every committed real reading and recomputes the 5,607 length-5 digests from the models (`internal/claims/ledgercheck`, about 4.5 minutes on one core; it is a package of its own so that it has its own test timeout), and runs the slow memory, hostile-input and brute-force tests (`models/all`, `cmd/rashomon`, `prove`).
+The full `go test ./...` takes several minutes more: it also replays every committed real reading and recomputes the 5,607 length-5 digests from the models (`internal/claims/ledgercheck`, about 4.5 minutes on one core; it is a package of its own so that it has its own test timeout), and runs the slow memory, hostile-input and brute-force tests (`models/all`, `cmd/rashomon`, `prove`). From a fresh clone in `golang:1.27` with `--cpus 1`, `--network none` and a space in the path, the full run passed in 21 minutes, with every package inside `go test`'s 10-minute default; the slowest were `internal/claims/ledgercheck` (8 minutes) and `models/all` (9 minutes, since cut by about a third), on a machine that was busy with other work. On a slow or busy one-CPU machine, `go test -timeout 30m ./...` leaves room.
 
 ## The five lines
 

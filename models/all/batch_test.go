@@ -78,8 +78,8 @@ func TestStepAllHuge(t *testing.T) {
 	for _, src := range [][]byte{realistic(1 << 20), longLine(300 << 10), manyKeys(20_000),
 		[]byte("K=\"" + strings.Repeat("a\\n ", 50_000) + "\"\n")} {
 		for _, m := range reader.All() {
-			modeltest.Check(t, m, src, []int{64 << 10})
-			modeltest.Check(t, m, src, []int{1000, 7})
+			// One Check (one byte-by-byte reference run): chunks cycle 64 KiB, 1000, 7.
+			modeltest.Check(t, m, src, []int{64 << 10, 1000, 7})
 		}
 	}
 }
