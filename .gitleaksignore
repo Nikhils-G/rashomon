@@ -1,0 +1,8 @@
+# Known false positives of gitleaks over the whole history (gitleaks git . --log-opts=--all).
+# prove/measure_test.go at 02fbce9 held made-up token-shaped test values (AWS's documented EXAMPLEKEY
+# shape, a fake sk_live_ and ghp_ token); later commits build them at run time instead.
+# web/app.js: keySel.value is a select box's value, not a key.
+48cceab8af5bb7da89f50e335fd56431772b1fa4:web/app.js:generic-api-key:313
+02fbce973afda60a4468ab5fe58356bce7f0e7ba:prove/measure_test.go:stripe-access-token:20
+02fbce973afda60a4468ab5fe58356bce7f0e7ba:prove/measure_test.go:generic-api-key:19
+02fbce973afda60a4468ab5fe58356bce7f0e7ba:prove/measure_test.go:github-pat:20
