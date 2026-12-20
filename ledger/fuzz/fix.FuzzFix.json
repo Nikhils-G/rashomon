@@ -2,14 +2,15 @@
   "package": "fix",
   "target": "FuzzFix",
   "seconds": 241,
-  "execs": 103909,
-  "new_interesting": 331,
+  "execs": 92941,
+  "new_interesting": 220,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 253,
-  "cache_corpus_after": 584,
+  "cache_corpus_before": 587,
+  "cache_corpus_after": 807,
   "testdata_corpus_before": 0,
   "testdata_corpus_after": 0,
   "command": "GOMAXPROCS=2 nice -n 10 go test ./fix -run ^$ -fuzz ^FuzzFix$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T10:32:25Z"
+  "finished_utc": "2026-12-20T14:40:41Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

@@ -83,7 +83,7 @@ func TestProveRealFragments(t *testing.T) {
 	}
 }
 
-// claim: prover-vs-real
+// claim: prover-vs-real, prover-realistic-vs-real
 func TestProveRealNoMismatches(t *testing.T) {
 	frags, err := ProveRealFragments(root)
 	if err != nil {
@@ -95,10 +95,17 @@ func TestProveRealNoMismatches(t *testing.T) {
 		t.Fatal("no measured fragment in ledger/provereal (probe and dry runs do not count)")
 	}
 	lock := imagesLock(t)
+	src, err := SourceHash(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	realistic := false
 	for _, f := range frags {
 		if f.Probe || f.Dry {
 			continue
+		}
+		if f.SourceSHA256 != src {
+			t.Errorf("%s was measured on other code (source %.12s, now %.12s): run tools/provereal again", f.Name, f.SourceSHA256, src)
 		}
 		realistic = realistic || f.Sample == SampleRealistic
 		if f.ImagesLockSHA256 != lock {

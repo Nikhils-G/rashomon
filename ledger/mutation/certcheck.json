@@ -9,11 +9,11 @@
   "timeouts": 1,
   "survived": 2,
   "invalid": 2,
-  "seconds": 222,
+  "seconds": 334,
   "go_version": "go1.26.6",
   "command": "GOMAXPROCS=2 nice -n 15 go test -short -count=1 -failfast -p 2 -overlay=<mutant>.json ./certcheck/",
   "timeout_seconds": 120,
-  "finished_utc": "2026-12-19T12:27:43Z",
+  "finished_utc": "2026-12-20T15:42:25Z",
   "timed_out": [
     "certcheck/certcheck.go:148:25:++:--"
   ],
@@ -36,5 +36,6 @@
       "to": "257",
       "why": "Equivalent: the extra round has b = 256, and byte(256) is 0x00, so it re-checks byte 0x00, which the first round already checked with the same answer."
     }
-  ]
+  ],
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

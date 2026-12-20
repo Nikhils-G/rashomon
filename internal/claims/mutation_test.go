@@ -19,8 +19,8 @@ func TestMutation(t *testing.T) {
 	var valid, killed int
 	for _, f := range frags {
 		have[f.Package] = true
-		if f.SourceSHA256 != "" && f.SourceSHA256 != src {
-			t.Errorf("%s was measured on other code (source %s, now %s): run go run ./tools/mutate again", f.Package, f.SourceSHA256[:12], src[:12])
+		if f.SourceSHA256 != src {
+			t.Errorf("%s was measured on other code (source %.12s, now %.12s): run go run ./tools/mutate again", f.Package, f.SourceSHA256, src)
 		}
 		valid += f.Mutants - f.Invalid
 		killed += f.Killed

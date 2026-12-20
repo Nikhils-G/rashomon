@@ -2,14 +2,15 @@
   "package": "models/compose",
   "target": "FuzzRead",
   "seconds": 241,
-  "execs": 1751948,
-  "new_interesting": 74,
+  "execs": 1279315,
+  "new_interesting": 26,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 268,
-  "cache_corpus_after": 342,
+  "cache_corpus_before": 342,
+  "cache_corpus_after": 368,
   "testdata_corpus_before": 0,
   "testdata_corpus_after": 0,
   "command": "GOMAXPROCS=2 nice -n 10 go test ./models/compose -run ^$ -fuzz ^FuzzRead$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T10:40:29Z"
+  "finished_utc": "2026-12-20T14:48:46Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

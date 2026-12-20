@@ -2,14 +2,15 @@
   "package": "models/npmdotenv",
   "target": "FuzzRead",
   "seconds": 240,
-  "execs": 2228659,
-  "new_interesting": 83,
+  "execs": 3401260,
+  "new_interesting": 28,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 182,
-  "cache_corpus_after": 265,
+  "cache_corpus_before": 265,
+  "cache_corpus_after": 293,
   "testdata_corpus_before": 0,
   "testdata_corpus_after": 0,
   "command": "GOMAXPROCS=2 nice -n 10 go test ./models/npmdotenv -run ^$ -fuzz ^FuzzRead$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T10:52:35Z"
+  "finished_utc": "2026-12-20T15:00:51Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

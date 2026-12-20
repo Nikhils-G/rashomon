@@ -10,11 +10,11 @@
   "timeouts": 2,
   "survived": 2,
   "invalid": 0,
-  "seconds": 156,
+  "seconds": 281,
   "go_version": "go1.26.6",
   "command": "GOMAXPROCS=2 nice -n 15 go test -short -count=1 -failfast -p 2 -overlay=<mutant>.json ./reader/",
   "timeout_seconds": 120,
-  "finished_utc": "2026-12-19T12:23:29Z",
+  "finished_utc": "2026-12-20T15:36:50Z",
   "timed_out": [
     "reader/run.go:79:7:len(src) > 0:!(len(src) > 0)",
     "reader/run.go:79:16:>:>="
@@ -38,5 +38,6 @@
       "to": "true",
       "why": "Equivalent: Run returns only the Outcome and drops the trace, so keeping one changes nothing it returns; it only costs memory."
     }
-  ]
+  ],
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

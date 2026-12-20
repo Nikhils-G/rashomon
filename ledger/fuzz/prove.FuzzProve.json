@@ -1,15 +1,16 @@
 {
   "package": "prove",
   "target": "FuzzProve",
-  "seconds": 241,
-  "execs": 2424,
-  "new_interesting": 26,
+  "seconds": 902,
+  "execs": 12340,
+  "new_interesting": 150,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 161,
-  "cache_corpus_after": 187,
+  "cache_corpus_before": 222,
+  "cache_corpus_after": 372,
   "testdata_corpus_before": 2,
   "testdata_corpus_after": 2,
-  "command": "GOMAXPROCS=2 nice -n 10 go test ./prove -run ^$ -fuzz ^FuzzProve$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T11:04:42Z"
+  "command": "GOMAXPROCS=2 nice -n 10 go test ./prove -run ^$ -fuzz ^FuzzProve$ -fuzztime 15m0s -parallel 2",
+  "finished_utc": "2026-12-20T15:32:08Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

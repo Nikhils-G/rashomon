@@ -1,15 +1,16 @@
 {
   "package": "models/systemd",
   "target": "FuzzRead",
-  "seconds": 241,
-  "execs": 3543652,
-  "new_interesting": 44,
+  "seconds": 240,
+  "execs": 4180574,
+  "new_interesting": 18,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 159,
-  "cache_corpus_after": 203,
+  "cache_corpus_before": 203,
+  "cache_corpus_after": 221,
   "testdata_corpus_before": 0,
   "testdata_corpus_after": 0,
   "command": "GOMAXPROCS=2 nice -n 10 go test ./models/systemd -run ^$ -fuzz ^FuzzRead$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T11:00:39Z"
+  "finished_utc": "2026-12-20T15:08:55Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

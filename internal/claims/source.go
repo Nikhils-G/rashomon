@@ -1,7 +1,8 @@
-// SourceHash: which library code a measurement ran on. tools/fuzzrun and
-// tools/mutate write it into their fragments, and TestFuzzCampaign and
-// TestMutation fail when it no longer matches, so a fuzz or mutation number
-// in the README is always about the code in the repository.
+// SourceHash: which library code a measurement ran on. tools/fuzzrun,
+// tools/mutate and tools/provereal write it into their fragments, and
+// TestFuzzCampaign, TestMutation and TestProveRealNoMismatches fail when it
+// is missing or no longer matches, so a fuzz, mutation or prover number in
+// the README is always about the code in the repository.
 package claims
 
 import (

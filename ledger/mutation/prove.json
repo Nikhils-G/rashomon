@@ -10,11 +10,11 @@
   "timeouts": 3,
   "survived": 14,
   "invalid": 1,
-  "seconds": 2047,
+  "seconds": 1218,
   "go_version": "go1.26.6",
   "command": "GOMAXPROCS=2 nice -n 15 go test -short -count=1 -failfast -p 2 -overlay=<mutant>.json ./prove/",
   "timeout_seconds": 120,
-  "finished_utc": "2026-12-19T12:18:25Z",
+  "finished_utc": "2026-12-20T16:02:43Z",
   "timed_out": [
     "prove/prove.go:233:43:&&:||",
     "prove/prove.go:343:5:lim.MaxStates <= 0:!(lim.MaxStates <= 0)",
@@ -147,5 +147,6 @@
       "to": "false",
       "why": "Not killed: it matters only when quick's check for a shorter spelling stops at ShortStates over all 256 bytes and is then exhausted over the restricted alphabet; Solve would search again instead of returning the witness marked shortest over that alphabet, and no -short case sits between those two budgets."
     }
-  ]
+  ],
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

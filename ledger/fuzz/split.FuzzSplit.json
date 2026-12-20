@@ -2,14 +2,15 @@
   "package": "split",
   "target": "FuzzSplit",
   "seconds": 240,
-  "execs": 124666,
-  "new_interesting": 56,
+  "execs": 139088,
+  "new_interesting": 19,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 240,
-  "cache_corpus_after": 296,
+  "cache_corpus_before": 296,
+  "cache_corpus_after": 315,
   "testdata_corpus_before": 0,
   "testdata_corpus_after": 0,
   "command": "GOMAXPROCS=2 nice -n 10 go test ./split -run ^$ -fuzz ^FuzzSplit$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T11:08:43Z"
+  "finished_utc": "2026-12-20T15:17:00Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

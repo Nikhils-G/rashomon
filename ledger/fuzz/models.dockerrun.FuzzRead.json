@@ -2,14 +2,15 @@
   "package": "models/dockerrun",
   "target": "FuzzRead",
   "seconds": 240,
-  "execs": 2662496,
-  "new_interesting": 52,
+  "execs": 4341370,
+  "new_interesting": 27,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 107,
-  "cache_corpus_after": 159,
+  "cache_corpus_before": 159,
+  "cache_corpus_after": 186,
   "testdata_corpus_before": 0,
   "testdata_corpus_after": 0,
   "command": "GOMAXPROCS=2 nice -n 10 go test ./models/dockerrun -run ^$ -fuzz ^FuzzRead$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T10:44:31Z"
+  "finished_utc": "2026-12-20T14:52:48Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }

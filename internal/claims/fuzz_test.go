@@ -23,8 +23,8 @@ func TestFuzzCampaign(t *testing.T) {
 	}
 	ran := map[string]bool{}
 	for _, f := range frags {
-		if f.SourceSHA256 != "" && f.SourceSHA256 != src {
-			t.Errorf("%s.%s was fuzzed on other code (source %s, now %s): run go run ./tools/fuzzrun again", f.Package, f.Target, f.SourceSHA256[:12], src[:12])
+		if f.SourceSHA256 != src {
+			t.Errorf("%s.%s was fuzzed on other code (source %.12s, now %.12s): run go run ./tools/fuzzrun again", f.Package, f.Target, f.SourceSHA256, src)
 		}
 		ran[f.Package+"."+f.Target] = true
 		if f.Crashers != 0 || f.Failure != "" || f.SeedsAfter != f.SeedsBefore {

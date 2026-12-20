@@ -2,14 +2,15 @@
   "package": "models/pydotenv",
   "target": "FuzzRead",
   "seconds": 241,
-  "execs": 1284687,
-  "new_interesting": 155,
+  "execs": 2098066,
+  "new_interesting": 51,
   "crashers": 0,
   "go_version": "go1.26.6",
-  "cache_corpus_before": 117,
-  "cache_corpus_after": 272,
+  "cache_corpus_before": 272,
+  "cache_corpus_after": 323,
   "testdata_corpus_before": 0,
   "testdata_corpus_after": 0,
   "command": "GOMAXPROCS=2 nice -n 10 go test ./models/pydotenv -run ^$ -fuzz ^FuzzRead$ -fuzztime 4m0s -parallel 2",
-  "finished_utc": "2026-12-19T10:56:37Z"
+  "finished_utc": "2026-12-20T15:04:54Z",
+  "source_sha256": "23e1f5c27eb5606305b52b707b7d68a44de7519aa22dda26d2d5567439a5494a"
 }
