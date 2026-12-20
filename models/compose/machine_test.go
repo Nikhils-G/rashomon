@@ -31,6 +31,13 @@ func ok(vs ...kv) reader.Outcome {
 
 var rejected = reader.Outcome{OK: false}
 
+// whole is ok with the whole file Unknown (OpUnknown).
+func whole(vs ...kv) reader.Outcome {
+	o := ok(vs...)
+	o.Unknown = true
+	return o
+}
+
 var cases = []struct {
 	name string
 	in   string
@@ -101,11 +108,26 @@ var cases = []struct {
 	{"required env-refuse", "A=1\nB=${C:?missing}\nZ=end\n", ok(env("A"), env("B"), env("Z"))},
 	{"required no colon", "B=${C?missing}\nZ=end\n", ok(env("B"), env("Z"))},
 	{"required empty message", "K=${a?}x\n", ok(env("K"))},
-	{"required colon after own empty key abstains", "a=\nK=${a:?err}\n", ok(val("a", ""), unk("K"))},
+	// env0 refuses when the earlier a is empty, so a may read as Env: the whole file abstains
+	{"required colon after own empty key abstains", "a=\nK=${a:?err}\n", whole(val("a", ""), unk("K"))},
 	{"required after own key", "a=\nK=${a?err}\n", ok(val("a", ""), env("K"))},
 	{"required with unknown key abstains", "K=${a?e}\na.b\n", ok(env("K"), unk("a.b"))},
 	{"required then invalid", "K=${a?e}\nZ=${\n", rejected},
-	{"required nested abstains", "K=${a?{}\n", ok(unk("K"))},
+	{"required nested abstains", "K=${a?{}\n", whole(unk("K"))},
+	// a '?' in a part of a value the model does not follow may be ${NAME?e} (checked with compose-go, oracle/kat/compose.jsonl rt-skip-*)
+	{"required after alt-defined", "A=1\nK=${N+x}${Z?}\n", whole(val("A", "1"), unk("K"))},
+	{"required after fold", "A=1\nK=$\u017f${Z?}\n", whole(val("A", "1"), unk("K"))},
+	{"required after nested default", "A=1\nK=${N-{a}}${Z?}\n", whole(val("A", "1"), unk("K"))},
+	{"question mark after alt-defined", "A=1\nK=${N+x}?\n", whole(val("A", "1"), unk("K"))},
+	// an octal escape can build a name that is no word of the file (oracle/kat/compose.jsonl rt-oct-*)
+	{"octal letter starts a name", `K="$\0103"`, ok(unk("K"))},
+	{"octal digit goes on a name", `K="$C\0061"`, ok(unk("K"))},
+	{"octal letter starts a braced name", `K="${\0103-x}"`, ok(unk("K"))},
+	{"octal letter in an alternate", `K="${N+$\0103}"`, ok(unk("K"))},
+	{"octal letter then required", "A=1\nK=\"${C\\0061?}\"\n", whole(val("A", "1"), unk("K"))},
+	{"octal dollar then a raw name", `K="\0044C"`, ok(env("K"))},
+	{"octal letter in a default", `K="${N-\0101}"`, ok(env("K"))},
+	{"octal mark ends a name", `K="$C\0041"`, ok(env("K"))},
 	{"long bare key is unset", strings.Repeat("a", 1025) + "\n", ok()},
 	{"required unclosed", "K=${a?err\n", rejected},
 	{"dollar dollar", "K=$$a\n", ok(val("K", "$a"))},

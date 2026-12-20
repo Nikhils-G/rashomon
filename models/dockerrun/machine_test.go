@@ -131,6 +131,8 @@ var table = []struct {
 	{"line of 65535 bytes at EOF", "K=" + big[:MaxLine-3], ok(val("K", big[:MaxLine-3]))},
 	{"line of 65535 bytes plus CR", "K=" + big[:MaxLine-4] + "\r\n", ok(val("K", big[:MaxLine-4]))},
 	{"line of 65536 bytes", "K=" + big[:MaxLine-2] + "\n", rejected},
+	// the \r ScanLines drops still fills the buffer (checked with kvfile, 20 Dec)
+	{"line of 65536 bytes with its CR", "K=" + big[:MaxLine-3] + "\r\n", rejected},
 	{"line of 65536 bytes at EOF", "K=" + big[:MaxLine-2], rejected},
 	{"long comment", "#" + big + "\n", rejected},
 }

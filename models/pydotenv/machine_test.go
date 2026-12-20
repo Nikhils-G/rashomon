@@ -302,7 +302,7 @@ func TestCanon(t *testing.T) {
 }
 
 // oracle/kat/python-dotenv.jsonl holds real-program readings (one env each).
-// Value and NoValue keys must match byte for byte; Env keys are listed.
+// Value and NoValue keys must match byte for byte; Env and Unknown keys are listed.
 func TestKAT(t *testing.T) {
 	raw, err := os.ReadFile("../../oracle/kat/python-dotenv.jsonl")
 	if err != nil {
@@ -312,6 +312,7 @@ func TestKAT(t *testing.T) {
 		"default-env0": true, "default-env1": true, "default-empty-present": true, "self-ref-env": true,
 		"no-nesting": true, "backslash-dollar": true, "forward-ref": true,
 		"rt-name-1024-env-e0": true, "rt-name-1024-env-e1": true}
+	wantUnknown, gotUnknown := map[string]bool{}, map[string]bool{} // no known answer reads a key as Unknown today
 	var gotEnv []string
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		var k struct {
@@ -338,6 +339,10 @@ func TestKAT(t *testing.T) {
 				t.Errorf("%s: extra key %q", k.Name, gv.Key)
 			case gv.Kind == reader.Env:
 				gotEnv = append(gotEnv, k.Name)
+			case gv.Kind == reader.Unknown && !wantUnknown[k.Name]:
+				t.Errorf("%s: key %q reads as Unknown", k.Name, gv.Key)
+			case gv.Kind == reader.Unknown:
+				gotUnknown[k.Name] = true
 			case gv.Kind == reader.NoValue && w != nil, gv.Kind == reader.Value && (w == nil || b64(gv.Val) != *w):
 				t.Errorf("%s: key %q got %+v want %v", k.Name, gv.Key, gv, w)
 			}
@@ -352,6 +357,11 @@ func TestKAT(t *testing.T) {
 	}
 	if len(wantEnv) > 0 {
 		t.Errorf("expected Env, got Value: %v", wantEnv)
+	}
+	for name := range wantUnknown {
+		if !gotUnknown[name] {
+			t.Errorf("%s: expected an Unknown key, got none", name)
+		}
 	}
 }
 

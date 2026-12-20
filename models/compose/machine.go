@@ -23,7 +23,15 @@
 //   - '{' inside a default or alternate (brace counting skips a byte);
 //   - ${NAME+alt} with a non-empty alt once an earlier assignment exists;
 //   - U+017F or U+212A where a name could start or go on ((?i) folds them to s, k);
+//   - in double quotes, an octal escape that gives [A-Za-z0-9_] where a name
+//     could start or go on, or inside an alternate: the name it builds may be no
+//     word of the file, which env1 then leaves unset;
 //   - a bare key that is not [A-Za-z_][A-Za-z0-9_]* (env1 may not set it).
+//
+// Unknown for the whole file (OpUnknown): a ${NAME:?e} once an earlier
+// assignment exists, a ${NAME?e} the model stopped following, and a '?' in the
+// rest of a value it stopped following. Each may refuse the file in env0 alone,
+// which makes every other key Env.
 //
 // A bare identifier key over 1024 bytes is unset in both environments: no key.
 //
@@ -96,6 +104,7 @@ type state struct {
 	name  string        // the ${NAME so far, capped at maxName+1 bytes
 	req   uint8         // tReq: 1 for '?', 2 for ':?'
 	ref   bool          // a ${NAME?e} refuses the file in env0 only
+	maybe bool          // a ${NAME?e} may refuse the file in env0 only: OpUnknown at the end
 }
 
 // maxName is wire.MaxEnv1Name: env1 sets no name longer than this.
@@ -221,6 +230,9 @@ func (s *state) end(out []reader.Event) []reader.Event {
 	// Every key becomes Env; reader.Run keeps a key committed Unknown Unknown.
 	if s.ref && s.ph != pDead {
 		out = append(out, reader.Event{Op: reader.OpEnvRefuse, Rule: ruleRequired})
+	}
+	if s.maybe && s.ph != pDead {
+		out = append(out, reader.Event{Op: reader.OpUnknown, Rule: ruleRequired})
 	}
 	return out
 }
@@ -449,6 +461,10 @@ func (s *state) octal(out []reader.Event) []reader.Event {
 			v = v*8 + int(d[i]-'0')
 		}
 		if ok && v <= 255 {
+			if v < 0x80 && s.buildsName(byte(v)) {
+				s.setUnknown(ruleOctalName)
+				return out
+			}
 			text = string(rune(v))
 		}
 	}
@@ -471,8 +487,24 @@ func (s *state) setEnv(rule reader.RuleID) {
 	}
 }
 
+// setUnknown stops following the value. Inside ${NAME?e} the refusal it may
+// still give is no longer known, so the whole file becomes Unknown.
 func (s *state) setUnknown(rule reader.RuleID) {
+	s.maybe = s.maybe || s.t == tReq
 	s.kind, s.why, s.t = reader.Unknown, rule, tSkip
+}
+
+// buildsName reports whether an octal escape's byte b would start or go on a
+// name (in an alternate too: the model does not follow names there). Env1 sets
+// only words of the file, and a name built this way may be none.
+func (s *state) buildsName(b byte) bool {
+	switch s.t {
+	case tDollar, tBrace:
+		return nameStart(b)
+	case tName, tBName, tAlt, tAltSet:
+		return nameChar(b)
+	}
+	return false
 }
 
 func (s *state) reject(rule reader.RuleID, out []reader.Event) []reader.Event {
@@ -586,6 +618,9 @@ func (s *state) tbyte(b byte, rule reader.RuleID, mayFold bool, out []reader.Eve
 		default:
 			return s.reject(ruleInvalid, out)
 		}
+	case tSkip:
+		// Not followed, but a '?' here may be a ${NAME?e} that refuses in env0 only.
+		s.maybe = s.maybe || b == '?'
 	case tDefault, tAlt, tAltSet, tReq:
 		switch b {
 		case '}':

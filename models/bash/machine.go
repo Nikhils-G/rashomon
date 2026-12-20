@@ -6,6 +6,11 @@
 // lib/sh/strtrans.c (ansicstr), builtins/evalfile.c (_evalfile NUL loop) and
 // builtins/evalstring.c (parse_and_execute: one whole command line is parsed, then run).
 //
+// Constructs that need their own state live in their own files: special.go
+// (the variables bash sets itself), default.go (${NAME-w} and its kin),
+// background.go (an unquoted &), exportword.go (export's words that are no NAME)
+// and nul.go (NUL bytes, and names joined over a NUL or a line continuation).
+//
 // FRAGMENT modelled exactly:
 //
 //   - NAME=value words before the command word, several per line and per simple command;
@@ -191,65 +196,67 @@ const (
 	bDef   // the word of ${NAME-w}, ${NAME:-w}, ${NAME+w} or ${NAME:+w} (dact says what its bytes do)
 )
 
-// What the bytes of a ${NAME-w} family word do (defaultOp decides at the operator).
-const (
-	dUse      uint8 = iota + 1 // the word is the expansion in both envs
-	dSkip                      // the word is discarded in both envs
-	dEnvMinus                  // env0 gives the word, env1 gives v1_NAME
-	dEnvPlus                   // env0 gives nothing, env1 gives the word
-)
-
 // state is comparable: buffers are strings. sc and pend hold encoded assignments.
+// A field said to be "reset by" a function is cleared there; lose resets every
+// field but nulSkip and nuls, arrayError every field but those it copies.
 type state struct {
-	mode, ret, wtype, brace uint8
-	esc, dollar, tildeOK    bool
-	pidJust                 bool // the last two bytes were $$ (see step)
-	name                    text // the word in command position while it is all NAME bytes
-	key                     string
-	val, vrule              text // the value so far and the rule of each of its bytes
-	kind                    reader.Kind
-	lit, failed             bool   // word has literal bytes / a bad substitution
-	exp                     uint8  // expansions in the word: xVar | xSubst | xFull | xUnk
-	cmd                     string // first bytes of a command word, for reserved words
-	cmdQuoted               bool
-	tilde                   string
-	sub                     text // the text of $(...) or `...` so far
-	seek                    byte // mSeek: ')', '}', or '{' (a group with no command yet)
-	nwords                  uint8
-	sc                      text // assignments of the current simple command
-	scAny, scCmd, scExec    bool
-	scDiscard               bool  // a bad substitution happened in this simple command
-	scSoft                  uint8 // a command word that expands to nothing: 1 always, 2 in env0 only
-	pend                    text
-	pexec                   bool
-	pexecRule               uint8
-	discard                 bool // the rest of the line is discarded at run time
-	lostStart               bool
-	lostName                text
-	nulSkip                 bool
-	nuls                    uint16
-	pname                   string // the name being expanded, capped at maxName+1 bytes
-	defs, arrs              text   // sets of the names exported so far / turned into arrays
-	dvals                   text   // the exported assignments so far, as list entries, latest last
-	akey                    string // the key of the open NAME=(...)
-	self                    bool   // env1 may give this assignment its own v1_<key> (unchanged: no effect)
-	abs1                    bool   // some key may be absent from env1's effect
-	ref                     bool   // ${NAME?w}: env0 exits, env1 goes on
-	roLine                  bool   // a readonly assignment failed on this line: bash discards the rest of it
-	idw                     string // the raw input's current identifier run, while it may be a watched name (special.go)
-	bi                      uint8  // the builtin the current simple command runs (biNone: none so far)
-	ros, unsets             text   // sets of the names the file made readonly / unset (and has not set since)
-	biLine                  bool   // readonly or unset took effect on this line
-	subSeek                 bool   // mSeek is inside $(...): a syntax error there makes bash exit
-	inner, innerBI          bool   // innerRun: the text of a substitution / a builtin that may print ran there
-	commentLine             bool   // only inside one Step: the line being flushed ended in a comment
-	ampJust                 bool   // the last byte was an & that ended a command (see step)
-	dact                    uint8  // inside a ${NAME-w} family word: what its bytes do
-	dword                   string // that word while it is a prefix of v1_NAME, else "\xff" (bounded by pname)
-	dflt                    bool   // a ${NAME-w} that depends on the environment made this value Env
-	badID                   bool   // an export word whose literal byte already makes it no NAME (badIDByte)
-	joined                  bool   // a NUL or a line continuation was deleted inside the word's first NAME bytes (endWord)
-	cbrace                  uint8  // a command word's unquoted braces so far: 1 after {, 2 after { then , or . (word)
+	mode        uint8       // the lexer mode (m*): what the next byte means
+	ret         uint8       // the mode to go back to when the open $X, ${...}, $(...) or `...` ends; set on entering it
+	wtype       uint8       // what the current word is (w*), wNone between words; reset by endWord
+	brace       uint8       // inside ${...} (mBrace): how far it is read (b*); set at ${
+	esc         bool        // the last byte was a backslash: the next is escaped, or with a newline a continuation; cleared by that byte
+	dollar      bool        // the last byte was a $: the next one decides what it opens (dollarByte); cleared by that byte
+	tildeOK     bool        // an unquoted ~ here starts a tilde prefix (after = or : of an assignment); cleared by the word's next byte
+	pidJust     bool        // the last two bytes were $$ (afterPid); cleared by the next byte but a continuation
+	name        text        // the word in command position while it is all NAME bytes; reset by toCmd and endWord
+	key         string      // the NAME of the assignment being read, set at its =; reset by endWord
+	val, vrule  text        // the value so far and the rule of each of its bytes; reset by endWord, emptied by envWhy and unknown
+	kind        reader.Kind // the assignment's kind: Value at its =, then Env or Unknown once an expansion decides
+	lit, failed bool        // word has literal bytes / a bad substitution; reset by endWord
+	exp         uint8       // expansions in the word: xVar | xSubst | xFull | xUnk; reset by endWord
+	cmd         string      // first bytes of a command word (add stops at 25), for reserved words and builtins; reset by endWord
+	cmdQuoted   bool        // the word holds a backslash, quote, $ or backquote: no reserved word or plain builtin name; reset by endWord
+	tilde       string      // mTilde: the tilde prefix so far, kept only while it is a prefix of a user name; emptied when it resolves
+	sub         text        // the text of $(...) or `...` so far; emptied when one opens and when it closes
+	seek        byte        // mSeek: the closing byte sought (')', '}', a quote), '{' or '(' before a group's or subshell's first token, 'g' after its '}'; mFunc: ')' inside $(...), else 0; mSkipLine: the bad byte while its peek is pending
+	nwords      uint8       // words of this simple command so far, capped at 2; reset by endSC
+	sc          text        // assignments of the current simple command; reset by endSC
+	scAny       bool        // this simple command has a word (";" and "&" need one); reset by endSC
+	scCmd       bool        // it has a command word that starts a program (inside $(...), also a builtin that may print); reset by endSC
+	scExec      bool        // a substitution in it started a program (execNow); reset by endSC
+	scDiscard   bool        // a bad substitution happened in this simple command; reset by endSC
+	scSoft      uint8       // a command word that expands to nothing: 1 always, 2 in env0 only; reset by endSC
+	pend        text        // assignments of this line's finished simple commands with no command word, applied by flush; reset there
+	pexec       bool        // a command of this line starts a program: flush emits OpExec; reset by flush
+	pexecRule   uint8       // the rule OpExec names (rCommand or rCmdSubst), the last one set; flush does not reset it (it reads it only when pexec)
+	discard     bool        // the rest of the line is discarded at run time; reset by flush
+	lostStart   bool        // mLost: only NAME bytes since the last newline, so an = now ends a later line's key (lostStep)
+	lostName    text        // mLost: those NAME bytes; reset at a newline, at the = and at any other byte
+	nulSkip     bool        // the last byte was a deleted NUL, so a NUL now ends the file (nulByte); cleared by any other byte
+	nuls        uint16      // NUL bytes deleted so far (more than 256 refuse the file); never reset
+	pname       string      // the name being expanded, capped at maxName+1 bytes; emptied when the expansion ends
+	defs, arrs  text        // sets of the names exported so far / turned into arrays; whole file, never reset
+	dvals       text        // the exported assignments so far, as list entries, latest last; whole file, never reset
+	akey        string      // the key of the open NAME=(...); emptied by arrEnd
+	self        bool        // env1 may give this assignment its own v1_<key> (unchanged: no effect); set again at each =
+	abs1        bool        // some key may be absent from env1's effect; whole file, never reset
+	ref         bool        // ${NAME?w}: env0 exits, env1 goes on; cleared when envRefuse emits OpEnvRefuse
+	roLine      bool        // a readonly assignment failed on this line: bash discards the rest of it; reset by flush
+	idw         string      // the raw input's current identifier run, while it may be a watched name (special.go); reset by watch at a non-NAME byte
+	bi          uint8       // the builtin the current simple command runs (biNone: none so far); reset by endSC
+	ros, unsets text        // sets of the names the file made readonly / unset (and has not set since); whole file
+	biLine      bool        // readonly or unset took effect on this line; reset by flush
+	subSeek     bool        // mSeek is inside $(...): a syntax error there makes bash exit; mSeek never ends in another mode, so never reset
+	inner       bool        // this state reads a substitution's text as a script (innerRun), not the file
+	innerBI     bool        // inner only: a builtin that may print ran there, so closeSub abstains
+	commentLine bool        // only inside one Step: the line being flushed ended in a comment
+	ampJust     bool        // the last byte was an & that ended a command (afterAmp); cleared by the next byte but a continuation
+	dact        uint8       // inside a ${NAME-w} family word: what its bytes do (d*, default.go); reset by defaultEnd
+	dword       string      // that word while it is a prefix of v1_NAME, else "\xff" (bounded by pname); reset by defaultEnd
+	dflt        bool        // a ${NAME-w} that depends on the environment made this value Env; reset by endWord
+	badID       bool        // an export word whose literal byte already makes it no NAME (badIDByte, exportword.go); reset by endWord
+	joined      bool        // a NUL or a line continuation was deleted inside the word's first NAME bytes (nul.go); reset by endWord
+	cbrace      uint8       // a command word's unquoted braces so far: 1 after {, 2 after { then , or . (word); reset by endWord
 }
 
 // Builtins bash runs without starting a program (sandbox v2 leaves them
@@ -312,31 +319,7 @@ func (s *state) stepByte(b byte, out []reader.Event) []reader.Event {
 		out = s.lose(out) // env1 imports the name: see watched
 	}
 	if b == 0 {
-		// _evalfile deletes each NUL but never checks the byte after it: a second
-		// NUL in a row survives and ends the C string, so the file ends here.
-		if s.nulSkip {
-			out = s.envRefuse(s.end(out))
-			s.mode = mDead
-			return out
-		}
-		s.nulSkip = true
-		if s.nuls++; s.nuls > 256 {
-			// _evalfile refuses the file ("cannot execute binary file").
-			// shortcut: an OpExec emitted for an earlier line cannot be taken back.
-			s.mode = mDead
-			return append(out, ev(reader.OpReject, rNUL))
-		}
-		// Deleted inside a name, the NUL joins two raw identifiers into one name that
-		// env1 (wire.Env1Names reads the raw bytes) may not set: $N<NUL>M is $NM.
-		switch {
-		case s.mode == mParam:
-			s.unknown() // as a line continuation there
-		case s.mode == mBrace && (s.brace == bName || s.brace == bHashName):
-			return s.lose(out)
-		case s.mode == mName && s.name.s != "":
-			s.joined = true // a key env1 may not import: endWord
-		}
-		return out
+		return s.nulByte(out)
 	}
 	s.nulSkip = false
 	return s.step(b, out)
@@ -415,17 +398,6 @@ func isMeta(b byte) bool {
 	return false
 }
 
-// badIDByte reports a byte that, unquoted after first bytes that are all NAME
-// bytes (first: it starts the word), makes an export word no NAME and no
-// NAME=value, whatever follows: no expansion, quote removal, glob or brace can
-// take it out (setattr.def set_or_show_attributes: "not a valid identifier", and
-// export goes on with its next word). Not -, + or ~ first (options, tilde) and
-// never * ? [ { (a glob or brace could spell a NAME).
-func badIDByte(b byte, first bool) bool {
-	return b >= 0x80 || b == '\r' || strings.IndexByte(".,:/@%^!]}=", b) >= 0 ||
-		first && b >= '0' && b <= '9' || !first && (b == '-' || b == '#' || b == '~')
-}
-
 // isPlain reports bytes that, inside $(...) or `...`, can only be part of a command word.
 func isPlain(b byte) bool {
 	return isNameByte(b) || b >= 0x80 || b == '\r' || b == '-' || b == '.' || b == ',' || b == '@' || b == '%' || b == '+'
@@ -450,42 +422,22 @@ var reserved = map[string]bool{"if": true, "then": true, "else": true, "elif": t
 	"in": true, "function": true, "time": true, "coproc": true, "{": true, "}": true, "!": true,
 	"[[": true, "]]": true, "exec": true, ".": true, "command_not_found_handle": true}
 
+// step reads one byte that is not NUL: it settles what the previous byte left
+// open ($$, &, a backslash, a $), then hands the byte to its mode's handler.
 func (s *state) step(b byte, out []reader.Event) []reader.Event {
 	if s.mode == mLost {
 		return s.lostStep(b, out)
 	}
-	if s.pidJust {
-		switch {
-		case b == '{' || b == '(':
-			// bash's lexer reads $${ and $$( as $ then ${ or $(, which must close
-			// (K="$${" is a syntax error, not the pid and a brace): not modelled.
-			return s.lose(out)
-		case b == '\\' && !s.esc, b == '\n' && s.esc:
-			// a backslash, or the newline of a line continuation: the byte after
-			// it decides, as if the continuation were not there
-		default:
-			s.pidJust = false
-		}
+	if s.pidJust && s.afterPid(b) {
+		return s.lose(out)
 	}
-	if s.ampJust {
-		switch {
-		case b == '&' || b == '>':
-			return s.lose(out) // && (an AND list) and &> (a redirection): not modelled
-		case b == '\\' && !s.esc, b == '\n' && s.esc:
-			// a line continuation: the byte after it decides
-		default:
-			s.ampJust = false
-		}
+	if s.ampJust && s.afterAmp(b) {
+		return s.lose(out)
 	}
 	if s.esc {
 		s.esc = false
 		if b == '\n' {
-			if s.mode == mParam {
-				s.unknown() // the continuation joins two words into a name env1 may not set
-			}
-			if s.mode == mName && s.name.s != "" {
-				s.joined = true // A\<newline>B=v sets AB, a key env1 may not import: endWord
-			}
+			s.continuation()
 			return out // line continuation: both bytes vanish
 		}
 		return s.escaped(b, out)
@@ -498,23 +450,7 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 	case mBlank:
 		return s.blank(b, out)
 	case mName:
-		switch {
-		case isNameByte(b) && (s.name.s != "" || isNameStart(b)):
-			s.name = s.name.add(str(b))
-		case b == '=' && s.name.s != "":
-			s.wtype, s.key, s.kind, s.mode, s.tildeOK = wAssign, s.name.s, reader.Value, mWord, true
-			s.self = strings.HasPrefix(s.key, "v1_") // literal bytes could spell v1_<key>
-		case (b == '+' || b == '[') && s.name.s != "":
-			return s.lose(out)
-		case b == '\\':
-			s.esc = true // a continuation keeps the name going
-		default:
-			s.badID = s.bi == biExport && badIDByte(b, s.name.s == "")
-			if s.bi == biNone || !isMeta(b) {
-				s.toCmd() // a builtin's NAME argument ends at a meta byte; anything else is not one
-			}
-			return s.word(b, out)
-		}
+		return s.nameByte(b, out)
 	case mWord:
 		return s.word(b, out)
 	case mSQ:
@@ -524,18 +460,94 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			s.add(b, rSQuote)
 		}
 	case mDQ:
-		switch b {
-		case '"':
-			s.mode = mWord
-		case '\\':
-			s.esc = true
-		case '$':
-			s.dollar = true
-		case '`':
-			s.mode, s.ret, s.sub = mBack, mDQ, text{}
-		default:
-			s.add(b, rDQuote)
+		s.dqByte(b)
+	case mAnsi, mAnsiEsc:
+		s.ansiByte(b)
+	case mParam:
+		return s.paramByte(b, out)
+	case mBrace:
+		return s.braceByte(b, out)
+	case mParenStart, mParen, mSubNote, mSubDollar, mSubEsc:
+		return s.subByte(b, out)
+	case mBack, mBackEsc:
+		return s.backByte(b, out)
+	case mSeek:
+		return s.seekByte(b, out)
+	case mFunc:
+		return s.funcByte(b, out)
+	case mArr:
+		return s.arrByte(b, out)
+	case mArrEnd:
+		return s.arrEnd(b, out)
+	case mSkipLine:
+		return s.skipLineByte(b, out)
+	case mComment:
+		return s.commentByte(b, out)
+	case mTilde:
+		return s.tildeByte(b, out)
+	}
+	return out
+}
+
+// afterPid handles the byte after $$ (pidJust): it reports whether that byte
+// opens a construct the model does not follow. A line continuation in between
+// keeps pidJust set: the byte after it decides.
+func (s *state) afterPid(b byte) bool {
+	switch {
+	case b == '{' || b == '(':
+		// bash's lexer reads $${ and $$( as $ then ${ or $(, which must close
+		// (K="$${" is a syntax error, not the pid and a brace): not modelled.
+		return true
+	case b == '\\' && !s.esc, b == '\n' && s.esc:
+		// a backslash, or the newline of a line continuation: the byte after
+		// it decides, as if the continuation were not there
+	default:
+		s.pidJust = false
+	}
+	return false
+}
+
+// nameByte handles a byte of the word in command position while it is all NAME bytes.
+func (s *state) nameByte(b byte, out []reader.Event) []reader.Event {
+	switch {
+	case isNameByte(b) && (s.name.s != "" || isNameStart(b)):
+		s.name = s.name.add(str(b))
+	case b == '=' && s.name.s != "":
+		s.wtype, s.key, s.kind, s.mode, s.tildeOK = wAssign, s.name.s, reader.Value, mWord, true
+		s.self = strings.HasPrefix(s.key, "v1_") // literal bytes could spell v1_<key>
+	case (b == '+' || b == '[') && s.name.s != "":
+		return s.lose(out)
+	case b == '\\':
+		s.esc = true // a continuation keeps the name going
+	default:
+		s.badID = s.bi == biExport && badIDByte(b, s.name.s == "")
+		if s.bi == biNone || !isMeta(b) {
+			s.toCmd() // a builtin's NAME argument ends at a meta byte; anything else is not one
 		}
+		return s.word(b, out)
+	}
+	return out
+}
+
+// dqByte handles a byte inside double quotes.
+func (s *state) dqByte(b byte) {
+	switch b {
+	case '"':
+		s.mode = mWord
+	case '\\':
+		s.esc = true
+	case '$':
+		s.dollar = true
+	case '`':
+		s.mode, s.ret, s.sub = mBack, mDQ, text{}
+	default:
+		s.add(b, rDQuote)
+	}
+}
+
+// ansiByte handles a byte inside $'...' (mAnsi) or after a backslash there (mAnsiEsc).
+func (s *state) ansiByte(b byte) {
+	switch s.mode {
 	case mAnsi:
 		switch b {
 		case '\'':
@@ -555,19 +567,27 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 			s.add('\\', rAnsiC)
 			s.add(b, rAnsiC)
 		}
-	case mParam:
-		if isNameByte(b) {
-			s.pname = capName(s.pname, b)
-			return out
-		}
-		if b == '\\' {
-			s.esc = true
-			return out
-		}
-		s.mode = s.ret
-		return s.step(b, s.named(true, out))
-	case mBrace:
-		return s.braceByte(b, out)
+	}
+}
+
+// paramByte handles a byte after $X: more of the name, or the byte after it.
+func (s *state) paramByte(b byte, out []reader.Event) []reader.Event {
+	if isNameByte(b) {
+		s.pname = capName(s.pname, b)
+		return out
+	}
+	if b == '\\' {
+		s.esc = true
+		return out
+	}
+	s.mode = s.ret
+	return s.step(b, s.named(true, out))
+}
+
+// subByte handles a byte of $(...): just after $( (mParenStart), its text (mParen),
+// a comment there (mSubNote), a $ there (mSubDollar) or a backslash (mSubEsc).
+func (s *state) subByte(b byte, out []reader.Event) []reader.Event {
+	switch s.mode {
 	case mParenStart:
 		if b == '(' {
 			return s.lose(out) // $(( arithmetic
@@ -639,6 +659,13 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		}
 		s.mode, s.seek = mSeek, ')'
 		return s.step(b, out)
+	}
+	return out
+}
+
+// backByte handles a byte of `...` (mBack) or the byte after a backslash there (mBackEsc).
+func (s *state) backByte(b byte, out []reader.Event) []reader.Event {
+	switch s.mode {
 	case mBack:
 		switch b {
 		case '`':
@@ -656,82 +683,92 @@ func (s *state) step(b byte, out []reader.Event) []reader.Event {
 		} else {
 			s.sub = s.sub.add("\\" + str(b))
 		}
-	case mSeek:
-		switch s.seek {
-		case '{', '(': // the first token of a group or of a subshell
-			switch {
-			case isBlank(b) || b == '\n':
-				return out
-			case b == ';' || s.seek == '{' && (b == '&' || b == '|'):
-				return s.seekError(out) // "{ ;", "( ;": a list needs a command first
-			case b == '}':
-				s.seek = 'g' // a reserved word, if a blank or an operator follows
-				return out
-			case b == '(' && s.seek == '{':
-				s.seek = '(' // a subshell in the group
-				return out
-			}
-			if s.seek == '{' {
-				s.seek = '}'
-			} else {
-				s.seek = ')'
-			}
-		case 'g':
-			if isMeta(b) {
-				return s.seekError(out) // "{ }", "( }"
-			}
-			return s.lose(out)
-		}
-		if b == s.seek || b == '(' || b == ')' {
-			return s.lose(out)
-		}
-	case mFunc:
+	}
+	return out
+}
+
+// seekByte handles a byte while seeking the end of a construct the model does not parse (s.seek).
+func (s *state) seekByte(b byte, out []reader.Event) []reader.Event {
+	switch s.seek {
+	case '{', '(': // the first token of a group or of a subshell
 		switch {
-		case isBlank(b):
-		case b == '\\':
-			s.esc = true
-		case b == ')':
-			return s.lose(out) // a function definition
-		case s.seek == ')' && (b == '\'' || b == '"' || b == '`'):
-			// The next token is quoted: bash reads it whole first, so only an end
-			// of file inside it is certain (an EOF error, not an exit).
-			s.mode, s.seek = mSeek, b
-		case s.seek == ')':
-			return s.comsubExit(out)
-		default:
-			return s.syntax(out) // function_def: WORD '(' ')'
-		}
-	case mArr:
-		return s.arrByte(b, out)
-	case mArrEnd:
-		return s.arrEnd(b, out)
-	case mSkipLine:
-		// jump_to_top_level(DISCARD) drops the rest of shell_getc's physical line,
-		// so a backslash there continues nothing. But read_token peeked at the byte
-		// after the bad ( or ; (after ";;" once more), and a backslash-newline at
-		// that peek had already pulled the next line in: that line goes too.
-		switch {
-		case s.seek == 0:
-		case b == '\\':
-			s.esc = true // a newline next: continuation, peek again; else escaped ends the peek
+		case isBlank(b) || b == '\n':
 			return out
-		case b == ';' && s.seek == ';':
-			s.seek = ':' // ";;": one more peek, for ";;&"
-		default:
-			s.seek = 0
+		case b == ';' || s.seek == '{' && (b == '&' || b == '|'):
+			return s.seekError(out) // "{ ;", "( ;": a list needs a command first
+		case b == '}':
+			s.seek = 'g' // a reserved word, if a blank or an operator follows
+			return out
+		case b == '(' && s.seek == '{':
+			s.seek = '(' // a subshell in the group
+			return out
 		}
-		if b == '\n' {
-			s.mode = mBlank
+		if s.seek == '{' {
+			s.seek = '}'
+		} else {
+			s.seek = ')'
 		}
-	case mComment:
-		if b == '\n' && s.wtype == wElem {
-			s.mode = mArr // a comment inside NAME=(...)
-		} else if b == '\n' {
-			s.mode, s.commentLine = mBlank, true
-			return s.blank(b, out)
+	case 'g':
+		if isMeta(b) {
+			return s.seekError(out) // "{ }", "( }"
 		}
-	case mTilde:
-		return s.tildeByte(b, out)
+		return s.lose(out)
+	}
+	if b == s.seek || b == '(' || b == ')' {
+		return s.lose(out)
+	}
+	return out
+}
+
+// funcByte handles a byte after NAME ( in command position: only ")" may follow.
+func (s *state) funcByte(b byte, out []reader.Event) []reader.Event {
+	switch {
+	case isBlank(b):
+	case b == '\\':
+		s.esc = true
+	case b == ')':
+		return s.lose(out) // a function definition
+	case s.seek == ')' && (b == '\'' || b == '"' || b == '`'):
+		// The next token is quoted: bash reads it whole first, so only an end
+		// of file inside it is certain (an EOF error, not an exit).
+		s.mode, s.seek = mSeek, b
+	case s.seek == ')':
+		return s.comsubExit(out)
+	default:
+		return s.syntax(out) // function_def: WORD '(' ')'
+	}
+	return out
+}
+
+// skipLineByte handles a byte of the rest of a line dropped after an error in NAME=(...).
+func (s *state) skipLineByte(b byte, out []reader.Event) []reader.Event {
+	// jump_to_top_level(DISCARD) drops the rest of shell_getc's physical line,
+	// so a backslash there continues nothing. But read_token peeked at the byte
+	// after the bad ( or ; (after ";;" once more), and a backslash-newline at
+	// that peek had already pulled the next line in: that line goes too.
+	switch {
+	case s.seek == 0:
+	case b == '\\':
+		s.esc = true // a newline next: continuation, peek again; else escaped ends the peek
+		return out
+	case b == ';' && s.seek == ';':
+		s.seek = ':' // ";;": one more peek, for ";;&"
+	default:
+		s.seek = 0
+	}
+	if b == '\n' {
+		s.mode = mBlank
+	}
+	return out
+}
+
+// commentByte handles a byte of a comment: a newline ends it.
+func (s *state) commentByte(b byte, out []reader.Event) []reader.Event {
+	if b == '\n' && s.wtype == wElem {
+		s.mode = mArr // a comment inside NAME=(...)
+	} else if b == '\n' {
+		s.mode, s.commentLine = mBlank, true
+		return s.blank(b, out)
 	}
 	return out
 }
@@ -1062,20 +1099,7 @@ func (s *state) braceByte(b byte, out []reader.Event) []reader.Event {
 			return s.lose(out)
 		}
 	case bDef:
-		switch {
-		case b == '}':
-			s.defaultEnd()
-		case !isDefaultByte(b):
-			return s.lose(out) // quotes, expansions, ~, blanks, braces, operators: not modelled
-		case s.dact == dUse:
-			s.add(b, rDefault)
-		case s.dact == dEnvMinus || s.dact == dEnvPlus:
-			if w := s.dword + str(b); s.dword != idOther && strings.HasPrefix("v1_"+s.pname, w) {
-				s.dword = w
-			} else {
-				s.dword = idOther
-			}
-		}
+		return s.defaultByte(b, out)
 	case bReq:
 		switch {
 		case b == '}':
@@ -1117,91 +1141,6 @@ func (s *state) required(out []reader.Event) []reader.Event {
 	s.envWhy(xFull, rRequired) // env1: a value, never empty
 	s.ref, s.mode = true, s.ret
 	return out
-}
-
-// defaultOp starts the word of ${NAME-w} (plus false) or ${NAME+w}; the colon
-// forms treat an empty value as unset (subst.c parameter_brace_expand_rhs).
-// Only a value word is modelled. NAME's state decides here what the word's
-// bytes do: a name the file set gives its value; one it unset, or bash's fixed
-// text (refExact), is the same in both envs; any other is unset in env0 and
-// v1_NAME in env1 (defaultEnd). Other variables bash sets itself: outside.
-func (s *state) defaultOp(plus, colon bool, out []reader.Event) []reader.Event {
-	n := s.pname
-	s.brace, s.dact = bDef, dSkip
-	switch {
-	case special(n) && !s.isSet(n) && refExact[n] == "" || len(n) > maxName:
-		return s.lose(out)
-	case s.wtype == wArg:
-		return out // an argument of a command or of echo: its text does not matter
-	case s.badID && (s.ret == mDQ || !s.isSet(n) && !special(n) || s.noSplit(n)):
-		return out // export's invalid word: quoted, or w, v1_NAME and the value hold no blank to split at
-	case s.wtype == wCmd && s.lit:
-		s.unknown() // a command word with literal bytes runs whatever its text (endWord)
-		return out
-	case s.wtype != wAssign:
-		return s.lose(out)
-	case s.isSet(n):
-		v, ok := s.fileVal(n)
-		if !ok || s.bi != biNone && holds(s.sc.s, n) {
-			s.unknown() // not exact, or a builtin's word, expanded before its assignments
-			return out
-		}
-		s.useOrValue(plus, !colon || v != "", v, rParam)
-	case s.unsetNow(n):
-		s.useOrValue(plus, false, "", rParam) // unset in env1 too
-	case refExact[n] != "":
-		s.useOrValue(plus, true, refExact[n], rSpecial) // set in both, never empty
-	case plus:
-		s.dact = dEnvPlus
-	default:
-		s.dact = dEnvMinus
-	}
-	return out
-}
-
-// useOrValue: + gives the word when NAME counts as set, else nothing; - gives
-// NAME's value v when it counts as set, else the word.
-func (s *state) useOrValue(plus, set bool, v string, rule uint8) {
-	s.dact = dSkip
-	if plus == set {
-		s.dact = dUse
-	}
-	if !plus && set {
-		for i := 0; i < len(v); i++ {
-			s.add(v[i], rule)
-		}
-	}
-}
-
-// defaultEnd closes a ${NAME-w} family expansion. For a NAME the file did not
-// set, the two envs give different text unless the word is exactly v1_NAME (-)
-// or empty (+). The value is then Env only while no other part of it depends
-// on the environment (dflt, envWhy): two such parts could spell the same text
-// in both envs (${N-v1_Nx}${N+x}), so a second one makes it Unknown.
-func (s *state) defaultEnd() {
-	same := s.dact == dEnvMinus && s.dword == "v1_"+s.pname || s.dact == dEnvPlus && s.dword == ""
-	switch {
-	case s.dact == dUse || s.dact == dSkip:
-	case same:
-		for i := 0; i < len(s.dword); i++ {
-			s.add(s.dword[i], rDefault)
-		}
-	case s.kind == reader.Env:
-		s.unknown()
-	default:
-		// self: env1's text may spell v1_<key>, so the key is unchanged there (endWord).
-		self := s.dact == dEnvPlus || strings.HasPrefix("v1_"+s.key, s.val.s+"v1_"+s.pname)
-		s.envWhy(xVar, rDefault)
-		s.dflt, s.self = true, s.self || self
-	}
-	s.exp |= xFull
-	s.mode, s.pname, s.dact, s.dword = s.ret, "", 0, ""
-}
-
-// isDefaultByte reports the bytes a ${NAME-w} word may hold in the model:
-// literal there, never expanded, split or opening a nested construct.
-func isDefaultByte(b byte) bool {
-	return isNameByte(b) || b >= 0x80 || strings.IndexByte(".:/-,@%+=#", b) >= 0
 }
 
 // named finishes the expansion of s.pname ($NAME, ${NAME}; ${#NAME} when
@@ -1297,13 +1236,6 @@ func (s *state) fileVal(name string) (string, bool) {
 	}
 	kind, val, ok := lookup(s.dvals, name)
 	return val, ok && kind == reader.Value
-}
-
-// noSplit reports whether $name, unquoted in export's invalid word, stays one
-// word: the file set it, before this command, to an exact value with no blank.
-func (s *state) noSplit(name string) bool {
-	v, ok := s.fileVal(name)
-	return ok && !holds(s.sc.s, name) && !strings.ContainsAny(v, " \t\n")
 }
 
 // isSet reports whether the file has set name so far (this line included).
@@ -1524,7 +1456,7 @@ func (s *state) endWord(out []reader.Event) []reader.Event {
 			s.pexecRule = rCommand
 		}
 	case wAssign:
-		if s.joined && (assignClass[s.key] != aPlain || s.kind == reader.Value && s.val.s == "v1_"+s.key || s.kind == reader.Env && s.self) {
+		if s.joinedNeedsEnv1() {
 			return s.lose(out) // a reading that holds only if env1 imports the key, joined over a NUL or a continuation
 		}
 		if s.bi == biUnset || s.bi != biNone && (assignClass[s.key] != aPlain || inSet(s.ros, s.key)) {
@@ -1675,25 +1607,6 @@ func (s *state) endSC() {
 		}
 	}
 	s.sc, s.scAny, s.scCmd, s.scExec, s.scDiscard, s.scSoft, s.nwords, s.bi = text{}, false, false, false, false, 0, 0, biNone
-}
-
-// background ends a simple command at an unquoted & (parse.y simple_list1):
-// bash runs it in a forked subshell, so none of its assignments reach this
-// shell, while a program it starts still counts (the worker waits for the job).
-// The rest of the line is the next command. & with no command before it is a
-// syntax error. Outside: a bad substitution, ${NAME?w}, a readonly error and
-// readonly or unset, whose effects the model applies before the line ends.
-func (s *state) background(out []reader.Event) []reader.Event {
-	switch {
-	case !s.scAny:
-		return s.syntax(out)
-	case s.scDiscard || s.ref || s.roLine || s.bi == biReadonly || s.bi == biUnset:
-		return s.lose(out)
-	}
-	s.sc = text{}
-	s.endSC()
-	s.ampJust = true
-	return out
 }
 
 // flush runs the finished command line: its assignments and commands take effect.

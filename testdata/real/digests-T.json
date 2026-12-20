@@ -4,48 +4,48 @@
     "chunk": 0,
     "reader": "python-dotenv",
     "cases": 2000,
-    "sha256": "cebae0fb4df2cc1b56c9e6a75ca30200937f3c6f656cac2cb793aa1b92504dde"
+    "sha256": "47358b47a8f97a4cc77a02e5bb5fcb6ab8b597fdae3538fc31a5fa93ae202344"
   },
   {
     "family": "T",
     "chunk": 0,
     "reader": "npm-dotenv",
     "cases": 2000,
-    "sha256": "839ad71ce61bd1b7b37ed35c7924f058fc4bbcc83f069d38832d84cc069adc57"
+    "sha256": "92566db26a7be12977134fefed1a0b05d46c5499ffe2ff5391ee9226d1ec58d0"
   },
   {
     "family": "T",
     "chunk": 0,
     "reader": "node-env-file",
     "cases": 2000,
-    "sha256": "6683c83396c5e94a1a31685d54d7bdb03e8437482540ecd022674afcfccf1c8c"
+    "sha256": "c74655f5b98006d4a07cb35ab08dd2f60932d8eaf7a70ae023643487c7e606dc"
   },
   {
     "family": "T",
     "chunk": 0,
     "reader": "compose",
     "cases": 2000,
-    "sha256": "304e284e70204c5f6964ec91cbbdd4f534d2f9405f1c9b157f6c6a303d4c9c69"
+    "sha256": "1df5f4c010e5f46e32ece74bcd40ddce272ddf856a0e09db7ad29a09a3f50632"
   },
   {
     "family": "T",
     "chunk": 0,
     "reader": "docker-run",
     "cases": 2000,
-    "sha256": "238e20210577edbcc9296e800409339b4159dc99b81ad4dcdfcbe8cc1ce79371"
+    "sha256": "c31e6e6c9b807a3eb4c0a9ce6368ec5cf7443b5b0405e949e1722369ff5f151f"
   },
   {
     "family": "T",
     "chunk": 0,
     "reader": "bash",
     "cases": 2000,
-    "sha256": "7d0aa4bca0ccd601333b2b9af6b0af06db5caebb207a652088f59bb7059d1906"
+    "sha256": "d6d72fba69c7ee5e1c801baeda2decf267c7a2a8e95f67f41229a7b1fc519a35"
   },
   {
     "family": "T",
     "chunk": 0,
     "reader": "systemd",
     "cases": 2000,
-    "sha256": "00f9272a3debb8be516b0329e2c2918fdc0eada79ee68cde9a51c1518a727471"
+    "sha256": "ec9bf38e279b9b2850c22b36ac890180277c851e1d958e79b99011ebe8d0ff25"
   }
 ]

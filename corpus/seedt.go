@@ -9,4 +9,4 @@ package corpus
 // internal/claims TestFamilyTSeed fails when that code changes, so T is
 // always files no change to it can have looked at: a change gives a new
 // seed, new files, and a new recording.
-const SeedT = 0xa5bef9f4900380db
+const SeedT = 0x9c444d8340225891

@@ -33,6 +33,7 @@ const (
 	ruleRequired     reader.RuleID = "compose/var-required"
 	ruleNested       reader.RuleID = "compose/var-nested"
 	ruleFold         reader.RuleID = "compose/var-fold"
+	ruleOctalName    reader.RuleID = "compose/var-octal-name"
 	ruleInvalid      reader.RuleID = "compose/invalid-template"
 )
 
@@ -60,8 +61,9 @@ func init() {
 		reader.Rule{ID: ruleDefault, Text: "${NAME-default} and ${NAME:-default} give the variable when set, so the value depends on the environment.", Source: src + "template/template.go#L323-L341"},
 		reader.Rule{ID: ruleAlt, Text: "${NAME+alt} and ${NAME:+alt} give alt only when the variable is set, so a non-empty alt depends on the environment.", Source: src + "template/template.go#L303-L321"},
 		reader.Rule{ID: ruleAltDef, Text: "${NAME+alt} after earlier assignments may be decided by the file itself; the model does not track earlier values and abstains.", Source: src + "template/template.go#L303-L321"},
-		reader.Rule{ID: ruleRequired, Text: "${NAME?err} and ${NAME:?err} refuse the file when the variable is missing (or empty, with ':') and pass it when set, so the whole file depends on the environment; after an earlier assignment the model abstains.", Source: src + "template/template.go#L343-L360"},
+		reader.Rule{ID: ruleRequired, Text: "${NAME?err} and ${NAME:?err} refuse the file when the variable is missing (or empty, with ':') and pass it when set, so the whole file depends on the environment; after an earlier assignment with ':', or in a part of a value the model does not follow, it abstains on the whole file.", Source: src + "template/template.go#L343-L360"},
 		reader.Rule{ID: ruleNested, Text: "A '{' inside a default or alternate is matched by brace counting that skips a byte; the model abstains.", Source: src + "template/template.go#L255-L270"},
+		reader.Rule{ID: ruleOctalName, Text: "In double quotes escapes are expanded before interpolation, so an octal escape that gives a letter, digit or _ can build a variable name that is no word of the file; the model abstains.", Source: src + "dotenv/parser.go#L194-L202"},
 		reader.Rule{ID: ruleFold, Text: "Case-insensitive name matching also accepts the non-ASCII letters U+017F and U+212A; the model abstains near them.", Source: src + "template/template.go#L39-L50"},
 		reader.Rule{ID: ruleInvalid, Text: "${ without a valid name, operator and closing brace on the same line refuses the whole file.", Source: src + "template/template.go#L189-L191"},
 	)
