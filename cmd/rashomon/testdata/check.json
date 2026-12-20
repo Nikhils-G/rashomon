@@ -35,8 +35,9 @@
   },
   "keys": [
     {
-      "key": "BARE",
-      "key_b64": "QkFSRQ==",
+      "key_in_value": true,
+      "key_len": 4,
+      "key_fp": "2faf59",
       "verdict": "matches",
       "readings": [
         {

@@ -15,6 +15,7 @@ import (
 	"github.com/Nikhils-G/rashomon/certcheck"
 	"github.com/Nikhils-G/rashomon/explain"
 	"github.com/Nikhils-G/rashomon/fix"
+	"github.com/Nikhils-G/rashomon/internal/mask"
 	"github.com/Nikhils-G/rashomon/prove"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/report"
@@ -48,6 +49,10 @@ func toJSON(v any) string {
 func check(src []byte, name string) string {
 	rep := report.Build(src, reader.All())
 	rep.Path = name
+	hidden := mask.Names(src) // as rashomon check marks them
+	for i := range rep.Keys {
+		rep.Keys[i].InValue = rep.Keys[i].InValue || hidden[rep.Keys[i].Key]
+	}
 	var b bytes.Buffer
 	if err := report.WriteJSON(&b, rep, report.Options{ShowValues: true}); err != nil {
 		return errJSON(err)
@@ -338,7 +343,7 @@ func fixFile(src []byte, optsJSON string, splitFiles bool) string {
 	}
 	// A key name that may be bytes of a secret (report.Row.InValue) is masked
 	// in the problem and reason texts; the page masks it in its key lists.
-	hidden := report.Build(src, reader.All()).InValueKeys()
+	hidden := mask.Names(src)
 	mask := &report.Options{}
 	keyName := func(k string) string { return mask.KeyLabel(k, hidden[k]) }
 	res, err := fix.Fix(src, fix.Options{Truth: asM, Readers: ms, Split: splitFiles, Limits: prove.Limits{MaxStates: fixMaxStates}, KeyName: keyName})

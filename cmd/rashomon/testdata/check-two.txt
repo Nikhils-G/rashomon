@@ -4,7 +4,7 @@ values: hidden; len is the length in bytes, fp matches equal values in this outp
 
 file: matches
   reads it  python-dotenv systemd
-BARE: matches
+key len=4 fp=2faf59: matches
   no value  python-dotenv systemd
 CMD: matches
   value len=10 fp=c1a36a  python-dotenv systemd

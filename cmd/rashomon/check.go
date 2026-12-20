@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Nikhils-G/rashomon/internal/mask"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/report"
 )
@@ -68,13 +69,11 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 
 	rep := report.Build(src, ms)
-	if len(ms) < len(reader.All()) {
-		// Which names may be bytes of a secret is decided over every reader, as
-		// for fix and split: leaving a reader out may not unmask one.
-		hidden := report.Build(src, reader.All()).InValueKeys()
-		for i := range rep.Keys {
-			rep.Keys[i].InValue = rep.Keys[i].InValue || hidden[rep.Keys[i].Key]
-		}
+	// Which names may be bytes of a secret is decided over every reader, as
+	// for fix and split: leaving a reader out may not unmask one (internal/mask).
+	hidden := mask.Names(src)
+	for i := range rep.Keys {
+		rep.Keys[i].InValue = rep.Keys[i].InValue || hidden[rep.Keys[i].Key]
 	}
 	rep.Path = path
 	opts := report.Options{ShowValues: *show, FPKey: newFPKey()}

@@ -5,7 +5,7 @@ values: hidden; len is the length in bytes, fp matches equal values in this outp
 file: differs
   reads it        python-dotenv npm-dotenv node-env-file compose docker-run systemd
   runs a command  bash
-BARE: matches
+key len=4 fp=2faf59: matches
   no value  python-dotenv npm-dotenv node-env-file compose docker-run bash systemd
 CMD: differs
   value len=10 fp=c1a36a  python-dotenv npm-dotenv node-env-file compose docker-run systemd

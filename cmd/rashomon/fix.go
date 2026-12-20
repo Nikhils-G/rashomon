@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Nikhils-G/rashomon/fix"
+	"github.com/Nikhils-G/rashomon/internal/mask"
 	"github.com/Nikhils-G/rashomon/prove"
 	"github.com/Nikhils-G/rashomon/reader"
 	"github.com/Nikhils-G/rashomon/realrun"
@@ -64,7 +65,7 @@ type fixInput struct {
 // (report.Row.InValue) is decided over every registered reader, whatever
 // --for says, so leaving a reader out cannot unmask one.
 func keyNamer(src []byte, show bool, fpKey []byte) func(string) string {
-	hidden := report.Build(src, reader.All()).InValueKeys()
+	hidden := mask.Names(src)
 	o := &report.Options{ShowValues: show, FPKey: fpKey}
 	return func(k string) string { return o.KeyLabel(k, hidden[k]) }
 }

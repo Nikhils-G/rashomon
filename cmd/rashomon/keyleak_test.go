@@ -46,3 +46,36 @@ func TestKeyNamesInsideValuesMasked(t *testing.T) {
 		t.Errorf("an ordinary key was masked:\n%s", out)
 	}
 }
+
+// TestPEMBodyMasked: the body of an unquoted multi-line PEM key is cut at the
+// first line by every reader, so its lines read as key names of their own;
+// none is printed without --show-values, including a last line that ends in
+// "=" padding, which readers give a value (internal/mask).
+func TestPEMBodyMasked(t *testing.T) {
+	realModels(t)
+	newFPKey = report.NewFPKey
+	body := []string{"MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj", "MzEfYyjiWA4R4/M2bS1GB4t7NXp98C3SC6dVMvDuictGeurT8jNbvJZHtCSuYEvu", "Kj8mQzLpX2vN4cR7tWb9"}
+	p := write(t, "pem.env", "APP=web\nPRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n"+body[0]+"\n"+body[1]+"\n"+body[2]+"==\n-----END PRIVATE KEY-----\nPORT=8080\n")
+	runs := [][]string{
+		{"check", p}, {"check", "--json", p}, {"check", "--readers", "python-dotenv", p},
+		{"fix", p, "--as", "python-dotenv", "--dry-run", "--timeout", "5s"},
+		{"split", p, "--as", "python-dotenv", "--timeout", "5s"},
+	}
+	for _, args := range runs {
+		out, errOut, _ := runCLI(args...)
+		for _, s := range body {
+			for _, form := range leaks(s) {
+				if strings.Contains(out+errOut, form) {
+					t.Errorf("%v: output holds %q:\n%s%s", args, form, out, errOut)
+				}
+			}
+		}
+	}
+	out, _, _ := runCLI("check", p)
+	if !strings.Contains(out, "\nAPP: ") || !strings.Contains(out, "\nPORT: ") || !strings.Contains(out, "\nPRIVATE_KEY: ") {
+		t.Errorf("an ordinary key was masked:\n%s", out)
+	}
+	if out, _, _ := runCLI("check", "--show-values", p); !strings.Contains(out, body[0]) || !strings.Contains(out, body[2]) {
+		t.Errorf("--show-values does not print the body lines:\n%s", out)
+	}
+}
