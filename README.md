@@ -4,7 +4,7 @@
 
 Code Olympics Winter 2026, Precision lane. Go, standard library only in the root module. Test command: `go test ./...` (offline).
 
-**Live page:** http://188.245.251.229/rashomon/ (one HTML file; it makes no network request after it loads). Its npm dotenv, compose and docker run columns run the real upstream parser code in the page (npm dotenv 18.0.10 `parse()`, compose-go v2.9.1, and docker/cli v29.1.3 `pkg/kvfile` with runc's NUL check, compiled to WebAssembly), next to our model of each, and a badge says whether the two agree; the python-dotenv, node --env-file, bash and systemd columns are our models only. Its explain panel is `rashomon explain` in the page: each reader's rule text and upstream permalink.
+**Live page:** https://188.245.251.229/rashomon/ (one HTML file, served over HTTPS with an IP certificate, compressed, with the same Content-Security-Policy as a header; it makes no network request after it loads). Its npm dotenv, compose and docker run columns run the real upstream parser code in the page (npm dotenv 18.0.10 `parse()`, compose-go v2.9.1, and docker/cli v29.1.3 `pkg/kvfile` with runc's NUL check, compiled to WebAssembly), next to our model of each, and a badge says whether the two agree; the python-dotenv, node --env-file, bash and systemd columns are our models only. Its explain panel is `rashomon explain` in the page: each reader's rule text and upstream permalink.
 
 ## The judge path (a few minutes)
 
