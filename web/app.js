@@ -280,8 +280,8 @@ function renderEvidence(l) {
   if (l.familyA === undefined) return "";
   const n = (x) => Number(x).toLocaleString("en-US");
   return "<li>All <strong>" + n(l.familyA) + "</strong> values of up to five hostile characters, each read by all seven real programs: the models disagree with <strong>" + n(l.allMismatches) + "</strong> readings.</li>" +
-    "<li><strong>" + n(l.proverRead) + "</strong> lines the prover found, read back by the real programs: <strong>" + n(l.proverDiffer) + "</strong> differ.</li>" +
-    "<li>Every <em>impossible</em> answer comes with a certificate that an independent checker re-verifies.</li>";
+    "<li>On a sample, <strong>" + n(l.proverRead) + "</strong> lines the prover found were read back by the real programs: <strong>" + n(l.proverDiffer) + "</strong> differ.</li>" +
+    "<li>An <em>impossible</em> answer, which holds under our models of the readers, comes with a certificate that a checker independent of the search re-verifies.</li>";
 }
 
 // A column shows its reader's own mismatches (l.mismatched, web/assemble.cjs), else the total for all readers.

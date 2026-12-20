@@ -516,7 +516,10 @@ func wiring(name, path string) string {
 		// https://github.com/theskumar/python-dotenv/blob/v1.2.4/src/dotenv/main.py#L388-L472
 		return `dotenv.load_dotenv("` + report.Escape(path) + `", override=True)`
 	case "npm-dotenv":
-		return `require("dotenv").config({ path: "` + report.Escape(path) + `" })`
+		// config() also keeps a variable the environment already has unless
+		// override is true; override gives the modelled parse() values:
+		// https://github.com/motdotla/dotenv/blob/v18.0.10/lib/main.js
+		return `require("dotenv").config({ path: "` + report.Escape(path) + `", override: true })`
 	case "node-env-file":
 		return "node --env-file=" + shellWord(path) + " app.js"
 	case "compose":

@@ -1,1 +1,1 @@
-a braced reference in single quotes: bash and compose keep it literal, python-dotenv interpolates it per its source (question 1)
+a braced reference in single quotes: bash and compose keep it literal, python-dotenv interpolates it per its source

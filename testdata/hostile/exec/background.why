@@ -1,1 +1,1 @@
-a trailing &: bash runs the assignment in a background subshell, so A may be lost (bash question 2)
+a trailing &: bash runs the assignment in a background subshell, so A may be lost

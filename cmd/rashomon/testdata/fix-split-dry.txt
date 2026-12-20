@@ -13,7 +13,7 @@ file ../../demo.env: python-dotenv npm-dotenv node-env-file compose bash systemd
   model read-back: every reader reads every key as intended
   wire it in:
     python-dotenv  dotenv.load_dotenv("../../demo.env", override=True)
-    npm-dotenv     require("dotenv").config({ path: "../../demo.env" })
+    npm-dotenv     require("dotenv").config({ path: "../../demo.env", override: true })
     node-env-file  node --env-file=../../demo.env app.js
     compose        env_file: ../../demo.env
     bash           set -a; . ../../demo.env; set +a

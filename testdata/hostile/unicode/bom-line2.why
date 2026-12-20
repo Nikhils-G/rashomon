@@ -1,1 +1,1 @@
-a BOM at the start of line 2: docker run strips only line 1 (question 4)
+a BOM at the start of line 2: docker run strips only line 1

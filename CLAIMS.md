@@ -6,7 +6,7 @@ Every claim README.md makes is a row here: an id, the claim in one sentence, the
 - **fact**: a statement without a number, checked by the named test.
 - **pending**: not measured yet. A pending claim has no value in `ledger.json`, and README.md must not state a number for it.
 
-`go test ./internal/claims` (TestClaims) fails if a README number differs from `ledger.json`, if a README marker names a pending or unknown claim, if a number or fact row names no test or a test that does not exist, or if a test tagged `// claim: ID` has no row naming it. `go test ./internal/claims/ledgercheck` (TestLedgerCurrent, in its own package because it replays every real reading and takes about 4 minutes on one core) fails if `ledger.json` is not what `cmd/ledger` measures now.
+`go test ./internal/claims` (TestClaims) fails if a README number differs from `ledger.json`, if a README marker names a pending or unknown claim, if a number or fact row names no test or a test that does not exist, or if a test tagged `// claim: ID` has no row naming it. `go test ./internal/claims/ledgercheck` (TestLedgerCurrent, in its own package because it replays every real reading and takes about 5 minutes on one CPU, up to 8 on a busy one) fails if `ledger.json` is not what `cmd/ledger` measures now.
 
 | id | kind | claim | measured by | checked by |
 |---|---|---|---|---|

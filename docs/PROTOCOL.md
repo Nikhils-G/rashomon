@@ -129,7 +129,7 @@ The driver runs every family twice (`-twice`; for A values of length 5 a spread 
 
 Sandbox v2 removes the cause. Its env1 worker (`oracle/sh2/worker`, `burnPids`) starts and reaps 64 throwaway processes after each slot's baseline run, more than the few ids the Go runtime's own threads may take in one run and not the other, and one more before every env1 case, so the gap only grows. Every env1 shell then gets a process id other than the one the same case gets in env0, and a value holding `$$` reads as `e` in a single pass too. The throwaway processes are `/bin/true`, started by the worker itself, outside the exec blocker; no case content runs in them.
 
-`tools/dollar5` then read every length-5 case holding `$$` again with sandbox v2 (30,782 cases, each in env0 and env1, twice, folded with the run-twice rule; none quarantined), replaced bash's reading in the 198 cases where it changed, and recomputed the 72 per-reader digests of the chunks it touched. The committed `testdata/real/digests-A.json` holds the corrected readings; the ledger fragments keep the counts taken at record time.
+`tools/dollar5` then read every length-5 case holding `$$` again with sandbox v2 (30,782 cases of the length-5 ranges: 30,781 of length 5 and `~~$$` of length 4, each in env0 and env1, twice, folded with the run-twice rule; none quarantined), replaced bash's reading in the 198 cases where it changed, and recomputed the 72 per-reader digests of the chunks it touched. The committed `testdata/real/digests-A.json` holds the corrected readings; the ledger fragments keep the counts taken at record time.
 
 ## Comparing a model with the records
 
