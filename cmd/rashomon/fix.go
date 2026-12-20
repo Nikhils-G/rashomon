@@ -25,7 +25,7 @@ import (
 	"github.com/Nikhils-G/rashomon/split"
 )
 
-const fixUsage = `usage: rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--force] [--real] [--harness DIR] [--show-values] [--timeout D] [--max-bytes N] [--lf]
+const fixUsage = `usage: rashomon fix FILE --as READER [--for a,b,...] [--split] [--write|--stdout|--dry-run] [--force] [--real] [--harness DIR|--harness-dir DIR] [--show-values] [--timeout D] [--max-bytes N] [--lf]
 exit: 0 every key fixed (NO_INTENT ones left alone) and read back, 1 not fixable (an IMPOSSIBLE key
 without --split, a failed read-back, or a --real mismatch), 2 unreadable
 input or a file not written, 3 over --max-bytes, 4 usage error, 5 some key
@@ -145,6 +145,7 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	dry := fl.Bool("dry-run", false, "only report what would be written (the default)")
 	real := fl.Bool("real", false, "also read every file back with the real programs available here")
 	harness := fl.String("harness", "", "absolute path of the harness scripts for --real, not writable by other users (default: oracle/harness of the checkout this binary was built from)")
+	fl.StringVar(harness, "harness-dir", "", "the same as --harness, the name spot uses")
 	show := fl.Bool("show-values", false, "print the new lines, escaped (default: length and fingerprint only)")
 	in, code := loadFix("fix", fixUsage, fl, args, splitFiles, stderr)
 	if code >= 0 {

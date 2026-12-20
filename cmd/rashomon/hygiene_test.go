@@ -197,6 +197,7 @@ func TestPlantedHarnessNeverRuns(t *testing.T) {
 	try("no known checkout", "does not know the checkout", fixArgs...)
 	try("no known checkout", "does not know the checkout", "spot", "--n", "1")
 	try("relative --harness", "not an absolute path", append(fixArgs, "--harness", "oracle/harness")...)
+	try("relative --harness-dir", "not an absolute path", append(fixArgs, "--harness-dir", "oracle/harness")...) // spot's name for the same flag
 	try("relative --harness-dir", "not an absolute path", "spot", "--repo", dir, "--harness-dir", "oracle/harness")
 
 	h := filepath.Join(dir, "oracle", "harness")
