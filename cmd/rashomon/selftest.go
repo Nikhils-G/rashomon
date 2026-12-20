@@ -14,6 +14,7 @@ import (
 )
 
 const selftestUsage = `usage: rashomon selftest
+exit: 0 no model disagrees with a real reading, 1 one does, 2 the embedded copy is unreadable, 4 usage
 `
 
 func runSelftest(args []string, stdout, stderr io.Writer) int {

@@ -15,6 +15,8 @@ const path = require("path");
 const { spawn } = require("child_process");
 
 const [browser, page, scratch, shot] = process.argv.slice(2);
+// A page over the network gets 60 s per load (it is about 2 MB); a local file 10 s.
+const waits = page.startsWith("http") ? 600 : 100;
 const profile = fs.mkdtempSync(path.join(scratch, "profile-"));
 const proc = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,7 +25,7 @@ const done = (code, msg) => {
   proc.kill();
   process.exit(code);
 };
-setTimeout(() => done(1, "FAIL timeout"), 60000);
+setTimeout(() => done(1, "FAIL timeout"), page.startsWith("http") ? 240000 : 60000); // the page loads twice more below
 
 (async () => {
   let port;
@@ -56,7 +58,7 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   const url = page.startsWith("http") ? page : "file://" + path.resolve(page);
   await send("Page.navigate", { url });
   let status = "";
-  for (let i = 0; i < 100 && !/^ready/.test(status); i++) {
+  for (let i = 0; i < waits && !/^ready/.test(status); i++) {
     await sleep(100);
     status = (await evaluate("document.getElementById('status') && document.getElementById('status').textContent")) || "";
   }
@@ -145,10 +147,10 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
     source: "(() => { const run = WebAssembly.instantiate.bind(WebAssembly); WebAssembly.instantiate = (...a) => new Promise((r) => setTimeout(r, 2000)).then(() => run(...a)); })()",
   });
   await send("Page.navigate", { url });
-  for (let i = 0; i < 50 && (await evaluate("document.readyState")) !== "complete"; i++) await sleep(50);
+  for (let i = 0; i < waits && (await evaluate("document.readyState")) !== "complete"; i++) await sleep(50);
   const held = await evaluate(firstScreen);
   let heldLive = held;
-  for (let i = 0; i < 100 && !/^ready/.test(heldLive.status); i++) {
+  for (let i = 0; i < waits && !/^ready/.test(heldLive.status); i++) {
     await sleep(100);
     heldLive = await evaluate(firstScreen);
   }
@@ -160,7 +162,7 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "delete globalThis.DecompressionStream" });
   await send("Page.navigate", { url });
   let noInflate = "";
-  for (let i = 0; i < 100 && !/^not started/.test(noInflate); i++) {
+  for (let i = 0; i < waits && !/^not started/.test(noInflate); i++) {
     await sleep(100);
     noInflate = (await evaluate("document.getElementById('status') && document.getElementById('status').textContent")) || "";
   }

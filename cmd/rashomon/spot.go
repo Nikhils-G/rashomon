@@ -30,6 +30,7 @@ import (
 )
 
 const spotUsage = `usage: rashomon spot [--n 300] [--seed S] [--harness-dir DIR] [--repo DIR]
+exit: 0 every sampled case read as recorded, 1 one differs, 2 the checkout, a harness or Docker is missing, 4 usage
 `
 
 // spotTimeout bounds one harness call over the whole sample (a container start included).

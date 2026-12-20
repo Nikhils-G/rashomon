@@ -44,6 +44,16 @@ const usage = `usage: rashomon check FILE [--readers a,b,...] [--show-values] [-
        rashomon verify-cert FILE --key K --cert PATH [--max-bytes N]
        rashomon selftest
        rashomon spot [--n 300] [--seed S] [--harness-dir DIR] [--repo DIR]
+
+  check        what each reader reads, key by key
+  explain      why, rule by rule, with the upstream lines
+  fix          rewrite the file for a set of readers (a dry run unless --write)
+  split        the fewest files that the readers all read as one reader does
+  prove        one line a set of readers reads as the value, or a certificate that none exists
+  verify-cert  check a certificate again
+  selftest     replay the real readings embedded in the binary
+  spot         read a sample of the committed cases again with the real programs (Docker)
+Each command's --help gives its exit codes; values are hidden unless --show-values.
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

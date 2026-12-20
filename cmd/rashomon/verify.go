@@ -28,7 +28,7 @@ func certHint(err error) string {
 }
 
 const verifyUsage = `usage: rashomon verify-cert FILE --key K --cert PATH [--max-bytes N]
-exit: 0 every certificate is valid, 1 one is not, 2 bad input, 4 usage
+exit: 0 every certificate is valid, 1 one is not, 2 bad input, 3 over --max-bytes, 4 usage
 `
 
 // maxCertBytes bounds the certificate file: a 500,000-state tree is about 6 MB of JSON.

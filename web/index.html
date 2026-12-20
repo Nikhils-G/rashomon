@@ -109,7 +109,7 @@ caption { text-align: left; font-size: 17px; line-height: 1.3; padding: 11px 16p
 .bug { color: var(--bug); font-weight: 600; font-size: 12.5px; margin-top: 4px; }
 .empty { padding: 4px 16px 14px; }
 .chip { position: relative; display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 7px; background: var(--soft); color: var(--soft-fg); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-.chip .val { font-size: 12.5px; line-height: 1.4; color: inherit; word-break: break-all; }
+.chip .val { font-size: 12.5px; line-height: 1.4; color: inherit; } /* breaks at a blank first, inside a word only when it must */
 /* the word "value" stays for screen readers; the quoted mono chip already says it */
 .vw { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chip .icon { width: 13px; height: 13px; margin: 0 4px 0 0; vertical-align: -2px; color: var(--warn-icon); }
@@ -230,9 +230,9 @@ footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
 <p class="lede">Seven programs read the same <code>.env</code> file, and they do not agree. The table is what each one reads from the example below; edit it, or pick another. Nothing leaves this page: it makes no network request.</p>
 <ul id="evidence" class="evidence" aria-label="what the models and the prover were checked against">/*EVIDENCE*/</ul>
 <p class="legend"><span class="tag real">real code</span> the upstream parser runs in this page (npm dotenv, compose, docker run); a disagreement with our model shows a red banner. <span class="tag model">model</span> our model of the program, checked against its recorded real readings (python-dotenv, node --env-file, bash, systemd).</p>
+<p class="note">The same colour in a row means the same value. Shown values are escaped as the command line writes them: <code>\n</code> line break, <code>\r</code> carriage return, <code>\t</code> tab, <code>\\</code> backslash, <code>\"</code> quote, <code>\xNN</code> any other byte that does not print.</p>
 <div class="verdict"><div id="banner">/*BANNER*/</div><div id="agree">/*AGREE*/</div></div>
 <div class="card table-card"><div id="table" class="table-wrap" aria-live="polite">/*TABLE*/</div></div>
-<p class="note">Shown values are escaped as the command line writes them: <code>\n</code> line break, <code>\r</code> carriage return, <code>\t</code> tab, <code>\\</code> backslash, <code>\"</code> quote, <code>\xNN</code> any other byte that does not print.</p>
 
 <section class="section" aria-labelledby="edit-h">
 <h2 id="edit-h">Edit the input</h2>
