@@ -284,13 +284,16 @@ function renderEvidence(l) {
     "<li>Every <em>impossible</em> answer comes with a certificate that an independent checker re-verifies.</li>";
 }
 
+// A column shows its reader's own mismatches (l.mismatched, web/assemble.cjs), else the total for all readers.
 function ledgerNotes(l) {
   const n = (x) => Number(x).toLocaleString("en-US");
   return {
-    modelNote: (r) =>
-      l.matched && l.matched[r] !== undefined
-        ? "matched " + n(l.matched[r]) + " real readings"
-        : n(l.mismatches) + " mismatches on " + n(l.realCases) + " committed records" + (l.unknown && l.unknown[r] !== undefined ? ", " + n(l.unknown[r]) + " unknown" : ""),
+    modelNote: (r) => {
+      if ((l.matched || {})[r] !== undefined) return "matched " + n(l.matched[r]) + " real readings";
+      const own = (l.mismatched || {})[r], unknown = (l.unknown || {})[r];
+      return (own !== undefined ? n(own) + " mismatches" : n(l.mismatches) + " mismatches (all readers)") + " on " + n(l.realCases) + " committed records" +
+        (unknown !== undefined ? ", " + n(unknown) + " unknown" : "");
+    },
   };
 }
 
@@ -303,7 +306,6 @@ if (typeof document !== "undefined") boot().catch((e) => (document.getElementByI
 
 async function boot() {
   const $ = (id) => document.getElementById(id);
-  $("commit-pill").textContent = $("commit").textContent;
   // Tool tabs: one panel shown; arrow keys move between tabs (they work while the module loads).
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const pickTab = (tab) => tabs.forEach((t) => {

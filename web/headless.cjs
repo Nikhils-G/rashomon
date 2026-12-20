@@ -4,8 +4,10 @@
 // request (itself); the agreement badge and the explain panel show for demo.env;
 // at 390x844 the page does not scroll sideways and every reader's reading
 // of the first key is on screen; typed values stay out of the DOM; an IMPOSSIBLE answer offers its
-// certificate with the warning, and the download holds it; without DecompressionStream the status pill
-// says why the page did not start. Optional: run it only where such a browser is installed.
+// certificate with the warning, and the download holds it; with the module start held back, the
+// pre-rendered evidence and demo rows are already there and equal the live render; without
+// DecompressionStream the status pill says why the page did not start, and the first screen stays.
+// Optional: run it only where such a browser is installed.
 // Usage: node web/headless.cjs <browser binary> <page.html or http URL> <scratch dir> [screenshot.png]
 "use strict";
 const fs = require("fs");
@@ -134,7 +136,27 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
   console.log(`empty values: rows ${JSON.stringify(emptyRows)}: ${emptyOK}`);
   const typedOK = emptyOK && certHidden && /reads TOKEN as/.test(explainTyped) && !leakBefore && !leakAfterRuns && shownAfter && /SAT|IMPOSSIBLE|UNDECIDED/.test(proveText) && /download/.test(splitText);
   if (shot) fs.writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot", { captureBeyondViewport: true })).result.data, "base64"));
-  // A browser without DecompressionStream: the status pill says why, instead of staying on "loading".
+  // The first screen is in the HTML: with the module start held back 2 s, the evidence list and the
+  // five demo rows are there while the pill says loading, and the live render then equals them.
+  const firstScreen = `(() => { const $ = (id) => document.getElementById(id);
+    return { status: $('status').textContent, evidence: $('evidence').children.length, rows: $('table').querySelectorAll('tbody tr').length,
+      html: ['evidence', 'banner', 'agree', 'table'].map((id) => $(id).innerHTML).join('\\n') }; })()`;
+  const hold = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: "(() => { const run = WebAssembly.instantiate.bind(WebAssembly); WebAssembly.instantiate = (...a) => new Promise((r) => setTimeout(r, 2000)).then(() => run(...a)); })()",
+  });
+  await send("Page.navigate", { url });
+  for (let i = 0; i < 50 && (await evaluate("document.readyState")) !== "complete"; i++) await sleep(50);
+  const held = await evaluate(firstScreen);
+  let heldLive = held;
+  for (let i = 0; i < 100 && !/^ready/.test(heldLive.status); i++) {
+    await sleep(100);
+    heldLive = await evaluate(firstScreen);
+  }
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: hold.result.identifier });
+  const heldOK = /^loading/.test(held.status) && held.evidence === 3 && held.rows === 5 && /^ready/.test(heldLive.status) && heldLive.html === held.html;
+  console.log(`module held 2 s: ${held.evidence} evidence items and ${held.rows} rows while "${held.status}"; live render equals the pre-render: ${heldLive.html === held.html}: ${heldOK}`);
+  // A browser without DecompressionStream: the status pill says why, instead of staying on "loading",
+  // and the pre-rendered first screen stays.
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "delete globalThis.DecompressionStream" });
   await send("Page.navigate", { url });
   let noInflate = "";
@@ -142,11 +164,12 @@ setTimeout(() => done(1, "FAIL timeout"), 60000);
     await sleep(100);
     noInflate = (await evaluate("document.getElementById('status') && document.getElementById('status').textContent")) || "";
   }
-  const noInflateOK = noInflate === "not started: this browser has no DecompressionStream to unpack the module";
-  console.log(`without DecompressionStream: ${noInflate}: ${noInflateOK}`);
+  const blockedScreen = await evaluate(firstScreen);
+  const noInflateOK = noInflate === "not started: this browser has no DecompressionStream to unpack the module" && blockedScreen.html === held.html && blockedScreen.rows === 5;
+  console.log(`without DecompressionStream: ${noInflate}; first screen still shown: ${blockedScreen.html === held.html}: ${noInflateOK}`);
   console.log(`status: ${status} (${wall} ms wall from navigate); table rows: ${rows}; banner: ${JSON.stringify(banner)}`);
   console.log(`csp: ${csp}`);
   console.log(`${blocked}; requests while loading: ${loaded.length} ${JSON.stringify(loaded)}`);
-  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && /real code and model agree/.test(agree) && explainOK && phoneOK && certOK && typedOK && noInflateOK;
+  const ok = /^ready/.test(status) && rows === 5 && csp.includes("connect-src 'none'") && blocked === "fetch refused" && loaded.length === 1 && banner === "" && /real code and model agree/.test(agree) && explainOK && phoneOK && certOK && typedOK && heldOK && noInflateOK;
   done(ok ? 0 : 1, ok ? "PASS" : "FAIL");
 })().catch((e) => done(1, "FAIL " + e.message));

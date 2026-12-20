@@ -5,7 +5,8 @@
 //  3. with typed input, no value byte reaches the rendered HTML before "show values";
 //  4. prove, fix and split answer through the wasm API; the demo loads fast;
 //  5. explain(demo.env, PASSWORD) equals `rashomon explain --json --show-values`,
-//     and the explain, agreement and certificate panels say what they must.
+//     and the explain, agreement and certificate panels say what they must;
+//  6. the first screen pre-rendered into dist/rashomon.html equals the live render of demo.env.
 // Usage: node web/test.cjs <wasm_exec.js> <rashomon.wasm.gz> <rashomon CLI binary> [<real dotenv package dir>]
 // The optional dotenv dir (node_modules/dotenv of rashomon/js:1) also checks
 // that the vendored parse() returns what the package's own parse(Buffer) does.
@@ -70,6 +71,15 @@ function hostileFixtures(dir, rel = "") {
   const agreeHTML = app.renderAgreement(a, { realCases: 8631, mismatches: 0 });
   console.log("agreement badge on demo.env: " + agreeHTML.replace(/<[^>]+>/g, ""));
   if (!agreeHTML.includes("real code and model agree") || !agreeHTML.includes("0 model mismatches on 8,631 committed records")) fail("agreement badge: " + agreeHTML);
+  // The first screen built into dist/rashomon.html (web/assemble.cjs) is what the page renders live for demo.env.
+  const page = fs.readFileSync(path.join(root, "dist", "rashomon.html"), "utf8");
+  const DATA = JSON.parse(/<script>const DATA = (\{.*?\});<\/script>/s.exec(page)[1]);
+  const live = app.analyze(api, app.unb64(DATA.examples[0].b64), "case.env");
+  const holds = (id, html) => page.startsWith(html + "</", page.indexOf(">", page.indexOf(' id="' + id + '"')) + 1);
+  const pre = { evidence: app.renderEvidence(DATA.ledger), banner: app.renderBanner(live), agree: app.renderAgreement(live, DATA.ledger), table: app.renderTable(live, true, app.ledgerNotes(DATA.ledger)) };
+  for (const [id, html] of Object.entries(pre)) if (!holds(id, html)) fail("dist/rashomon.html: #" + id + " is not the live render of demo.env (run web/build.sh)");
+  if (!pre.evidence || !pre.agree || (pre.table.match(/<tr>/g) || []).length !== 7) fail("pre-render of demo.env: want evidence, the agreement badge and 5 rows");
+  console.log(`dist/rashomon.html holds the live render of demo.env before its first script (${page.indexOf("<script>")} bytes in)`);
 
   // 2. real code vs model on every hostile fixture
   const dir = path.join(root, "testdata", "hostile");
@@ -139,6 +149,9 @@ function hostileFixtures(dir, rel = "") {
   // The evidence strip carries the ledger's numbers, formatted.
   const ev = app.renderEvidence({ familyA: 3368421, allMismatches: 0, proverRead: 24543, proverDiffer: 0 });
   if (!ev.includes("3,368,421") || !ev.includes("24,543") || app.renderEvidence({}) !== "") fail("evidence strip: " + ev);
+  // A model column carries its own reader's mismatches; without them, the total says it is for all readers.
+  const notes = app.ledgerNotes({ realCases: 10, mismatches: 3, mismatched: { bash: 2 }, unknown: { bash: 1 } });
+  if (notes.modelNote("bash") !== "2 mismatches on 10 committed records, 1 unknown" || notes.modelNote("systemd") !== "3 mismatches (all readers) on 10 committed records") fail("model notes: " + notes.modelNote("bash") + " / " + notes.modelNote("systemd"));
   // Empty values: real code reports them like any value, masked or shown.
   const ea = app.analyze(api, app.utf8('A=\nB=""\nC=x\n'), "empty.env");
   const emptyMasked = app.renderTable(ea, false, ledger), emptyShown = app.renderTable(ea, true, ledger);

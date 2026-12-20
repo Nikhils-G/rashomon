@@ -222,16 +222,16 @@ footer p { max-width: 70rem; padding: 20px 0 36px; margin: 0; font-size: 13px; }
 <div class="wrap">
 <span class="mark">Rashomon</span>
 <span class="sub">what each program reads from a .env file</span>
-<span class="pills"><span id="status" class="pill" role="status">loading (about 2 MB): the WebAssembly module...</span><span class="pill">offline after load</span><span class="pill">commit <code id="commit-pill"></code></span></span>
+<span class="pills"><span id="status" class="pill" role="status">loading (about 2 MB): the WebAssembly module...</span><span class="pill">offline after load</span><span class="pill">commit <code id="commit-pill">/*COMMIT_PILL*/</code></span></span>
 </div>
 </header>
 <main class="wrap">
 <h1>One .env, seven readers</h1>
 <p class="lede">Seven programs read the same <code>.env</code> file, and they do not agree. The table is what each one reads from the example below; edit it, or pick another. Nothing leaves this page: it makes no network request.</p>
-<ul id="evidence" class="evidence" aria-label="what the models and the prover were checked against"></ul>
+<ul id="evidence" class="evidence" aria-label="what the models and the prover were checked against">/*EVIDENCE*/</ul>
 <p class="legend"><span class="tag real">real code</span> the upstream parser runs in this page (npm dotenv, compose, docker run); a disagreement with our model shows a red banner. <span class="tag model">model</span> our model of the program, checked against its recorded real readings (python-dotenv, node --env-file, bash, systemd).</p>
-<div class="verdict"><div id="banner"></div><div id="agree"></div></div>
-<div class="card table-card"><div id="table" class="table-wrap" aria-live="polite"></div></div>
+<div class="verdict"><div id="banner">/*BANNER*/</div><div id="agree">/*AGREE*/</div></div>
+<div class="card table-card"><div id="table" class="table-wrap" aria-live="polite">/*TABLE*/</div></div>
 <p class="note">Shown values are escaped as the command line writes them: <code>\n</code> line break, <code>\r</code> carriage return, <code>\t</code> tab, <code>\\</code> backslash, <code>\"</code> quote, <code>\xNN</code> any other byte that does not print.</p>
 
 <section class="section" aria-labelledby="edit-h">
