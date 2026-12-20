@@ -18,7 +18,7 @@ go test ./internal/claims/ledgercheck     # replays all committed real readings 
 go run ./cmd/rashomon spot --n 100         # optional: re-read 100 committed cases with the real programs; needs Linux x86_64, Docker, the pinned images and more (see spot)
 ```
 
-The full `go test ./...` takes longer: a few minutes on a multi-core laptop, and about 27 minutes on one CPU, where it needs `go test -timeout 30m ./...` (see [How long the tests take](#test-times)).
+The full `go test ./...` takes longer: about 27 minutes on one CPU, where it needs `go test -timeout 30m ./...` (see [How long the tests take](#test-times)).
 
 **Contents:** [the five lines](#the-five-lines) · [why the name](#why-the-name) · [what it does](#what-it-does) · [how we know it is correct](#how-we-know-it-is-correct) · [what this does NOT prove](#the-theorem-and-what-this-does-not-prove) · [threat model](#threat-model) · [edge cases](#edge-cases) and [not handled](#not-handled) · [existing tools](#existing-tools) · [key decisions](#key-decisions) · [how AI tools were used](#how-ai-tools-were-used)
 
