@@ -149,7 +149,7 @@ The rules are the models' own, so an explanation is as precise as the model's ru
 Takes the value one reader (`--as`) reads for a key, and searches for one line that every reader in `--for` reads as exactly that value. The answer is SAT with the shortest such line within the fragment (below), IMPOSSIBLE with the smallest sets of readers that conflict, or UNDECIDED when `--max-states` or `--timeout` is hit (exit 0, 1 and 5; 2 when `--as` does not read the key as a plain value, as below, or when `--cert` names a file that exists).
 
 ```console
-$ rashomon prove demo.env --key PASSWORD --as python-dotenv --for python-dotenv,npm-dotenv,node-env-file,compose,bash,systemd --show-values
+$ rashomon prove demo.env --key PASSWORD --as python-dotenv --for python-dotenv,npm-dotenv,node-env-file,compose,bash,systemd --show-values --timeout 2m
 prove: demo.env
 key: PASSWORD, as python-dotenv reads it (len=11 fp=af077f)
 readers: python-dotenv npm-dotenv node-env-file compose bash systemd
