@@ -4,7 +4,7 @@
 
 Code Olympics Winter 2026, Precision lane. Go 1.22 or newer, standard library only in the root module. Test command: `go test ./...` (offline).
 
-**Live page:** https://188.245.251.229/rashomon/ (one HTML file of about 2 MB: the table shows at once, and editing works once the module has loaded; served over HTTPS with an IP certificate, compressed, with its Content-Security-Policy also sent as a header, plus `frame-ancestors 'none'`; it makes no network request after it loads). Its npm dotenv, compose and docker run columns run the real upstream parser code in the page (npm dotenv 18.0.10 `parse()`, compose-go v2.9.1, and docker/cli v29.1.3 `pkg/kvfile` with runc's NUL check, compiled to WebAssembly), next to our model of each, and a badge says whether the two agree; the python-dotenv, node --env-file, bash and systemd columns are our models only. Its explain panel is `rashomon explain` in the page: each reader's rule text and upstream permalink.
+**Live page:** https://nikhils-g.github.io/rashomon/ (one HTML file of about 2 MB: the table shows at once, and editing works once the module has loaded; it makes no network request after it loads). The same file is also served at https://188.245.251.229/rashomon/, with its Content-Security-Policy also sent as a header, plus `frame-ancestors 'none'`. Its npm dotenv, compose and docker run columns run the real upstream parser code in the page (npm dotenv 18.0.10 `parse()`, compose-go v2.9.1, and docker/cli v29.1.3 `pkg/kvfile` with runc's NUL check, compiled to WebAssembly), next to our model of each, and a badge says whether the two agree; the python-dotenv, node --env-file, bash and systemd columns are our models only. Its explain panel is `rashomon explain` in the page: each reader's rule text and upstream permalink.
 
 ## The judge path (a few minutes)
 
@@ -17,6 +17,8 @@ go run ./cmd/rashomon verify-cert demo.env --key PASSWORD --cert pw.cert.json   
 go test ./internal/claims/ledgercheck     # replays all committed real readings and recomputes ledger.json, the source of every README number (about 5 minutes on one CPU, up to 8 on a busy one)
 go run ./cmd/rashomon spot --n 100         # optional: re-read 100 committed cases with the real programs; needs Linux x86_64, Docker, the pinned images and more (see spot)
 ```
+
+**No Go?** Binaries for Linux, macOS and Windows (amd64, and arm64 for Linux and macOS) with `SHA256SUMS` are on the [v1.0 release](https://github.com/Nikhils-G/rashomon/releases/tag/v1.0); `rashomon selftest` checks a binary against the real readings it carries.
 
 The full `go test ./...` takes longer: about 27 minutes on one CPU, where it needs `go test -timeout 30m ./...` (see [How long the tests take](#test-times)).
 
